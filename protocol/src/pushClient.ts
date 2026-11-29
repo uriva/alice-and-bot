@@ -8,8 +8,14 @@ import {
 import type { PushSubscriptionJSON } from "../../instant.schema.ts";
 import type { Credentials } from "./clientApi.ts";
 import { buildSignedRequest } from "./authClient.ts";
-import { defaultPushKeyStore } from "./pushKeyStore.ts";
-import { syncAppBadgeFromNotifications } from "./pushNotification.ts";
+import {
+  defaultPushKeyStore,
+  type NotificationPreferences,
+} from "./pushKeyStore.ts";
+import {
+  buildTestNotificationOptions,
+  syncAppBadgeFromNotifications,
+} from "./pushNotification.ts";
 
 const urlBase64ToUint8Array = (base64String: string) => {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -89,9 +95,14 @@ export const registerPush = async (
     urlBase64ToUint8Array(publicKey),
   );
   const normalized = toNormalizedSubscription(sub);
+  const existingPrefs = await defaultPushKeyStore.getNotificationPreferences();
   await Promise.all([
     defaultPushKeyStore.setCredentials(credentials),
     defaultPushKeyStore.setPushEndpoint(normalized.endpoint),
+    defaultPushKeyStore.setNotificationPreferences({
+      ...existingPrefs,
+      enabled: true,
+    }),
   ]);
   const payload = {
     subscription: normalized,
@@ -101,6 +112,66 @@ export const registerPush = async (
     await buildSignedRequest(credentials, "registerPushSubscription", payload),
   );
   return { supported: true } as const;
+};
+
+export type PushSubscriptionStatus = {
+  supported: boolean;
+  permission: NotificationPermission | "unsupported";
+  subscribed: boolean;
+};
+
+export const getPushSubscriptionStatus = async (): Promise<
+  PushSubscriptionStatus
+> => {
+  const supported = "serviceWorker" in navigator &&
+    "PushManager" in globalThis &&
+    typeof globalThis.Notification !== "undefined";
+  if (!supported) {
+    return { supported: false, permission: "unsupported", subscribed: false };
+  }
+  const permission = globalThis.Notification.permission;
+  if (permission !== "granted") {
+    return { supported: true, permission, subscribed: false };
+  }
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => null);
+  const sub = await reg?.pushManager?.getSubscription().catch(() => null);
+  return { supported: true, permission, subscribed: Boolean(sub) };
+};
+
+export const disablePush = async (credentials: Credentials) => {
+  const existingPrefs = await defaultPushKeyStore.getNotificationPreferences();
+  await defaultPushKeyStore.setNotificationPreferences({
+    ...existingPrefs,
+    enabled: false,
+  });
+  if (!("serviceWorker" in navigator)) return;
+  await closeLocalNotificationsForConversation();
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) return;
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub) return;
+  const payload = { endpoint: sub.endpoint };
+  await unregisterPushSubscription(
+    await buildSignedRequest(
+      credentials,
+      "unregisterPushSubscription",
+      payload,
+    ),
+  );
+  await sub.unsubscribe();
+};
+
+export const sendTestNotification = async (
+  prefs: Pick<NotificationPreferences, "sound" | "vibrate">,
+) => {
+  if (!("serviceWorker" in navigator) || !("Notification" in globalThis)) {
+    throw new Error("Notifications are not supported in this browser");
+  }
+  if (globalThis.Notification.permission !== "granted") {
+    throw new Error("Enable push notifications first");
+  }
+  const reg = await navigator.serviceWorker.ready;
+  await reg.showNotification("Alice&Bot", buildTestNotificationOptions(prefs));
 };
 
 const setNavigatorBadge = (count: number) =>

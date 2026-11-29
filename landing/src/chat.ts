@@ -38,13 +38,21 @@ import {
 } from "../../backend/src/api.ts";
 import {
   closeLocalNotificationsForConversation,
+  disablePush,
   dismissConversationNotifications,
+  getPushSubscriptionStatus,
+  type PushSubscriptionStatus,
   registerPush,
+  sendTestNotification,
   unregisterPush,
 } from "../../protocol/src/pushClient.ts";
 import {
   clearPushKeyStore,
   defaultPushKeyStore,
+  loadNotificationPreferences,
+  normalizeNotificationPreferences,
+  type NotificationPreferences,
+  saveNotificationPreferences,
   savePushCredentials,
 } from "../../protocol/src/pushKeyStore.ts";
 import {
@@ -150,6 +158,154 @@ const settingsCardClass =
   "bg-white dark:bg-[#151513] border border-[#e7e4dc] dark:border-[#252420] rounded-2xl p-5 space-y-4";
 const hintStyle = "text-xs text-[#78736a] dark:text-[#8c867c] mt-1";
 const storeCredentialsLabel = "Remember on this device";
+
+const notificationPrefsStorageKey = "alicebot_notification_prefs";
+
+const readLocalNotificationPrefs = (): NotificationPreferences => {
+  try {
+    const raw = globalThis.localStorage?.getItem(notificationPrefsStorageKey);
+    return normalizeNotificationPreferences(raw ? JSON.parse(raw) : null);
+  } catch {
+    return normalizeNotificationPreferences(null);
+  }
+};
+
+const writeLocalNotificationPrefs = (prefs: NotificationPreferences) => {
+  try {
+    globalThis.localStorage?.setItem(
+      notificationPrefsStorageKey,
+      JSON.stringify(prefs),
+    );
+  } catch {
+    // ignore storage errors
+  }
+};
+
+const notificationPrefsState: {
+  prefs: NotificationPreferences;
+  pushStatus: PushSubscriptionStatus;
+  busy: boolean;
+} = {
+  prefs: readLocalNotificationPrefs(),
+  pushStatus: {
+    supported: false,
+    permission: "unsupported",
+    subscribed: false,
+  },
+  busy: false,
+};
+
+const refreshPushStatus = () =>
+  getPushSubscriptionStatus()
+    .then((status) => {
+      notificationPrefsState.pushStatus = status;
+      if (chatInitialized) rerenderChat();
+    })
+    .catch(() => {});
+
+const syncNotificationPrefsFromStore = () =>
+  Promise.all([loadNotificationPreferences(), getPushSubscriptionStatus()])
+    .then(([stored, status]) => {
+      const localRaw = (() => {
+        try {
+          return globalThis.localStorage?.getItem(notificationPrefsStorageKey);
+        } catch {
+          return null;
+        }
+      })();
+      if (localRaw !== null) {
+        const localPrefs = readLocalNotificationPrefs();
+        notificationPrefsState.prefs = localPrefs;
+        saveNotificationPreferences(localPrefs).catch(() => {});
+      } else {
+        notificationPrefsState.prefs = stored;
+        writeLocalNotificationPrefs(stored);
+      }
+      notificationPrefsState.pushStatus = status;
+      if (chatInitialized) rerenderChat();
+    })
+    .catch(() => {});
+
+const updateNotificationPrefs = (patch: Partial<NotificationPreferences>) => {
+  const next = normalizeNotificationPreferences({
+    ...notificationPrefsState.prefs,
+    ...patch,
+  });
+  notificationPrefsState.prefs = next;
+  writeLocalNotificationPrefs(next);
+  saveNotificationPreferences(next).catch(() => {});
+  rerenderChat();
+};
+
+const isConversationMuted = (conversationId: string) =>
+  notificationPrefsState.prefs.mutedConversations.includes(conversationId);
+
+const toggleConversationMute = (conversationId: string) => {
+  const muted = isConversationMuted(conversationId);
+  const nextMuted = muted
+    ? notificationPrefsState.prefs.mutedConversations.filter(
+      (id) => id !== conversationId,
+    )
+    : [...notificationPrefsState.prefs.mutedConversations, conversationId];
+  updateNotificationPrefs({ mutedConversations: nextMuted });
+  if (!muted) {
+    closeLocalNotificationsForConversation(conversationId).catch(() => {});
+  }
+  showToast(
+    muted
+      ? "Notifications unmuted for this chat"
+      : "Notifications muted for this chat",
+    "success",
+  );
+};
+
+const togglePushNotifications = () => {
+  if (!credentials || notificationPrefsState.busy) return;
+  const isCurrentlyActive = notificationPrefsState.pushStatus.subscribed &&
+    notificationPrefsState.prefs.enabled;
+  notificationPrefsState.busy = true;
+  rerenderChat();
+  if (isCurrentlyActive) {
+    toastPromise(disablePush(credentials), {
+      loading: "Disabling notifications\u2026",
+      success: "Notifications disabled",
+      error: formatPushError,
+    })
+      .then(() => {
+        updateNotificationPrefs({ enabled: false });
+      })
+      .catch(() => {})
+      .finally(() => {
+        notificationPrefsState.busy = false;
+        refreshPushStatus();
+        rerenderChat();
+      });
+    return;
+  }
+  toastPromise(registerPush(credentials), {
+    loading: "Enabling notifications\u2026",
+    success: "Notifications enabled",
+    error: formatPushError,
+  })
+    .then(() => {
+      pushNudgeState.triggered = false;
+      updateNotificationPrefs({ enabled: true });
+    })
+    .catch(() => {})
+    .finally(() => {
+      notificationPrefsState.busy = false;
+      refreshPushStatus();
+      rerenderChat();
+    });
+};
+
+const triggerTestNotification = () => {
+  toastPromise(sendTestNotification(notificationPrefsState.prefs), {
+    loading: "Sending test notification\u2026",
+    success: "Test notification sent",
+    error: formatPushError,
+  }).catch(() => {});
+};
 
 // --- Module-level reactive state ---
 
@@ -878,7 +1034,10 @@ const syncStateFromUrl = () => {
   if (v === "identity" || v === "new_chat") {
     if (selectedConversation !== null) selectedConversation = null;
     if (view !== v) view = v;
-    if (v === "identity" && !yourKeyBalanceData) fetchBalance();
+    if (v === "identity") {
+      if (!yourKeyBalanceData) fetchBalance();
+      refreshPushStatus();
+    }
     if (!initializedFromQuery) initializedFromQuery = true;
     rerenderChat();
     return;
@@ -1402,6 +1561,58 @@ const pinnedIndicatorSvg = html`
   </svg>
 `;
 
+const bellSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-4 h-4"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+    />
+  </svg>
+`;
+
+const bellSlashSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-4 h-4"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M9.143 17.082a24.248 24.248 0 0 0 3.844.148m-3.844-.148a23.856 23.856 0 0 1-5.455-1.31 8.964 8.964 0 0 0 2.3-5.542m3.155 6.852a3 3 0 0 0 5.667 1.97m1.965-2.277L21 21m-4.225-4.225a23.81 23.81 0 0 0 3.536-1.003A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6.53 6.53m10.245 10.245L6.53 6.53M3 3l3.53 3.53"
+    />
+  </svg>
+`;
+
+const mutedIndicatorSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-3.5 h-3.5"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M9.143 17.082a24.248 24.248 0 0 0 3.844.148m-3.844-.148a23.856 23.856 0 0 1-5.455-1.31 8.964 8.964 0 0 0 2.3-5.542m3.155 6.852a3 3 0 0 0 5.667 1.97m1.965-2.277L21 21m-4.225-4.225a23.81 23.81 0 0 0 3.536-1.003A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6.53 6.53m10.245 10.245L6.53 6.53M3 3l3.53 3.53"
+    />
+  </svg>
+`;
+
 const swipePinSvg = html`
   <svg
     class="w-5 h-5"
@@ -1612,7 +1823,10 @@ const blurActiveInputOnMobile = () => {
 const setView_ = (v: View) => {
   blurActiveInputOnMobile();
   view = v;
-  if (v === "identity" && !yourKeyBalanceData) fetchBalance();
+  if (v === "identity") {
+    if (!yourKeyBalanceData) fetchBalance();
+    refreshPushStatus();
+  }
   if (v === "chats" && selectedConversation) {
     acknowledgeActiveConversation(true);
   }
@@ -1787,6 +2001,7 @@ const conversationListItem = (conv: Conversation, index: number) => {
     ? ""
     : formatConversationTime(preview?.timestamp || conv.updatedAt);
 
+  const isCurrentlyMuted = isConversationMuted(conv.id);
   const swipeTransition =
     "transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);";
   const transitionStyle = activeSwipeConvId === conv.id
@@ -1801,6 +2016,7 @@ const conversationListItem = (conv: Conversation, index: number) => {
       data-conversation-id="${conv.id}"
       data-unread="${unread.isUnread ? "true" : "false"}"
       data-pinned="${isCurrentlyPinned ? "true" : "false"}"
+      data-muted="${isCurrentlyMuted ? "true" : "false"}"
       class="relative group overflow-hidden px-2 py-0.5"
     >
       <!-- Swipe right reveal on mobile (Pin / Unpin) -->
@@ -1956,11 +2172,21 @@ const conversationListItem = (conv: Conversation, index: number) => {
                   `
                   : nothing}
               </div>
-              ${isCurrentlyPinned || unread.isUnread
+              ${isCurrentlyPinned || isCurrentlyMuted || unread.isUnread
                 ? html`
                   <span
                     class="${`inline-flex items-center gap-1.5 shrink-0${hideOnDesktopHoverClass}`}"
                   >
+                    ${isCurrentlyMuted
+                      ? html`
+                        <span
+                          data-testid="conversation-muted-indicator"
+                          aria-label="Muted"
+                          title="Notifications muted"
+                          class="inline-flex items-center text-[#8c867c] dark:text-[#8c867c]"
+                        >${mutedIndicatorSvg}</span>
+                      `
+                      : nothing}
                     ${isCurrentlyPinned
                       ? html`
                         <span
@@ -2032,6 +2258,26 @@ const conversationListItem = (conv: Conversation, index: number) => {
                   </button>
                 `
                 : nothing}
+              <button
+                type="button"
+                data-testid="toggle-mute-button"
+                aria-pressed="${isCurrentlyMuted ? "true" : "false"}"
+                class="${`${conversationActionBtnClass}${
+                  isCurrentlyMuted ? " text-[#2563eb] dark:text-[#60a5fa]" : ""
+                }`}"
+                title="${isCurrentlyMuted
+                  ? "Unmute notifications"
+                  : "Mute notifications"}"
+                aria-label="${isCurrentlyMuted
+                  ? "Unmute notifications"
+                  : "Mute notifications"}"
+                @click="${(e: Event) => {
+                  e.stopPropagation();
+                  toggleConversationMute(conv.id);
+                }}"
+              >
+                ${isCurrentlyMuted ? bellSlashSvg : bellSvg}
+              </button>
               <button
                 type="button"
                 data-testid="toggle-unread-button"
@@ -2427,6 +2673,194 @@ const newChatScreen = (onChatCreated?: () => void) => {
 
 // --- Settings helpers ---
 
+const settingsSwitchTrackClass = (checked: boolean, disabled: boolean) =>
+  `relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#39587f]/50 ${
+    checked
+      ? "bg-[#181715] dark:bg-[#f3f1ea]"
+      : "bg-[#d8d4ca] dark:bg-[#34322d]"
+  } ${disabled ? "opacity-45 cursor-not-allowed" : "cursor-pointer"}`;
+
+const settingsSwitchKnobClass = (checked: boolean) =>
+  `inline-block h-4 w-4 rounded-full transition-transform bg-white dark:bg-[#151513] shadow-xs ${
+    checked ? "translate-x-6" : "translate-x-1"
+  }`;
+
+const settingsSwitch = ({
+  checked,
+  disabled = false,
+  label,
+  testId,
+  onToggle,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  testId: string;
+  onToggle: () => void;
+}) =>
+  html`
+    <button
+      type="button"
+      role="switch"
+      aria-checked="${checked ? "true" : "false"}"
+      aria-label="${label}"
+      data-testid="${testId}"
+      ?disabled="${disabled}"
+      class="${settingsSwitchTrackClass(checked, disabled)}"
+      @click="${onToggle}"
+    >
+      <span class="${settingsSwitchKnobClass(checked)}"></span>
+    </button>
+  `;
+
+const pushStatusSubtitle = (
+  status: PushSubscriptionStatus,
+  prefs: NotificationPreferences,
+) => {
+  if (status.permission === "denied") {
+    return "Blocked — allow notifications in App Info \u2192 Notifications";
+  }
+  if (!status.supported) {
+    return isIosDevice() && !isStandaloneApp()
+      ? "Add to Home Screen to enable push notifications"
+      : "Push notifications are not supported in this browser";
+  }
+  return status.subscribed && prefs.enabled
+    ? "Enabled on this device"
+    : "Alerts when agents or people reply";
+};
+
+const notificationsSettingsCard = () => {
+  const { prefs, pushStatus, busy } = notificationPrefsState;
+  const isPushActive = pushStatus.subscribed && prefs.enabled;
+  const pushToggleDisabled = busy || !pushStatus.supported ||
+    pushStatus.permission === "denied";
+  const subControlsDisabled = !isPushActive;
+  const vibrateDisabled = subControlsDisabled || !prefs.sound;
+  const mutedCount = prefs.mutedConversations.length;
+
+  return html`
+    <div
+      data-testid="notifications-settings-card"
+      class="bg-white dark:bg-[#151513] border border-[#e7e4dc] dark:border-[#252420] rounded-2xl px-5 py-4 divide-y divide-[#ece8df] dark:divide-[#24231f]"
+    >
+      <div class="${settingsRowClass}">
+        <div class="min-w-0">
+          <div class="text-sm font-medium">Push notifications</div>
+          <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+            ${pushStatusSubtitle(pushStatus, prefs)}
+          </div>
+        </div>
+        ${settingsSwitch({
+          checked: isPushActive,
+          disabled: pushToggleDisabled,
+          label: "Push notifications",
+          testId: "toggle-push-notifications",
+          onToggle: togglePushNotifications,
+        })}
+      </div>
+
+      <div class="${settingsRowClass}">
+        <div class="min-w-0">
+          <div class="text-sm font-medium">Notification sound</div>
+          <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+            Uses your device's notification sound
+          </div>
+        </div>
+        ${settingsSwitch({
+          checked: prefs.sound,
+          disabled: subControlsDisabled,
+          label: "Notification sound",
+          testId: "toggle-notification-sound",
+          onToggle: () => updateNotificationPrefs({ sound: !prefs.sound }),
+        })}
+      </div>
+
+      <div class="${settingsRowClass}">
+        <div class="min-w-0">
+          <div class="text-sm font-medium">Vibrate</div>
+          <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+            ${prefs.sound
+              ? "Gentle vibration with notifications"
+              : "Turn on notification sound to enable vibration"}
+          </div>
+        </div>
+        ${settingsSwitch({
+          checked: prefs.sound && prefs.vibrate,
+          disabled: vibrateDisabled,
+          label: "Vibrate",
+          testId: "toggle-notification-vibrate",
+          onToggle: () => updateNotificationPrefs({ vibrate: !prefs.vibrate }),
+        })}
+      </div>
+
+      <div class="${settingsRowClass}">
+        <div class="min-w-0">
+          <div class="text-sm font-medium">Message previews</div>
+          <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+            Show message text in notifications
+          </div>
+        </div>
+        ${settingsSwitch({
+          checked: prefs.showPreview,
+          disabled: subControlsDisabled,
+          label: "Message previews",
+          testId: "toggle-notification-preview",
+          onToggle: () =>
+            updateNotificationPrefs({ showPreview: !prefs.showPreview }),
+        })}
+      </div>
+
+      ${isPushActive
+        ? html`
+          <div class="${settingsRowClass}">
+            <div class="min-w-0">
+              <div class="text-sm font-medium">Test notification</div>
+              <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+                Preview your device's notification sound &amp; settings
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="test-notification-button"
+              class="${buttonClass("secondary", "sm", "shrink-0")}"
+              @click="${triggerTestNotification}"
+            >
+              Test
+            </button>
+          </div>
+        `
+        : nothing}
+
+      ${mutedCount > 0
+        ? html`
+          <div class="${settingsRowClass}">
+            <div class="min-w-0">
+              <div class="text-sm font-medium">Muted chats</div>
+              <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+                ${mutedCount === 1
+                  ? "1 chat is muted"
+                  : `${mutedCount} chats are muted`}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="unmute-all-chats-button"
+              class="${buttonClass("secondary", "sm", "shrink-0")}"
+              @click="${() => {
+                updateNotificationPrefs({ mutedConversations: [] });
+                showToast("All chats unmuted", "success");
+              }}"
+            >
+              Unmute all
+            </button>
+          </div>
+        `
+        : nothing}
+    </div>
+  `;
+};
+
 const settingsRowClass =
   "flex items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0";
 
@@ -2529,6 +2963,7 @@ const handleSignOut = async () => {
   localStorage.removeItem(conversationsCacheKey);
   localStorage.removeItem(conversationPreviewsCacheKey);
   localStorage.removeItem(unreadStateStorageKey);
+  localStorage.removeItem(notificationPrefsStorageKey);
   syncFaviconDot(false);
   syncNavigatorAppBadge(0);
   await Promise.all([
@@ -2976,31 +3411,14 @@ const yourKey = () => {
         </div>
       </div>
 
-      <!-- Devices & Notifications -->
+      <!-- Notifications & Sounds -->
+      ${notificationsSettingsCard()}
+
+      <!-- Devices -->
       <div
         class="bg-white dark:bg-[#151513] border border-[#e7e4dc] dark:border-[#252420] rounded-2xl px-5 py-4 divide-y divide-[#ece8df] dark:divide-[#24231f]"
       >
         ${qrCodeTransferRow()}
-        <div class="${settingsRowClass}">
-          <div>
-            <div class="text-sm font-medium">Push notifications</div>
-            <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
-              Alerts when agents or people reply
-            </div>
-          </div>
-          <button
-            type="button"
-            class="${buttonClass("secondary", "sm", "shrink-0")}"
-            @click="${() =>
-              toastPromise(registerPush(credentials!), {
-                loading: "Enabling notifications\u2026",
-                success: "Notifications enabled",
-                error: formatPushError,
-              }).catch(() => {})}"
-          >
-            Enable
-          </button>
-        </div>
         ${!isStandaloneApp()
           ? html`
             <div class="${settingsRowClass}">
@@ -3803,8 +4221,10 @@ const enablePushFromBanner = () => {
     error: formatPushError,
   }).then(() => {
     pushNudgeState.triggered = false;
-    rerenderChat();
+    updateNotificationPrefs({ enabled: true });
+    refreshPushStatus();
   }).catch(() => {
+    refreshPushStatus();
     rerenderChat();
   });
 };
@@ -3888,6 +4308,9 @@ const chatPanelTemplate = () => {
       .onChatWith="${handleChatWith}"
       .onNewThread="${handleNewThread}"
       .enableVoiceCall="${true}"
+      .enableNotificationSound="${false}"
+      .notificationsMuted="${isConversationMuted(activeConvId)}"
+      .onToggleNotificationsMute="${() => toggleConversationMute(activeConvId)}"
       .unreadDividerAfterTimestamp="${openChatUnreadBanner?.conversationId ===
           selectedConversation
         ? openChatUnreadBanner.readAtBeforeOpen
@@ -4583,9 +5006,16 @@ const initLoggedInState = () => {
     },
   );
   subscribeYourKeyProfile(activeCredentials.publicSignKey);
-  if (globalThis.Notification?.permission === "granted") {
-    registerPush(activeCredentials).catch(() => {});
-  }
+  syncNotificationPrefsFromStore().then(() => {
+    if (
+      globalThis.Notification?.permission === "granted" &&
+      notificationPrefsState.prefs.enabled
+    ) {
+      registerPush(activeCredentials)
+        .then(() => refreshPushStatus())
+        .catch(() => {});
+    }
+  });
 };
 
 const cleanup = () => {

@@ -676,6 +676,9 @@ export class ChatBox extends LitElement {
     enableAttachments: { type: Boolean },
     enableAudioRecording: { type: Boolean },
     enableVoiceCall: { type: Boolean },
+    enableNotificationSound: { type: Boolean },
+    notificationsMuted: { type: Boolean },
+    onToggleNotificationsMute: { attribute: false },
     voiceCallState: {},
     voiceCallDuration: { type: Number },
     voiceCallMuted: { type: Boolean },
@@ -753,6 +756,9 @@ export class ChatBox extends LitElement {
   declare enableAttachments: boolean;
   declare enableAudioRecording: boolean;
   declare enableVoiceCall: boolean;
+  declare enableNotificationSound: boolean;
+  declare notificationsMuted: boolean;
+  declare onToggleNotificationsMute: (() => void) | undefined;
   declare voiceCallState: string;
   declare voiceCallDuration: number;
   declare voiceCallMuted: boolean;
@@ -824,6 +830,8 @@ export class ChatBox extends LitElement {
     this.enableAttachments = false;
     this.enableAudioRecording = false;
     this.enableVoiceCall = false;
+    this.enableNotificationSound = true;
+    this.notificationsMuted = false;
     this.voiceCallState = "idle";
     this.voiceCallDuration = 0;
     this.voiceCallMuted = false;
@@ -1224,6 +1232,12 @@ export class ChatBox extends LitElement {
     );
   }
 
+  private _handleMenuToggleNotificationsMute = (e: Event) => {
+    e.stopPropagation();
+    this._showMenu = false;
+    this.onToggleNotificationsMute?.();
+  };
+
   private _renderMenuContent() {
     return html`
       ${this.enableVoiceCall && this.voiceCallState === "idle"
@@ -1233,6 +1247,18 @@ export class ChatBox extends LitElement {
             @click="${this._handleMenuCall}"
           >
             Voice Call
+          </div>
+        `
+        : nothing} ${this.onToggleNotificationsMute
+        ? html`
+          <div
+            data-testid="menu-toggle-mute-notifications"
+            class="menu-item"
+            @click="${this._handleMenuToggleNotificationsMute}"
+          >
+            ${this.notificationsMuted
+              ? "Unmute notifications"
+              : "Mute notifications"}
           </div>
         `
         : nothing} ${this.credentials
@@ -2094,7 +2120,9 @@ export class ChatBox extends LitElement {
       isLoading: this.isLoading,
       isInitialLoad: isInitial,
     });
-    if (justCompleted.length > 0) playNotificationSound();
+    if (this.enableNotificationSound && justCompleted.length > 0) {
+      playNotificationSound();
+    }
     this._prevActiveSpinnerIds = this.isLoading ? new Set() : currentActive;
 
     const prevCount = this._prevMessageCount;
@@ -2107,7 +2135,9 @@ export class ChatBox extends LitElement {
       isLoading: this.isLoading,
       isInitialLoad: isInitial,
     });
-    if (document.hidden && newIncoming.length > 0) {
+    if (
+      this.enableNotificationSound && document.hidden && newIncoming.length > 0
+    ) {
       playNotificationSound();
     }
   }

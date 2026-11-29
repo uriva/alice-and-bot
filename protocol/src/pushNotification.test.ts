@@ -12,8 +12,13 @@ import {
   generateSymmetricKey,
   sign,
 } from "./crypto.ts";
-import { createMemoryPushKeyStore } from "./pushKeyStore.ts";
 import {
+  createMemoryPushKeyStore,
+  defaultNotificationPreferences,
+  normalizeNotificationPreferences,
+} from "./pushKeyStore.ts";
+import {
+  buildTestNotificationOptions,
   formatMessagePreview,
   handleServiceWorkerNotificationClick,
   handleServiceWorkerPush,
@@ -1158,4 +1163,161 @@ Deno.test("cross-device dismiss and mark-read action post alice:mark-read to ope
       "conversationId" in first && first.conversationId === "conv-sync",
     true,
   );
+});
+
+Deno.test("handleServiceWorkerPush respects configurable sound, vibrate, preview, global enabled, and per-conversation mute preferences", async () => {
+  const [alice, bot] = await Promise.all([
+    makeTestParticipant(),
+    makeTestParticipant(),
+  ]);
+  const symKey = await generateSymmetricKey();
+  const aliceEncryptedConvKey = await encryptAsymmetric(
+    alice.publicEncryptKey,
+    symKey,
+  );
+  const keyStore = createMemoryPushKeyStore();
+  await keyStore.setCredentials(alice.credentials);
+
+  assertEquals(
+    normalizeNotificationPreferences({
+      sound: false,
+      mutedConversations: ["c1", "c1", "", 42],
+    }),
+    {
+      ...defaultNotificationPreferences,
+      sound: false,
+      mutedConversations: ["c1"],
+    },
+  );
+
+  const { active, registration } = createFakeRegistration();
+  const backgroundMessages: unknown[] = [];
+  const clock = { now: 1_700_000_000_000 };
+
+  const pushMsg = async (conversationId: string, id: string, text: string) => {
+    const cipher = await makeEncryptedSignedMessage(
+      symKey,
+      bot.credentials,
+      conversationId,
+      { type: "text", text },
+    );
+    await handleServiceWorkerPush({
+      data: {
+        type: "message",
+        messageId: id,
+        conversationId,
+        conversationTitle: "Bot",
+        senderName: "Bot",
+        senderPublicSignKey: bot.credentials.publicSignKey,
+        conversationKey: aliceEncryptedConvKey,
+        encryptedMessage: cipher,
+        timestamp: clock.now,
+      },
+      registration,
+      clients: {
+        matchAll: () =>
+          Promise.resolve([
+            {
+              focused: false,
+              visibilityState: "hidden",
+              url: "https://aliceandbot.com/chat",
+              postMessage: (m: unknown) => {
+                backgroundMessages.push(m);
+              },
+            },
+          ]),
+      },
+      keyStore,
+      now: () => clock.now,
+    });
+  };
+
+  // Sound off => silent notification with no vibration pattern (spec-safe)
+  await keyStore.setNotificationPreferences({
+    ...defaultNotificationPreferences,
+    sound: false,
+    vibrate: true,
+  });
+  await pushMsg("conv-silent", "m1", "Quiet alert");
+  assertEquals(active.get("conv-silent")?.silent, true);
+  assertEquals(active.get("conv-silent")?.renotify, false);
+  assertEquals(active.get("conv-silent")?.vibrate, undefined);
+  assertEquals(active.get("conv-silent")?.body, "Quiet alert");
+
+  // Sound on, vibrate off => native mobile notification sound without custom vibration
+  clock.now += 10_000;
+  await keyStore.setNotificationPreferences({
+    ...defaultNotificationPreferences,
+    sound: true,
+    vibrate: false,
+  });
+  await pushMsg("conv-sound-only", "m2", "Hear mobile sound only");
+  assertEquals(active.get("conv-sound-only")?.silent, false);
+  assertEquals(active.get("conv-sound-only")?.renotify, true);
+  assertEquals(active.get("conv-sound-only")?.vibrate, undefined);
+
+  // Message previews off => hides decrypted text
+  clock.now += 10_000;
+  await keyStore.setNotificationPreferences({
+    ...defaultNotificationPreferences,
+    showPreview: false,
+  });
+  await pushMsg("conv-private", "m3", "Top secret OTP 123456");
+  assertEquals(active.get("conv-private")?.body, "New message");
+
+  // Muted conversation => suppresses notification while still caching ciphertext & notifying background window
+  clock.now += 10_000;
+  backgroundMessages.length = 0;
+  await keyStore.setNotificationPreferences({
+    ...defaultNotificationPreferences,
+    mutedConversations: ["conv-muted"],
+  });
+  await pushMsg("conv-muted", "m4", "Noisy ticker update");
+  assertEquals(active.has("conv-muted"), false);
+  assertEquals(
+    (await keyStore.getConversationMessages("conv-muted")).length,
+    1,
+  );
+  assertEquals(backgroundMessages.length, 1);
+
+  // Unmuted conversation still notifies with mobile sound + vibration
+  clock.now += 10_000;
+  await pushMsg("conv-loud", "m5", "Important DM");
+  assertEquals(active.get("conv-loud")?.silent, false);
+  assertEquals(active.get("conv-loud")?.vibrate, [70]);
+
+  // Globally disabled => suppresses notification
+  clock.now += 10_000;
+  await keyStore.setNotificationPreferences({
+    ...defaultNotificationPreferences,
+    enabled: false,
+  });
+  await pushMsg("conv-off", "m6", "Should not show");
+  assertEquals(active.has("conv-off"), false);
+});
+
+Deno.test("buildTestNotificationOptions maps sound and vibrate preferences to native OS notification options", () => {
+  const withSoundAndVibrate = buildTestNotificationOptions({
+    sound: true,
+    vibrate: true,
+  });
+  assertEquals(withSoundAndVibrate.silent, false);
+  assertEquals(withSoundAndVibrate.renotify, true);
+  assertEquals(withSoundAndVibrate.vibrate, [70]);
+
+  const soundOnly = buildTestNotificationOptions({
+    sound: true,
+    vibrate: false,
+  });
+  assertEquals(soundOnly.silent, false);
+  assertEquals(soundOnly.renotify, true);
+  assertEquals(soundOnly.vibrate, undefined);
+
+  const silentMode = buildTestNotificationOptions({
+    sound: false,
+    vibrate: true,
+  });
+  assertEquals(silentMode.silent, true);
+  assertEquals(silentMode.renotify, false);
+  assertEquals(silentMode.vibrate, undefined);
 });

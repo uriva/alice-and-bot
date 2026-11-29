@@ -10,6 +10,7 @@ type ChatProps = {
   customColors?: CustomColors;
   enableAttachments?: boolean;
   enableAudioRecording?: boolean;
+  enableNotificationSound?: boolean;
 };
 
 const containerStyle =
@@ -27,6 +28,7 @@ export const connectedChat = (
     customColors,
     enableAttachments,
     enableAudioRecording,
+    enableNotificationSound,
   }: ChatProps,
   container: HTMLElement,
 ) => {
@@ -41,6 +43,7 @@ export const connectedChat = (
       customColors,
       enableAttachments,
       enableAudioRecording,
+      enableNotificationSound,
     }),
   );
   el.setAttribute("style", containerStyle);

@@ -212,3 +212,38 @@ Deno.test(
     assertStringIncludes(chatBoxCode, '[data-testid="message-input"]:focus');
   },
 );
+
+Deno.test(
+  "chat-box gates playNotificationSound behind enableNotificationSound and PWA disables Alice ding sound",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    const connectedChatCode = Deno.readTextFileSync(
+      new URL("./connected-chat.ts", import.meta.url).pathname,
+    );
+    const pwaChatCode = Deno.readTextFileSync(
+      new URL("../../landing/src/chat.ts", import.meta.url).pathname,
+    );
+    assertMatch(
+      chatBoxCode,
+      /if\s*\(\s*this\.enableNotificationSound\s*&&\s*justCompleted\.length\s*>\s*0\s*\)\s*\{\s*playNotificationSound\(\);/,
+    );
+    assertMatch(
+      chatBoxCode,
+      /if\s*\(\s*this\.enableNotificationSound\s*&&\s*document\.hidden\s*&&\s*newIncoming\.length\s*>\s*0\s*\)\s*\{\s*playNotificationSound\(\);/,
+    );
+    assertMatch(
+      connectedChatCode,
+      /\.enableNotificationSound="\$\{this\.enableNotificationSound\}"/,
+    );
+    assertMatch(
+      pwaChatCode,
+      /\.enableNotificationSound="\$\{false\}"/,
+    );
+    assertMatch(
+      chatBoxCode,
+      /data-testid="menu-toggle-mute-notifications"/,
+    );
+  },
+);

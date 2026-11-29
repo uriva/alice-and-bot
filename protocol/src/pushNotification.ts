@@ -17,6 +17,7 @@ import {
 import { decryptAsymmetric } from "./crypto.ts";
 import {
   defaultPushKeyStore,
+  type NotificationPreferences,
   type PushKeyStore,
   type StoredPushMessage,
 } from "./pushKeyStore.ts";
@@ -595,6 +596,8 @@ export const decideNotificationAlert = ({
   prevLastAlertedAt,
   lastGlobalAlertedAt,
   now,
+  soundEnabled = true,
+  vibrateEnabled = true,
 }: {
   messageType?: InternalMessage["type"];
   isGroupChat?: boolean;
@@ -604,13 +607,18 @@ export const decideNotificationAlert = ({
   prevLastAlertedAt: number;
   lastGlobalAlertedAt: number;
   now: number;
+  soundEnabled?: boolean;
+  vibrateEnabled?: boolean;
 }): NotificationAlertDecision => {
+  if (!soundEnabled) {
+    return silentAlertDecision;
+  }
   if (messageType === "call") {
     return {
       shouldAlert: true,
       silent: false,
       renotify: true,
-      vibrate: incomingCallVibratePattern,
+      ...(vibrateEnabled ? { vibrate: incomingCallVibratePattern } : {}),
     };
   }
   if (messageType === "edit" || messageType === "reaction") {
@@ -642,9 +650,25 @@ export const decideNotificationAlert = ({
     shouldAlert: true,
     silent: false,
     renotify: true,
-    vibrate: gentleMessageVibratePattern,
+    ...(vibrateEnabled ? { vibrate: gentleMessageVibratePattern } : {}),
   };
 };
+
+export const buildTestNotificationOptions = (
+  prefs: Pick<NotificationPreferences, "sound" | "vibrate">,
+): Record<string, unknown> => ({
+  body: prefs.sound
+    ? "Using your device's notification sound"
+    : "Silent notification (sound is off)",
+  icon: defaultNotificationIconPath,
+  badge: notificationBadgePath,
+  tag: "alice-test-notification",
+  renotify: prefs.sound,
+  silent: !prefs.sound,
+  ...(prefs.sound && prefs.vibrate
+    ? { vibrate: gentleMessageVibratePattern }
+    : {}),
+});
 
 export const syncAppBadgeFromNotifications = async ({
   registration,
@@ -796,6 +820,29 @@ const decryptPushPayloadMessage = async ({
   });
 };
 
+const suppressPushSilently = async ({
+  registration,
+  tag,
+  windowClients,
+}: {
+  registration: NotificationRegistrationLike;
+  tag: string;
+  windowClients: readonly WindowClientLike[];
+}) => {
+  if (!windowClients.some(isWindowClientVisible)) {
+    await registration
+      .showNotification("Alice&Bot", {
+        body: "",
+        tag,
+        silent: true,
+        renotify: false,
+        badge: notificationBadgePath,
+      })
+      .catch(() => {});
+  }
+  await closeMatchingNotifications(registration, tag);
+};
+
 export const handleServiceWorkerPush = async ({
   data,
   registration,
@@ -824,19 +871,7 @@ export const handleServiceWorkerPush = async ({
   });
 
   if (data.type === "dismiss") {
-    const anyFocused = windowClients.some(isWindowClientVisible);
-    if (!anyFocused) {
-      await registration
-        .showNotification("Alice&Bot", {
-          body: "",
-          tag,
-          silent: true,
-          renotify: false,
-          badge: notificationBadgePath,
-        })
-        .catch(() => {});
-    }
-    await closeMatchingNotifications(registration, tag);
+    await suppressPushSilently({ registration, tag, windowClients });
     notifyChatWindowsMarkRead(
       windowClients,
       data.conversationId,
@@ -860,7 +895,10 @@ export const handleServiceWorkerPush = async ({
     return;
   }
 
-  const credentials = await keyStore.getCredentials();
+  const [credentials, prefs] = await Promise.all([
+    keyStore.getCredentials(),
+    keyStore.getNotificationPreferences(),
+  ]);
   const decrypted = await decryptPushPayloadMessage({
     data,
     credentials,
@@ -869,14 +907,29 @@ export const handleServiceWorkerPush = async ({
     fetchLatestCiphertext,
   });
 
+  const isConversationMuted = Boolean(
+    data.conversationId &&
+      prefs.mutedConversations.includes(data.conversationId),
+  );
+  if (!prefs.enabled || isConversationMuted) {
+    await suppressPushSilently({ registration, tag, windowClients });
+    await syncAppBadgeFromNotifications({
+      registration,
+      setAppBadge,
+      clearAppBadge,
+    });
+    return;
+  }
+
   if (decrypted && isSilentMessage(decrypted)) {
     return;
   }
 
-  const preview = decrypted
+  const rawPreview = decrypted
     ? formatMessagePreview(decrypted)
     : fallbackPreviewBody(data);
-  if (preview === null) return;
+  if (rawPreview === null) return;
+  const preview = prefs.showPreview ? rawPreview : fallbackPreviewBody(data);
 
   const baseTitle = resolveBaseTitle(data);
   const icon = await resolveSenderAvatarIcon({
@@ -914,6 +967,8 @@ export const handleServiceWorkerPush = async ({
     prevLastAlertedAt,
     lastGlobalAlertedAt,
     now: currentNow,
+    soundEnabled: prefs.sound,
+    vibrateEnabled: prefs.vibrate,
   });
   const nextAlertCount = alertDecision.shouldAlert
     ? prevAlertCount + 1

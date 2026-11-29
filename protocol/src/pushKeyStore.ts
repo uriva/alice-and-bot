@@ -1,4 +1,21 @@
+import { unique } from "@uri/gamla";
 import type { Credentials } from "./clientApi.ts";
+
+export type NotificationPreferences = {
+  enabled: boolean;
+  sound: boolean;
+  vibrate: boolean;
+  showPreview: boolean;
+  mutedConversations: string[];
+};
+
+export const defaultNotificationPreferences: NotificationPreferences = {
+  enabled: true,
+  sound: true,
+  vibrate: true,
+  showPreview: true,
+  mutedConversations: [],
+};
 
 export type StoredPushMessage = {
   id: string;
@@ -20,6 +37,10 @@ export type PushKeyStore = {
   ) => Promise<void>;
   getPushEndpoint: () => Promise<string | null>;
   setPushEndpoint: (endpoint: string) => Promise<void>;
+  getNotificationPreferences: () => Promise<NotificationPreferences>;
+  setNotificationPreferences: (
+    prefs: NotificationPreferences,
+  ) => Promise<void>;
   clear: () => Promise<void>;
 };
 
@@ -27,9 +48,46 @@ const dbName = "alicebot_push_store";
 const storeName = "kv";
 const credentialsKey = "credentials";
 const pushEndpointKey = "push_endpoint";
+const notificationPreferencesKey = "notification_preferences";
 const conversationKeyPrefix = "conv_key:";
 const conversationMessagesPrefix = "conv_msgs:";
 const maxStoredPushMessages = 20;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const normalizeNotificationPreferences = (
+  value: unknown,
+): NotificationPreferences => {
+  if (!isRecord(value)) {
+    return {
+      ...defaultNotificationPreferences,
+      mutedConversations: [],
+    };
+  }
+  const muted = Array.isArray(value.mutedConversations)
+    ? unique(
+      value.mutedConversations.filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      ),
+    )
+    : [];
+  return {
+    enabled: typeof value.enabled === "boolean"
+      ? value.enabled
+      : defaultNotificationPreferences.enabled,
+    sound: typeof value.sound === "boolean"
+      ? value.sound
+      : defaultNotificationPreferences.sound,
+    vibrate: typeof value.vibrate === "boolean"
+      ? value.vibrate
+      : defaultNotificationPreferences.vibrate,
+    showPreview: typeof value.showPreview === "boolean"
+      ? value.showPreview
+      : defaultNotificationPreferences.showPreview,
+    mutedConversations: muted,
+  };
+};
 
 const isCredentials = (value: unknown): value is Credentials =>
   typeof value === "object" &&
@@ -201,6 +259,17 @@ const buildStoreFromMap = (entries: Map<string, unknown>): PushKeyStore => ({
     entries.set(pushEndpointKey, endpoint);
     return Promise.resolve();
   },
+  getNotificationPreferences: () =>
+    Promise.resolve(
+      normalizeNotificationPreferences(entries.get(notificationPreferencesKey)),
+    ),
+  setNotificationPreferences: (prefs) => {
+    entries.set(
+      notificationPreferencesKey,
+      normalizeNotificationPreferences(prefs),
+    );
+    return Promise.resolve();
+  },
   clear: () => {
     entries.clear();
     return Promise.resolve();
@@ -243,6 +312,16 @@ export const createIndexedDbPushKeyStore = (
       .catch(() => null),
   setPushEndpoint: (endpoint) =>
     idbPut(factory, pushEndpointKey, endpoint).catch(() => {}),
+  getNotificationPreferences: () =>
+    idbGet(factory, notificationPreferencesKey)
+      .then(normalizeNotificationPreferences)
+      .catch(() => normalizeNotificationPreferences(null)),
+  setNotificationPreferences: (prefs) =>
+    idbPut(
+      factory,
+      notificationPreferencesKey,
+      normalizeNotificationPreferences(prefs),
+    ).catch(() => {}),
   clear: () => idbClear(factory).catch(() => {}),
 });
 
@@ -265,6 +344,10 @@ export const defaultPushKeyStore: PushKeyStore = {
     resolveActiveStore().appendConversationMessage(id, msg),
   getPushEndpoint: () => resolveActiveStore().getPushEndpoint(),
   setPushEndpoint: (endpoint) => resolveActiveStore().setPushEndpoint(endpoint),
+  getNotificationPreferences: () =>
+    resolveActiveStore().getNotificationPreferences(),
+  setNotificationPreferences: (prefs) =>
+    resolveActiveStore().setNotificationPreferences(prefs),
   clear: () => resolveActiveStore().clear(),
 };
 
@@ -279,5 +362,11 @@ export const loadPushConversationKey = (conversationId: string) =>
 
 export const loadPushConversationMessages = (conversationId: string) =>
   defaultPushKeyStore.getConversationMessages(conversationId);
+
+export const loadNotificationPreferences = () =>
+  defaultPushKeyStore.getNotificationPreferences();
+
+export const saveNotificationPreferences = (prefs: NotificationPreferences) =>
+  defaultPushKeyStore.setNotificationPreferences(prefs);
 
 export const clearPushKeyStore = () => defaultPushKeyStore.clear();

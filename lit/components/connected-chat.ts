@@ -810,6 +810,9 @@ export class ConnectedChat extends LitElement {
     enableAttachments: { type: Boolean },
     enableAudioRecording: { type: Boolean },
     enableVoiceCall: { type: Boolean },
+    enableNotificationSound: { type: Boolean },
+    notificationsMuted: { type: Boolean },
+    onToggleNotificationsMute: { attribute: false },
     enableChatSwitching: { type: Boolean },
     isDark: { type: Boolean },
     emptyMessage: { attribute: false },
@@ -832,6 +835,9 @@ export class ConnectedChat extends LitElement {
   declare enableAttachments: boolean;
   declare enableAudioRecording: boolean;
   declare enableVoiceCall: boolean;
+  declare enableNotificationSound: boolean;
+  declare notificationsMuted: boolean;
+  declare onToggleNotificationsMute: (() => void) | undefined;
   declare enableChatSwitching: boolean;
   declare isDark: boolean;
   declare emptyMessage: string | undefined;
@@ -849,6 +855,8 @@ export class ConnectedChat extends LitElement {
     this.enableAttachments = true;
     this.enableAudioRecording = true;
     this.enableVoiceCall = false;
+    this.enableNotificationSound = true;
+    this.notificationsMuted = false;
     this.enableChatSwitching = false;
     this.disableAutoFocus = false;
     this.isDark = false;
@@ -2314,6 +2322,9 @@ export class ConnectedChat extends LitElement {
         .enableAttachments="${this.enableAttachments}"
         .enableAudioRecording="${this.enableAudioRecording}"
         .enableVoiceCall="${this.enableVoiceCall}"
+        .enableNotificationSound="${this.enableNotificationSound}"
+        .notificationsMuted="${this.notificationsMuted}"
+        .onToggleNotificationsMute="${this.onToggleNotificationsMute}"
         .voiceCallState="${this._voiceCall?.getState() ?? "idle"}"
         .voiceCallDuration="${this._voiceCall?.getDuration() ?? 0}"
         .voiceCallMuted="${this._voiceCall?.getMuted() ?? false}"

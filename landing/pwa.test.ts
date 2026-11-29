@@ -83,3 +83,24 @@ Deno.test("activeConversationBridge answers SW focus queries accurately across v
     { conversationId: null },
   ]);
 });
+
+Deno.test("PWA settings expose configurable notification and sound toggles backed by native mobile notifications", async () => {
+  const [chatTs, swRaw] = await Promise.all([
+    Deno.readTextFile(new URL("./src/chat.ts", import.meta.url)),
+    Deno.readTextFile(swUrl),
+  ]);
+
+  assertEquals(chatTs.includes('testId: "toggle-push-notifications"'), true);
+  assertEquals(chatTs.includes('testId: "toggle-notification-sound"'), true);
+  assertEquals(chatTs.includes('testId: "toggle-notification-vibrate"'), true);
+  assertEquals(chatTs.includes('testId: "toggle-notification-preview"'), true);
+  assertEquals(
+    chatTs.includes('data-testid="test-notification-button"'),
+    true,
+  );
+  assertEquals(chatTs.includes('data-testid="toggle-mute-button"'), true);
+  assertEquals(chatTs.includes("disablePush("), true);
+  assertEquals(chatTs.includes("sendTestNotification("), true);
+  assertEquals(chatTs.includes('.enableNotificationSound="${false}"'), true);
+  assertEquals(swRaw.includes("notification_preferences"), true);
+});
