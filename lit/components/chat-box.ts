@@ -100,6 +100,7 @@ import {
   recordingMimeType,
   resolveSuggestedMessage,
   sendingStatusText,
+  shouldApplyInitialInput,
   shouldAutoFocusInput,
   shouldShowScrollDownButton,
   showAuthorName,
@@ -666,6 +667,7 @@ export class ChatBox extends LitElement {
     onClose: { attribute: false },
     title: {},
     emptyMessage: { attribute: false },
+    initialInput: { type: String },
     suggestedMessages: { attribute: false },
     typingUsers: { type: Array },
     onInputActivity: { attribute: false },
@@ -744,6 +746,7 @@ export class ChatBox extends LitElement {
   declare onClose: (() => void) | undefined;
   declare title: string;
   declare emptyMessage: string | undefined;
+  declare initialInput: string | undefined;
   declare suggestedMessages: SuggestedMessage[] | undefined;
   declare typingUsers: string[];
   declare onInputActivity: (() => void) | undefined;
@@ -866,6 +869,7 @@ export class ChatBox extends LitElement {
   }
 
   private _messagesContainerEl: HTMLDivElement | null = null;
+  private _appliedInitialInput = "";
   private _optimisticSeq = 0;
   private _consumedQuickReplyEntryIds = new Set<string>();
   private _contentEl: HTMLDivElement | null = null;
@@ -1973,6 +1977,21 @@ export class ChatBox extends LitElement {
       : this.isDark;
   }
 
+  override willUpdate(changed: Map<string, unknown>) {
+    if (
+      changed.has("initialInput") &&
+      shouldApplyInitialInput({
+        initialInput: this.initialInput,
+        lastAppliedInitialInput: this._appliedInitialInput,
+        currentInput: this._input,
+      })
+    ) {
+      const nextInput = this.initialInput ?? "";
+      this._input = nextInput;
+      this._appliedInitialInput = nextInput;
+    }
+  }
+
   override updated(changed: Map<string, unknown>) {
     this._messagesContainerEl = this.querySelector<HTMLDivElement>(
       '[data-testid="message-list"]',
@@ -2001,6 +2020,10 @@ export class ChatBox extends LitElement {
     this._remoteAudioEl = this.querySelector<HTMLAudioElement>(
       "[data-remote-audio]",
     );
+
+    if (changed.has("initialInput") && this._inputEl && this._input) {
+      this._resizeTextarea(this._inputEl);
+    }
 
     if (this._messagesContainerEl) {
       this._messagesContainerEl.onscroll = this._handleScroll;

@@ -946,3 +946,16 @@ export const mergeOptimisticMessages = (
     ? messages
     : [...messages, ...remaining.map((entry) => entry.msg)];
 };
+
+export const shouldApplyInitialInput = ({
+  initialInput,
+  lastAppliedInitialInput,
+  currentInput,
+}: {
+  initialInput?: string;
+  lastAppliedInitialInput: string;
+  currentInput: string;
+}) =>
+  Boolean(initialInput) &&
+  initialInput !== lastAppliedInitialInput &&
+  currentInput === "";

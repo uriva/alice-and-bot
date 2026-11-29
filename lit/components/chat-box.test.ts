@@ -1,6 +1,10 @@
 import { assertEquals, assertMatch, assertStringIncludes } from "@std/assert";
 import { suggestedMessageButtonStyle } from "./design.ts";
-import { resolveSuggestedMessage, shouldAutoFocusInput } from "./utils.ts";
+import {
+  resolveSuggestedMessage,
+  shouldApplyInitialInput,
+  shouldAutoFocusInput,
+} from "./utils.ts";
 
 Deno.test(
   "chat-box template assigns dir to spinner indicator container and text span based on textDirection",
@@ -244,6 +248,56 @@ Deno.test(
     assertMatch(
       chatBoxCode,
       /data-testid="menu-toggle-mute-notifications"/,
+    );
+  },
+);
+
+Deno.test(
+  "shouldApplyInitialInput prefills empty input once without overwriting user typing and connected-chat forwards initialInput",
+  () => {
+    assertEquals(
+      shouldApplyInitialInput({
+        initialInput: "I want to automate my business",
+        lastAppliedInitialInput: "",
+        currentInput: "",
+      }),
+      true,
+    );
+    assertEquals(
+      shouldApplyInitialInput({
+        initialInput: "I want to automate my business",
+        lastAppliedInitialInput: "I want to automate my business",
+        currentInput: "",
+      }),
+      false,
+    );
+    assertEquals(
+      shouldApplyInitialInput({
+        initialInput: "I want to automate my business",
+        lastAppliedInitialInput: "",
+        currentInput: "already typing",
+      }),
+      false,
+    );
+    assertEquals(
+      shouldApplyInitialInput({
+        initialInput: "",
+        lastAppliedInitialInput: "",
+        currentInput: "",
+      }),
+      false,
+    );
+
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    const connectedChatCode = Deno.readTextFileSync(
+      new URL("./connected-chat.ts", import.meta.url).pathname,
+    );
+    assertMatch(chatBoxCode, /initialInput:\s*\{\s*type:\s*String\s*\}/);
+    assertMatch(
+      connectedChatCode,
+      /\.initialInput="\$\{this\.initialInput\}"/,
     );
   },
 );

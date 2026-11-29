@@ -816,6 +816,7 @@ export class ConnectedChat extends LitElement {
     enableChatSwitching: { type: Boolean },
     isDark: { type: Boolean },
     emptyMessage: { attribute: false },
+    initialInput: { type: String },
     suggestedMessages: { attribute: false },
     onChatWith: { attribute: false },
     onNewThread: { attribute: false },
@@ -841,6 +842,7 @@ export class ConnectedChat extends LitElement {
   declare enableChatSwitching: boolean;
   declare isDark: boolean;
   declare emptyMessage: string | undefined;
+  declare initialInput: string | undefined;
   declare suggestedMessages: SuggestedMessage[] | undefined;
   declare onChatWith: ((publicSignKey: string) => void) | undefined;
   declare onNewThread: ((conversationId: string) => void) | undefined;
@@ -2345,6 +2347,7 @@ export class ConnectedChat extends LitElement {
         .isGroupChat="${this._isGroupChat}"
         .isDark="${isDark}"
         .emptyMessage="${this.emptyMessage}"
+        .initialInput="${this.initialInput}"
         .suggestedMessages="${this.suggestedMessages}"
         .unreadDividerAfterTimestamp="${this.unreadDividerAfterTimestamp ??
           this._internalUnreadDividerAfterTimestamp}"
