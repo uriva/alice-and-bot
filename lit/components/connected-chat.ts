@@ -281,13 +281,9 @@ const sidebarItemBodyStyle =
 const sidebarItemTopRowStyle =
   "display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:18px";
 
-const sidebarItemTimeStyle = (isDark: boolean, isUnread = false) =>
-  `font-size:11px;line-height:18px;flex-shrink:0;font-variant-numeric:tabular-nums;font-weight:${
-    isUnread ? "700" : "400"
-  };color:${
-    isUnread
-      ? (isDark ? "#60a5fa" : "#2563eb")
-      : (isDark ? "#66625b" : "#9c968c")
+const sidebarItemTimeStyle = (isDark: boolean) =>
+  `font-size:11px;line-height:18px;flex-shrink:0;font-variant-numeric:tabular-nums;font-weight:400;color:${
+    isDark ? "#9e988e" : "#625e56"
   }`;
 
 const sidebarItemBottomRowStyle =
@@ -296,18 +292,14 @@ const sidebarItemBottomRowStyle =
 const sidebarItemPreviewRowStyle =
   "font-size:12px;line-height:15px;min-height:15px;height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0";
 
-const sidebarItemPreviewStyle = (isDark: boolean, isUnread = false) =>
-  `${sidebarItemPreviewRowStyle};font-weight:${
-    isUnread ? "600" : "400"
-  };color:${
-    isUnread
-      ? (isDark ? "#f3f1ea" : "#1f1e1b")
-      : (isDark ? "#78736a" : "#8c867c")
+const sidebarItemPreviewStyle = (isDark: boolean) =>
+  `${sidebarItemPreviewRowStyle};font-weight:400;color:${
+    isDark ? "#aba59b" : "#55514a"
   }`;
 
 const sidebarItemTypingStyle = (isDark: boolean) =>
   `${sidebarItemPreviewRowStyle};font-weight:500;color:${
-    isDark ? "#60a5fa" : "#2563eb"
+    isDark ? "#60a5fa" : "#1d4ed8"
   }`;
 
 const sidebarUnreadBadgeStyle = (isDark: boolean) =>
@@ -316,15 +308,13 @@ const sidebarUnreadBadgeStyle = (isDark: boolean) =>
   };color:${isDark ? "#0d1526" : "#ffffff"}`;
 
 const sidebarUnreadDotStyle = (isDark: boolean) =>
-  `display:inline-block;width:10px;height:10px;border-radius:9999px;flex-shrink:0;background:${
+  `display:inline-block;width:12px;height:12px;border-radius:9999px;flex-shrink:0;background:${
     isDark ? "#60a5fa" : "#2563eb"
-  };box-shadow:0 0 0 2px ${
-    isDark ? "rgba(96,165,250,0.22)" : "rgba(37,99,235,0.18)"
   }`;
 
 const sidebarPinnedIndicatorStyle = (isDark: boolean) =>
   `display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:${
-    isDark ? "#8c867c" : "#8c867c"
+    isDark ? "#9e988e" : "#625e56"
   }`;
 
 const sidebarPinSvg = html`
@@ -604,18 +594,13 @@ const sidebarItemStyle = (
   isSelected: boolean,
   isDark: boolean,
   customColors?: CustomColors,
-  isUnread = false,
 ) =>
   `display:flex;align-items:center;gap:10px;padding:8px 10px;width:100%;text-align:left;background:${
     isSelected
       ? (isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)")
-      : isUnread
-      ? (isDark ? "rgba(59,130,246,0.14)" : "rgba(37,99,235,0.08)")
       : "transparent"
   };border:none;border-left:3px solid ${
-    isUnread
-      ? (isDark ? "#60a5fa" : "#2563eb")
-      : isSelected
+    isSelected
       ? (customColors?.primary ?? defaultPrimary(isDark))
       : "transparent"
   };border-radius:8px;cursor:pointer;transition:background 0.15s;box-sizing:border-box;outline:none`;
@@ -624,17 +609,11 @@ const sidebarItemTitleStyle = (
   isDark: boolean,
   isSelected: boolean,
   customColors?: CustomColors,
-  isUnread = false,
 ) =>
   `font-size:13px;line-height:18px;font-weight:${
-    isUnread ? "700" : isSelected ? "600" : "400"
+    isSelected ? "600" : "500"
   };color:${
-    customColors?.text ??
-      (isUnread
-        ? (isDark ? "#ffffff" : "#111110")
-        : isSelected
-        ? (isDark ? "#f4f4f4" : "#181715")
-        : (isDark ? "#a8a298" : "#524e47"))
+    customColors?.text ?? (isDark ? "#f3f1ea" : "#181715")
   };white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0`;
 
 const mobileBackButtonStyle = (isDark: boolean, customColors?: CustomColors) =>
@@ -2164,7 +2143,6 @@ export class ConnectedChat extends LitElement {
             isSelected,
             isDark,
             this.customColors,
-            unread.isUnread,
           )}"
           @click="${() => this._selectConversation(conv.id)}"
         >
@@ -2196,7 +2174,6 @@ export class ConnectedChat extends LitElement {
                     isDark,
                     isSelected,
                     this.customColors,
-                    unread.isUnread,
                   )}">
                     ${displayName}
                   </div>
@@ -2204,7 +2181,6 @@ export class ConnectedChat extends LitElement {
                 ? html`
                   <span style="${sidebarItemTimeStyle(
                     isDark,
-                    unread.isUnread,
                   )}">${timeLabel}</span>
                 `
                 : nothing}
@@ -2214,7 +2190,7 @@ export class ConnectedChat extends LitElement {
                 data-testid="conversation-preview-slot"
                 style="${typingLabel
                   ? sidebarItemTypingStyle(isDark)
-                  : sidebarItemPreviewStyle(isDark, unread.isUnread)}"
+                  : sidebarItemPreviewStyle(isDark)}"
               >
                 ${typingLabel || previewLine || nothing}
               </div>

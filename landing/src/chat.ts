@@ -1,4 +1,5 @@
 import { html, nothing, render, type TemplateResult } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { ConnectedChat } from "../../lit/components/connected-chat.ts";
 import {
   classifyGlobalShortcut,
@@ -9,6 +10,7 @@ import {
 import { retentionSummary } from "../../protocol/src/retention.ts";
 import { buttonClass } from "./components.ts";
 import { avatarColor, chatAvatar, spinner } from "./design-components.ts";
+import { createRowSwipeController } from "./swipe.ts";
 import {
   chatWithMeLink,
   checkCryptoPaymentSigned,
@@ -415,98 +417,36 @@ let shortcutsModalOpen = false;
 let searchHighlightIndex = 0;
 let searchInputFocused = false;
 
-// Touch/Swipe state for conversation list items on mobile
-let activeSwipeConvId: string | null = null;
-let activeSwipeOffset = 0;
-let touchStartX = 0;
-let touchStartY = 0;
-let swipeDirectionLocked: "x" | "y" | null = null;
-let wasSwiping = false;
-let wasSwipingTimeout: number | null = null;
+const isArchived = isConversationArchived;
+const isPinned = isConversationPinned;
 
-const handleTouchStart = (e: TouchEvent, convId: string) => {
-  if (e.touches.length === 0) return;
-  if (wasSwipingTimeout) clearTimeout(wasSwipingTimeout);
-  wasSwiping = false;
-  const touch = e.touches[0];
-  touchStartX = touch.clientX;
-  touchStartY = touch.clientY;
-  activeSwipeConvId = convId;
-  activeSwipeOffset = 0;
-  swipeDirectionLocked = null;
-};
-
-const handleTouchMove = (e: TouchEvent, convId: string) => {
-  if (
-    activeSwipeConvId !== convId || touchStartX === 0 || e.touches.length === 0
-  ) return;
-  const touch = e.touches[0];
-  const dx = touch.clientX - touchStartX;
-  const dy = touch.clientY - touchStartY;
-
-  if (swipeDirectionLocked === null) {
-    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
-      swipeDirectionLocked = "x";
-    } else if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
-      swipeDirectionLocked = "y";
-    }
-  }
-
-  if (swipeDirectionLocked === "x") {
-    if (e.cancelable) {
-      e.preventDefault();
-    }
-    wasSwiping = true;
+const rowSwipe = createRowSwipeController({
+  canPin: (convId) => {
     const conv = conversations?.find((c) => c.id === convId);
-    const canSwipePin = conv ? !isArchived(conv) : false;
-    activeSwipeOffset = dx < 0 ? dx : canSwipePin ? dx : dx * 0.1;
-    rerenderChat();
-  }
-};
-
-const handleTouchEnd = (_e: TouchEvent, convId: string) => {
-  if (activeSwipeConvId !== convId) return;
-
-  const threshold = 80;
-  if (swipeDirectionLocked === "x" && activeSwipeOffset < -threshold) {
+    return conv ? !isArchived(conv) : false;
+  },
+  onPinToggle: (convId) => {
     const conv = conversations?.find((c) => c.id === convId);
-    const isCurrentlyArchived = conv ? isArchived(conv) : false;
-    if (isCurrentlyArchived) {
+    if (!conv || isArchived(conv)) return;
+    if (isPinned(conv)) {
+      unpinConversation(convId);
+      showToast("Chat unpinned", "success");
+    } else {
+      pinConversation(convId);
+      showToast("Chat pinned", "success");
+    }
+  },
+  onArchiveToggle: (convId) => {
+    const conv = conversations?.find((c) => c.id === convId);
+    if (conv && isArchived(conv)) {
       unarchiveConversation(convId);
       showToast("Chat unarchived", "success");
     } else {
       archiveConversation(convId);
       showToast("Chat archived", "success");
     }
-  } else if (swipeDirectionLocked === "x" && activeSwipeOffset > threshold) {
-    const conv = conversations?.find((c) => c.id === convId);
-    if (conv && !isArchived(conv)) {
-      if (isPinned(conv)) {
-        unpinConversation(convId);
-        showToast("Chat unpinned", "success");
-      } else {
-        pinConversation(convId);
-        showToast("Chat pinned", "success");
-      }
-    }
-  }
-
-  if (wasSwiping) {
-    wasSwipingTimeout = setTimeout(() => {
-      wasSwiping = false;
-    }, 100) as unknown as number;
-  }
-
-  activeSwipeConvId = null;
-  activeSwipeOffset = 0;
-  touchStartX = 0;
-  touchStartY = 0;
-  swipeDirectionLocked = null;
-  rerenderChat();
-};
-
-const isArchived = isConversationArchived;
-const isPinned = isConversationPinned;
+  },
+});
 
 const archiveConversation = (conversationId: string) => {
   const profileId = yourKeyProfile?.id;
@@ -1615,13 +1555,47 @@ const mutedIndicatorSvg = html`
 
 const swipePinSvg = html`
   <svg
-    class="w-5 h-5"
+    class="w-[18px] h-[18px]"
     viewBox="0 0 24 24"
     fill="currentColor"
     aria-hidden="true"
   >
     <path
       d="M16 3a1 1 0 0 1 .707.293l4 4a1 1 0 0 1-.141 1.53l-2.34 1.56-.97 4.854a1 1 0 0 1-1.688.51l-2.861-2.861-4.5 4.5a1 1 0 0 1-1.414-1.414l4.5-4.5-2.86-2.861a1 1 0 0 1 .509-1.688l4.854-.97 1.56-2.34A1 1 0 0 1 16 3Z"
+    />
+  </svg>
+`;
+
+const swipeArchiveSvg = html`
+  <svg
+    class="w-[18px] h-[18px]"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"
+    />
+  </svg>
+`;
+
+const swipeUnarchiveSvg = html`
+  <svg
+    class="w-[18px] h-[18px]"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15M9 12l3-3m0 0l3 3m-3-3V15"
     />
   </svg>
 `;
@@ -1898,65 +1872,48 @@ const syncPreviewTargets = () => {
 
 // --- Conversation list item ---
 
-const unreadAccentBarClass =
-  "pointer-events-none absolute left-0 top-2 bottom-2 w-[3.5px] rounded-r-full bg-[#2563eb] dark:bg-[#60a5fa]";
-
 const conversationRowButtonClass = (
   isSelected: boolean,
-  isUnread: boolean,
   isSearchHighlighted: boolean,
 ) =>
   `relative overflow-hidden w-full text-left px-3 py-2.5 flex items-center gap-3 rounded-xl transition-colors ${
     isSelected
       ? "bg-[#ebe7dc] dark:bg-[#24231f]"
-      : isUnread
-      ? "bg-[#e8f0fe] hover:bg-[#dce8fd] dark:bg-[#1a273d] dark:hover:bg-[#22324f]"
-      : "hover:bg-[#f0ede4] dark:hover:bg-[#1c1b18]"
+      : "bg-[#faf9f5] hover:bg-[#f0ede4] dark:bg-[#141412] dark:hover:bg-[#1c1b18]"
   }${
     isSearchHighlighted
       ? " ring-2 ring-[#2563eb]/50 dark:ring-[#60a5fa]/50"
       : ""
   }`;
 
-const conversationRowTitleClass = (isSelected: boolean, isUnread: boolean) =>
+const conversationRowTitleClass = (isSelected: boolean) =>
   `${
-    isUnread
-      ? "font-bold text-[#111110] dark:text-[#ffffff]"
-      : isSelected
-      ? "font-semibold text-[#181715] dark:text-[#f3f1ea]"
-      : "font-normal text-[#524e47] dark:text-[#a8a298]"
-  } text-sm truncate min-w-0`;
+    isSelected ? "font-semibold" : "font-medium"
+  } text-[#181715] dark:text-[#f3f1ea] text-sm truncate min-w-0`;
 
-const conversationRowPreviewClass = (isUnread: boolean) =>
-  `block truncate ${
-    isUnread
-      ? "font-semibold text-[#1f1e1b] dark:text-[#f3f1ea]"
-      : "font-normal text-[#8c867c] dark:text-[#78736a]"
-  }`;
+const conversationRowPreviewClass =
+  "block truncate font-normal text-[#55514a] dark:text-[#aba59b]";
 
-const conversationRowTimeClass = (isUnread: boolean, hideOnHover: boolean) =>
-  `text-[11px] shrink-0 tabular-nums ${
-    isUnread
-      ? "font-bold text-[#2563eb] dark:text-[#60a5fa]"
-      : "font-normal text-[#9c968c] dark:text-[#66625b]"
-  }${
+const conversationRowEmptyPreviewClass =
+  "block truncate italic text-[#625e56] dark:text-[#9e988e]";
+
+const conversationRowTimeClass = (hideOnHover: boolean) =>
+  `text-[11px] shrink-0 tabular-nums font-normal text-[#625e56] dark:text-[#9e988e]${
     hideOnHover
       ? " group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity"
       : ""
   }`;
 
-const conversationRowActionsBgClass = (
-  isSelected: boolean,
-  isUnread: boolean,
-) =>
+const conversationRowActionsBgClass = (isSelected: boolean) =>
   isSelected
     ? "bg-[#ebe7dc] dark:bg-[#24231f]"
-    : isUnread
-    ? "bg-[#dce8fd] dark:bg-[#22324f]"
     : "bg-[#f0ede4] dark:bg-[#1c1b18]";
 
 const conversationActionBtnClass =
-  "p-1.5 rounded-lg text-[#78736a] hover:bg-black/6 dark:hover:bg-white/10 hover:text-[#181715] dark:hover:text-[#f3f1ea]";
+  "p-1 rounded-lg text-[#55514a] dark:text-[#aba59b] hover:bg-black/6 dark:hover:bg-white/10 hover:text-[#181715] dark:hover:text-[#f3f1ea]";
+
+const conversationMetaIconClass =
+  "inline-flex items-center text-[#625e56] dark:text-[#9e988e]";
 
 const pinnedSectionDividerClass =
   "mx-4 my-1 border-t border-[#e5e1d6] dark:border-[#24231f]";
@@ -2002,11 +1959,6 @@ const conversationListItem = (conv: Conversation, index: number) => {
     : formatConversationTime(preview?.timestamp || conv.updatedAt);
 
   const isCurrentlyMuted = isConversationMuted(conv.id);
-  const swipeTransition =
-    "transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);";
-  const transitionStyle = activeSwipeConvId === conv.id
-    ? "transition: none;"
-    : swipeTransition;
   const hideOnDesktopHoverClass = !currentIsMobile
     ? " group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity"
     : "";
@@ -2017,322 +1969,284 @@ const conversationListItem = (conv: Conversation, index: number) => {
       data-unread="${unread.isUnread ? "true" : "false"}"
       data-pinned="${isCurrentlyPinned ? "true" : "false"}"
       data-muted="${isCurrentlyMuted ? "true" : "false"}"
-      class="relative group overflow-hidden px-2 py-0.5"
+      class="relative group px-2 py-0.5"
     >
-      <!-- Swipe right reveal on mobile (Pin / Unpin) -->
-      ${activeSwipeConvId === conv.id && activeSwipeOffset > 0 &&
-          !isCurrentlyArchived
-        ? html`
-          <div
-            class="absolute inset-x-2 inset-y-0.5 bg-[#2563eb] dark:bg-[#3b82f6] text-white flex items-center justify-start pl-5 pointer-events-none rounded-xl"
-          >
-            <div
-              class="flex flex-col items-center justify-center gap-0.5"
-              style="transform: scale(${Math.min(
-                1.2,
-                Math.max(0.8, Math.abs(activeSwipeOffset) / 80),
-              )}); transition: transform 0.1s ease-out;"
-            >
-              ${swipePinSvg}
-              <span class="text-[10px] font-bold uppercase tracking-wider"
-              >${isCurrentlyPinned ? "Unpin" : "Pin"}</span>
-            </div>
-          </div>
-        `
-        : null}
-
-      <!-- Swipe left reveal on mobile (Archive / Unarchive) -->
-      ${activeSwipeConvId === conv.id && activeSwipeOffset < 0
-        ? html`
-          <div
-            class="absolute inset-x-2 inset-y-0.5 bg-[#39587f] text-white flex items-center justify-end pr-5 pointer-events-none rounded-xl"
-          >
-            <div
-              class="flex flex-col items-center justify-center gap-0.5"
-              style="transform: scale(${Math.min(
-                1.2,
-                Math.max(0.8, Math.abs(activeSwipeOffset) / 80),
-              )}); transition: transform 0.1s ease-out;"
-            >
-              <svg
-                class="w-5 h-5"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                viewBox="0 0 24 24"
-              >
-                ${isCurrentlyArchived
-                  ? html`
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15M9 12l3-3m0 0l3 3m-3-3V15"
-                    />
-                  `
-                  : html`
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"
-                    />
-                  `}
-              </svg>
-              <span class="text-[10px] font-bold uppercase tracking-wider"
-              >${isCurrentlyArchived ? "Unarchive" : "Archive"}</span>
-            </div>
-          </div>
-        `
-        : null}
-
       <div
-        style="transform: translateX(${activeSwipeConvId === conv.id
-          ? activeSwipeOffset
-          : 0}px); ${transitionStyle}"
-        class="w-full"
-        @touchstart="${(e: TouchEvent) => handleTouchStart(e, conv.id)}"
-        @touchmove="${(e: TouchEvent) => handleTouchMove(e, conv.id)}"
-        @touchend="${(e: TouchEvent) => handleTouchEnd(e, conv.id)}"
+        class="swipe-row-wrapper relative overflow-hidden rounded-xl"
+        @touchstart="${(e: TouchEvent) => rowSwipe.onTouchStart(e, conv.id)}"
+        @touchmove="${(e: TouchEvent) => rowSwipe.onTouchMove(e, conv.id)}"
+        @touchend="${(e: TouchEvent) => rowSwipe.onTouchEnd(e, conv.id)}"
+        @touchcancel="${(e: TouchEvent) => rowSwipe.onTouchCancel(e, conv.id)}"
       >
-        <button
-          type="button"
-          class="${conversationRowButtonClass(
-            isSelected,
-            unread.isUnread,
-            isSearchHighlighted,
-          )}"
-          @click="${() => {
-            if (wasSwiping) return;
-            selectConversation(conv.id);
-          }}"
-        >
-          ${unread.isUnread
-            ? html`
-              <span
-                data-testid="conversation-unread-bar"
-                aria-hidden="true"
-                class="${unreadAccentBarClass}"
-              ></span>
-            `
-            : nothing}
-          ${chatAvatar({
-            image: otherParticipant?.avatar,
-            name: displayName,
-            baseColor: avatarColor(otherKey, currentDark),
-            size: 40,
-          })}
-          <div class="flex-grow overflow-hidden min-w-0">
-            <div class="flex items-baseline justify-between gap-2">
-              <div
-                data-testid="conversation-title"
-                class="${conversationRowTitleClass(
-                  isSelected,
-                  unread.isUnread,
-                )}"
-              >
-                ${displayName}
-              </div>
-              ${timeLabel
-                ? html`
-                  <span
-                    data-testid="conversation-time"
-                    class="${conversationRowTimeClass(
-                      unread.isUnread,
-                      !currentIsMobile,
-                    )}"
-                  >${timeLabel}</span>
-                `
-                : nothing}
-            </div>
-            <div class="mt-0.5 flex items-center justify-between gap-2 min-h-[1.25rem]">
-              <div class="text-xs truncate leading-4 min-w-0 flex-1">
-                ${typingLabel
-                  ? html`
-                    <span
-                      data-testid="conversation-typing-indicator"
-                      class="inline-flex items-center gap-1.5 font-medium text-[#2563eb] dark:text-[#60a5fa] max-w-full"
-                    >
-                      <span class="typing-dots-inline" aria-hidden="true">
-                        <span></span><span></span><span></span>
-                      </span>
-                      <span class="truncate">${typingLabel}</span>
-                    </span>
-                  `
-                  : previewLine
-                  ? html`
-                    <span
-                      data-testid="conversation-last-message"
-                      class="${conversationRowPreviewClass(unread.isUnread)}"
-                    >${previewLine}</span>
-                  `
-                  : preview?.empty
-                  ? html`
-                    <span
-                      class="block truncate italic text-[#9c968c] dark:text-[#66625b]"
-                    >No messages yet</span>
-                  `
-                  : nothing}
-              </div>
-              ${isCurrentlyPinned || isCurrentlyMuted || unread.isUnread
-                ? html`
-                  <span
-                    class="${`inline-flex items-center gap-1.5 shrink-0${hideOnDesktopHoverClass}`}"
-                  >
-                    ${isCurrentlyMuted
-                      ? html`
-                        <span
-                          data-testid="conversation-muted-indicator"
-                          aria-label="Muted"
-                          title="Notifications muted"
-                          class="inline-flex items-center text-[#8c867c] dark:text-[#8c867c]"
-                        >${mutedIndicatorSvg}</span>
-                      `
-                      : nothing}
-                    ${isCurrentlyPinned
-                      ? html`
-                        <span
-                          data-testid="conversation-pin-indicator"
-                          aria-label="Pinned"
-                          title="Pinned"
-                          class="inline-flex items-center text-[#8c867c] dark:text-[#8c867c]"
-                        >${pinnedIndicatorSvg}</span>
-                      `
-                      : nothing}
-                    ${unread.isUnread
-                      ? unreadLabel
-                        ? html`
-                          <span
-                            data-testid="conversation-unread-badge"
-                            aria-label="${unread.count === 1
-                              ? "1 unread message"
-                              : `${unreadLabel} unread messages`}"
-                            class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[11px] font-bold leading-none tabular-nums shadow-2xs shrink-0"
-                          >${unreadLabel}</span>
-                        `
-                        : html`
-                          <span
-                            data-testid="conversation-unread-badge"
-                            data-unread-dot
-                            aria-label="Unread"
-                            class="w-2.5 h-2.5 rounded-full bg-[#2563eb] dark:bg-[#60a5fa] ring-2 ring-[#2563eb]/20 dark:ring-[#60a5fa]/25 shrink-0"
-                          ></span>
-                        `
-                      : nothing}
-                  </span>
-                `
-                : nothing}
-            </div>
-          </div>
-        </button>
-        ${!currentIsMobile
+        ${!isCurrentlyArchived
           ? html`
             <div
-              class="${`absolute right-3 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 pl-2 py-1 rounded-lg ${
-                conversationRowActionsBgClass(isSelected, unread.isUnread)
-              }`}"
+              data-swipe-tray="right"
+              data-active="false"
+              data-armed="false"
+              aria-hidden="true"
+              class="swipe-row-tray flex items-center justify-start pl-4 rounded-xl"
             >
-              ${!isCurrentlyArchived
-                ? html`
-                  <button
-                    type="button"
-                    data-testid="toggle-pin-button"
-                    aria-pressed="${isCurrentlyPinned ? "true" : "false"}"
-                    class="${`${conversationActionBtnClass}${
-                      isCurrentlyPinned
-                        ? " text-[#2563eb] dark:text-[#60a5fa]"
-                        : ""
-                    }`}"
-                    title="${isCurrentlyPinned ? "Unpin chat" : "Pin chat"}"
-                    aria-label="${isCurrentlyPinned
-                      ? "Unpin chat"
-                      : "Pin chat"}"
-                    @click="${(e: Event) => {
-                      e.stopPropagation();
-                      if (isCurrentlyPinned) {
-                        unpinConversation(conv.id);
-                      } else {
-                        pinConversation(conv.id);
-                      }
-                    }}"
-                  >
-                    ${isCurrentlyPinned ? unpinSvg : pinSvg}
-                  </button>
-                `
-                : nothing}
-              <button
-                type="button"
-                data-testid="toggle-mute-button"
-                aria-pressed="${isCurrentlyMuted ? "true" : "false"}"
-                class="${`${conversationActionBtnClass}${
-                  isCurrentlyMuted ? " text-[#2563eb] dark:text-[#60a5fa]" : ""
-                }`}"
-                title="${isCurrentlyMuted
-                  ? "Unmute notifications"
-                  : "Mute notifications"}"
-                aria-label="${isCurrentlyMuted
-                  ? "Unmute notifications"
-                  : "Mute notifications"}"
-                @click="${(e: Event) => {
-                  e.stopPropagation();
-                  toggleConversationMute(conv.id);
-                }}"
+              <div
+                data-swipe-badge
+                class="swipe-row-badge flex flex-col items-center justify-center gap-0.5 w-11"
               >
-                ${isCurrentlyMuted ? bellSlashSvg : bellSvg}
-              </button>
-              <button
-                type="button"
-                data-testid="toggle-unread-button"
-                class="${conversationActionBtnClass}"
-                title="${unread.isUnread ? "Mark as read" : "Mark as unread"}"
-                aria-label="${unread.isUnread
-                  ? "Mark as read"
-                  : "Mark as unread"}"
-                @click="${(e: Event) => {
-                  e.stopPropagation();
-                  if (unread.isUnread) {
-                    markConversationAsRead(conv.id);
-                    if (openChatUnreadBanner?.conversationId === conv.id) {
-                      openChatUnreadBanner = null;
-                    }
-                    rerenderChat();
-                  } else {
-                    markConversationAsUnread(conv.id);
-                  }
-                }}"
-              >
-                ${unread.isUnread ? markReadSvg : markUnreadSvg}
-              </button>
-              <button
-                type="button"
-                class="${conversationActionBtnClass}"
-                title="Rename Chat"
-                @click="${(e: Event) => {
-                  e.stopPropagation();
-                  openRenameModal(conv.id, displayName);
-                }}"
-              >
-                ${renameSvg}
-              </button>
-              <button
-                type="button"
-                data-testid="toggle-archive-button"
-                class="${conversationActionBtnClass}"
-                title="${isCurrentlyArchived
-                  ? "Unarchive Chat"
-                  : "Archive Chat"}"
-                @click="${(e: Event) => {
-                  e.stopPropagation();
-                  if (isCurrentlyArchived) {
-                    unarchiveConversation(conv.id);
-                  } else {
-                    archiveConversation(conv.id);
-                  }
-                }}"
-              >
-                ${isCurrentlyArchived ? unarchiveSvg : archiveSvg}
-              </button>
+                ${swipePinSvg}
+                <span class="text-[11px] font-semibold tracking-tight leading-none"
+                >${isCurrentlyPinned ? "Unpin" : "Pin"}</span>
+              </div>
             </div>
           `
           : nothing}
+
+        <div
+          data-swipe-tray="left"
+          data-active="false"
+          data-armed="false"
+          aria-hidden="true"
+          class="swipe-row-tray flex items-center justify-end pr-4 rounded-xl"
+        >
+          <div
+            data-swipe-badge
+            class="swipe-row-badge flex flex-col items-center justify-center gap-0.5 w-14"
+          >
+            ${isCurrentlyArchived ? swipeUnarchiveSvg : swipeArchiveSvg}
+            <span class="text-[11px] font-semibold tracking-tight leading-none"
+            >${isCurrentlyArchived ? "Unarchive" : "Archive"}</span>
+          </div>
+        </div>
+
+        <div
+          data-swipe-card
+          data-swipe-state="idle"
+          class="swipe-row-card w-full rounded-xl"
+        >
+          <button
+            type="button"
+            class="${conversationRowButtonClass(
+              isSelected,
+              isSearchHighlighted,
+            )}"
+            @click="${() => {
+              if (rowSwipe.shouldSuppressClick()) return;
+              selectConversation(conv.id);
+            }}"
+          >
+            ${chatAvatar({
+              image: otherParticipant?.avatar,
+              name: displayName,
+              baseColor: avatarColor(otherKey, currentDark),
+              size: 40,
+            })}
+            <div class="flex-grow overflow-hidden min-w-0">
+              <div class="flex items-baseline justify-between gap-2">
+                <div
+                  data-testid="conversation-title"
+                  class="${conversationRowTitleClass(isSelected)}"
+                >
+                  ${displayName}
+                </div>
+                ${timeLabel
+                  ? html`
+                    <span
+                      data-testid="conversation-time"
+                      class="${conversationRowTimeClass(!currentIsMobile)}"
+                    >${timeLabel}</span>
+                  `
+                  : nothing}
+              </div>
+              <div class="mt-0.5 flex items-center justify-between gap-2 min-h-[1.25rem]">
+                <div class="text-xs truncate leading-4 min-w-0 flex-1">
+                  ${typingLabel
+                    ? html`
+                      <span
+                        data-testid="conversation-typing-indicator"
+                        class="inline-flex items-center gap-1.5 font-medium text-[#1d4ed8] dark:text-[#60a5fa] max-w-full"
+                      >
+                        <span class="typing-dots-inline" aria-hidden="true">
+                          <span></span><span></span><span></span>
+                        </span>
+                        <span class="truncate">${typingLabel}</span>
+                      </span>
+                    `
+                    : previewLine
+                    ? html`
+                      <span
+                        data-testid="conversation-last-message"
+                        class="${conversationRowPreviewClass}"
+                      >${previewLine}</span>
+                    `
+                    : preview?.empty
+                    ? html`
+                      <span class="${conversationRowEmptyPreviewClass}"
+                      >No messages yet</span>
+                    `
+                    : nothing}
+                </div>
+                ${isCurrentlyPinned || isCurrentlyMuted || unread.isUnread
+                  ? html`
+                    <span
+                      class="${`inline-flex items-center gap-1.5 shrink-0${hideOnDesktopHoverClass}`}"
+                    >
+                      ${isCurrentlyMuted
+                        ? html`
+                          <span
+                            data-testid="conversation-muted-indicator"
+                            aria-label="Muted"
+                            title="Notifications muted"
+                            class="${conversationMetaIconClass}"
+                          >${mutedIndicatorSvg}</span>
+                        `
+                        : nothing}
+                      ${isCurrentlyPinned
+                        ? html`
+                          <span
+                            data-testid="conversation-pin-indicator"
+                            aria-label="Pinned"
+                            title="Pinned"
+                            class="${conversationMetaIconClass}"
+                          >${pinnedIndicatorSvg}</span>
+                        `
+                        : nothing}
+                      ${unread.isUnread
+                        ? unreadLabel
+                          ? html`
+                            <span
+                              data-testid="conversation-unread-badge"
+                              aria-label="${unread.count === 1
+                                ? "1 unread message"
+                                : `${unreadLabel} unread messages`}"
+                              class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[11px] font-bold leading-none tabular-nums shadow-2xs shrink-0"
+                            >${unreadLabel}</span>
+                          `
+                          : html`
+                            <span
+                              data-testid="conversation-unread-badge"
+                              data-unread-dot
+                              aria-label="Unread"
+                              class="w-3 h-3 rounded-full bg-[#2563eb] dark:bg-[#60a5fa] shrink-0"
+                            ></span>
+                          `
+                        : nothing}
+                    </span>
+                  `
+                  : nothing}
+              </div>
+            </div>
+          </button>
+          ${!currentIsMobile
+            ? html`
+              <div
+                class="${`absolute right-1.5 top-1/2 -translate-y-1/2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity flex items-center gap-0.5 pl-1 py-1 rounded-lg ${
+                  conversationRowActionsBgClass(isSelected)
+                }`}"
+              >
+                ${!isCurrentlyArchived
+                  ? html`
+                    <button
+                      type="button"
+                      data-testid="toggle-pin-button"
+                      aria-pressed="${isCurrentlyPinned ? "true" : "false"}"
+                      class="${`${conversationActionBtnClass}${
+                        isCurrentlyPinned
+                          ? " text-[#1d4ed8] dark:text-[#60a5fa]"
+                          : ""
+                      }`}"
+                      title="${isCurrentlyPinned ? "Unpin chat" : "Pin chat"}"
+                      aria-label="${isCurrentlyPinned
+                        ? "Unpin chat"
+                        : "Pin chat"}"
+                      @click="${(e: Event) => {
+                        e.stopPropagation();
+                        if (isCurrentlyPinned) {
+                          unpinConversation(conv.id);
+                        } else {
+                          pinConversation(conv.id);
+                        }
+                      }}"
+                    >
+                      ${isCurrentlyPinned ? unpinSvg : pinSvg}
+                    </button>
+                  `
+                  : nothing}
+                <button
+                  type="button"
+                  data-testid="toggle-mute-button"
+                  aria-pressed="${isCurrentlyMuted ? "true" : "false"}"
+                  class="${`${conversationActionBtnClass}${
+                    isCurrentlyMuted
+                      ? " text-[#1d4ed8] dark:text-[#60a5fa]"
+                      : ""
+                  }`}"
+                  title="${isCurrentlyMuted
+                    ? "Unmute notifications"
+                    : "Mute notifications"}"
+                  aria-label="${isCurrentlyMuted
+                    ? "Unmute notifications"
+                    : "Mute notifications"}"
+                  @click="${(e: Event) => {
+                    e.stopPropagation();
+                    toggleConversationMute(conv.id);
+                  }}"
+                >
+                  ${isCurrentlyMuted ? bellSlashSvg : bellSvg}
+                </button>
+                <button
+                  type="button"
+                  data-testid="toggle-unread-button"
+                  class="${conversationActionBtnClass}"
+                  title="${unread.isUnread ? "Mark as read" : "Mark as unread"}"
+                  aria-label="${unread.isUnread
+                    ? "Mark as read"
+                    : "Mark as unread"}"
+                  @click="${(e: Event) => {
+                    e.stopPropagation();
+                    if (unread.isUnread) {
+                      markConversationAsRead(conv.id);
+                      if (openChatUnreadBanner?.conversationId === conv.id) {
+                        openChatUnreadBanner = null;
+                      }
+                      rerenderChat();
+                    } else {
+                      markConversationAsUnread(conv.id);
+                    }
+                  }}"
+                >
+                  ${unread.isUnread ? markReadSvg : markUnreadSvg}
+                </button>
+                <button
+                  type="button"
+                  class="${conversationActionBtnClass}"
+                  title="Rename Chat"
+                  @click="${(e: Event) => {
+                    e.stopPropagation();
+                    openRenameModal(conv.id, displayName);
+                  }}"
+                >
+                  ${renameSvg}
+                </button>
+                <button
+                  type="button"
+                  data-testid="toggle-archive-button"
+                  class="${conversationActionBtnClass}"
+                  title="${isCurrentlyArchived
+                    ? "Unarchive Chat"
+                    : "Archive Chat"}"
+                  @click="${(e: Event) => {
+                    e.stopPropagation();
+                    if (isCurrentlyArchived) {
+                      unarchiveConversation(conv.id);
+                    } else {
+                      archiveConversation(conv.id);
+                    }
+                  }}"
+                >
+                  ${isCurrentlyArchived ? unarchiveSvg : archiveSvg}
+                </button>
+              </div>
+            `
+            : nothing}
+        </div>
       </div>
     </li>
   `;
@@ -2551,6 +2465,36 @@ const emptyChatsView = (sq?: string, onNewChat?: () => void) => {
 
 // --- Open chats ---
 
+type OpenChatsEntry =
+  | { kind: "conv"; conv: Conversation; index: number }
+  | { kind: "divider" };
+
+const openChatsEntries = (
+  displayList: Conversation[],
+  pinnedCount: number,
+  showPinnedDivider: boolean,
+): OpenChatsEntry[] =>
+  displayList.flatMap((conv, index): OpenChatsEntry[] =>
+    showPinnedDivider && index === pinnedCount - 1
+      ? [{ kind: "conv", conv, index }, { kind: "divider" }]
+      : [{ kind: "conv", conv, index }]
+  );
+
+const openChatsEntryKey = (entry: OpenChatsEntry) =>
+  entry.kind === "divider" ? "__pinned_divider__" : entry.conv.id;
+
+const renderOpenChatsEntry = (entry: OpenChatsEntry) =>
+  entry.kind === "divider"
+    ? html`
+      <li
+        role="separator"
+        data-testid="pinned-chats-divider"
+        aria-hidden="true"
+        class="${pinnedSectionDividerClass}"
+      ></li>
+    `
+    : conversationListItem(entry.conv, entry.index);
+
 const openChats = (sq?: string, onNewChat?: () => void) => {
   if (conversations === null) {
     return html`
@@ -2564,26 +2508,13 @@ const openChats = (sq?: string, onNewChat?: () => void) => {
   const displayList = visibleConversations(sq);
   const pinnedCount = showArchived ? 0 : displayList.filter(isPinned).length;
   const showPinnedDivider = pinnedCount > 0 && pinnedCount < displayList.length;
+  const entries = openChatsEntries(displayList, pinnedCount, showPinnedDivider);
 
   return html`
     <div style="display:flex;flex-direction:column;flex-grow:1">
       ${displayList.length === 0 ? emptyChatsView(sq, onNewChat) : html`
         <ul class="flex flex-col">
-          ${displayList.map((conv, index) =>
-            html`
-              ${conversationListItem(conv, index)}
-              ${showPinnedDivider && index === pinnedCount - 1
-                ? html`
-                  <li
-                    role="separator"
-                    data-testid="pinned-chats-divider"
-                    aria-hidden="true"
-                    class="${pinnedSectionDividerClass}"
-                  ></li>
-                `
-                : nothing}
-            `
-          )}
+          ${repeat(entries, openChatsEntryKey, renderOpenChatsEntry)}
         </ul>
       `}
     </div>
@@ -4459,7 +4390,7 @@ const mobileChatsListView = () => {
                 syncPreviewTargets();
                 rerenderChat();
               }}"
-              class="w-full px-3.5 py-2 rounded-full bg-[#efede6] dark:bg-[#1e1d1a] text-[#181715] dark:text-[#f3f1ea] placeholder-[#8c867c] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30 text-sm"
+              class="w-full px-3.5 py-2 rounded-full bg-[#efede6] dark:bg-[#1e1d1a] text-[#181715] dark:text-[#f3f1ea] placeholder-[#625e56] dark:placeholder-[#9e988e] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30 text-sm"
             />
           </div>
         `
@@ -4491,7 +4422,7 @@ const mobileChatsListView = () => {
           >
             <button
               type="button"
-              class="text-xs font-medium text-[#78736a] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
+              class="text-xs font-medium text-[#55514a] dark:text-[#aba59b] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
               @click="${() => {
                 showArchived = !showArchived;
                 syncPreviewTargets();
@@ -4640,12 +4571,12 @@ const desktopChatsView = () => {
               rerenderChat();
             }}"
             @keydown="${handleDesktopSearchKeydown}"
-            class="w-full pl-3.5 pr-14 py-2 rounded-full bg-[#efede6] dark:bg-[#1e1d1a] text-[#181715] dark:text-[#f3f1ea] placeholder-[#8c867c] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30 text-sm"
+            class="w-full pl-3.5 pr-14 py-2 rounded-full bg-[#efede6] dark:bg-[#1e1d1a] text-[#181715] dark:text-[#f3f1ea] placeholder-[#625e56] dark:placeholder-[#9e988e] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30 text-sm"
           />
           ${!searchQuery
             ? html`
               <kbd
-                class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#e5e1d6] dark:bg-[#2a2925] text-[#78736a] dark:text-[#9c968c]"
+                class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#e5e1d6] dark:bg-[#2a2925] text-[#55514a] dark:text-[#aba59b]"
               >${searchHint}</kbd>
             `
             : nothing}
@@ -4661,7 +4592,7 @@ const desktopChatsView = () => {
       >
         <button
           type="button"
-          class="text-xs font-medium text-[#78736a] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
+          class="text-xs font-medium text-[#55514a] dark:text-[#aba59b] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
           @click="${() => {
             showArchived = !showArchived;
             syncPreviewTargets();
@@ -5019,6 +4950,7 @@ const initLoggedInState = () => {
 };
 
 const cleanup = () => {
+  rowSwipe.reset();
   setActiveConversationGetter(null);
   syncFaviconDot(false);
   chatInitialized = false;

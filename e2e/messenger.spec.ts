@@ -831,7 +831,7 @@ test.describe("Messenger (landing /chat)", () => {
     await context.close();
   });
 
-  test("unread chats have clear visual distinction from read chats in light and dark mode", async ({ page }) => {
+  test("unread chats use a circle indicator without changing text brightness and meet WCAG contrast in light and dark mode", async ({ page }) => {
     const now = Date.now();
     const { wsMock } = await setupMessengerMocks(page, data, [
       { id: "conv-read", title: "Read Chat", updatedAt: now - 5_000 },
@@ -865,14 +865,52 @@ test.describe("Messenger (landing /chat)", () => {
       timeout: 10_000,
     });
     await expect(readRow).toHaveAttribute("data-unread", "false");
-    await expect(unreadRow.getByTestId("conversation-unread-bar"))
+    await expect(unreadRow.getByTestId("conversation-unread-badge"))
       .toBeVisible();
-    await expect(readRow.getByTestId("conversation-unread-bar")).toHaveCount(0);
+    await expect(readRow.getByTestId("conversation-unread-badge")).toHaveCount(
+      0,
+    );
+    await expect(unreadRow.getByTestId("conversation-unread-bar")).toHaveCount(
+      0,
+    );
 
-    const assertDistinctStyles = async () => {
+    const assertContrastAndUnreadStyle = async () => {
       await expect.poll(async () => {
-        const styles = await page.evaluate(
+        return await page.evaluate(
           ([uId, rId]) => {
+            const parseRgb = (cssColor: string) => {
+              const match = cssColor.match(
+                /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/,
+              );
+              if (!match) return { r: 0, g: 0, b: 0, a: 0 };
+              return {
+                r: Number(match[1]),
+                g: Number(match[2]),
+                b: Number(match[3]),
+                a: match[4] === undefined ? 1 : Number(match[4]),
+              };
+            };
+            const relLuminance = ({ r, g, b }: {
+              r: number;
+              g: number;
+              b: number;
+            }) => {
+              const ch = [r, g, b].map((v) => {
+                const s = v / 255;
+                return s <= 0.03928
+                  ? s / 12.92
+                  : Math.pow((s + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+            };
+            const contrast = (fg: string, bg: string) => {
+              const l1 = relLuminance(parseRgb(fg));
+              const l2 = relLuminance(parseRgb(bg));
+              const hi = Math.max(l1, l2);
+              const lo = Math.min(l1, l2);
+              return (hi + 0.05) / (lo + 0.05);
+            };
+
             const uRow = document.querySelector(
               `[data-conversation-id="${uId}"]`,
             )!;
@@ -887,33 +925,84 @@ test.describe("Messenger (landing /chat)", () => {
             const rTitle = rRow.querySelector(
               '[data-testid="conversation-title"]',
             )!;
+            const uPreview = uRow.querySelector(
+              '[data-testid="conversation-last-message"]',
+            )!;
+            const rPreview = rRow.querySelector(
+              '[data-testid="conversation-last-message"]',
+            );
+            const uTime = uRow.querySelector(
+              '[data-testid="conversation-time"]',
+            )!;
+            const rTime = rRow.querySelector(
+              '[data-testid="conversation-time"]',
+            )!;
+            const badge = uRow.querySelector(
+              '[data-testid="conversation-unread-badge"]',
+            )!;
+            const badgeRect = badge.getBoundingClientRect();
+
+            const readBg = getComputedStyle(rBtn).backgroundColor;
+            const unreadBg = getComputedStyle(uBtn).backgroundColor;
+            const pageBg = getComputedStyle(document.documentElement)
+              .backgroundColor;
+            const effectiveReadBg = parseRgb(readBg).a === 0 ? pageBg : readBg;
+
+            const titleContrast = contrast(
+              getComputedStyle(rTitle).color,
+              effectiveReadBg,
+            );
+            const previewContrast = contrast(
+              getComputedStyle(uPreview).color,
+              effectiveReadBg,
+            );
+            const timeContrast = contrast(
+              getComputedStyle(rTime).color,
+              effectiveReadBg,
+            );
+            const unreadTimeContrast = contrast(
+              getComputedStyle(uTime).color,
+              effectiveReadBg,
+            );
+
             return {
-              unreadBg: getComputedStyle(uBtn).backgroundColor,
-              readBg: getComputedStyle(rBtn).backgroundColor,
-              unreadTitleWeight: Number(getComputedStyle(uTitle).fontWeight),
-              readTitleWeight: Number(getComputedStyle(rTitle).fontWeight),
-              unreadTitleColor: getComputedStyle(uTitle).color,
-              readTitleColor: getComputedStyle(rTitle).color,
+              readBgAlpha: parseRgb(readBg).a,
+              sameRowBg: readBg === unreadBg,
+              sameTitleColor: getComputedStyle(uTitle).color ===
+                getComputedStyle(rTitle).color,
+              samePreviewColor: rPreview
+                ? getComputedStyle(uPreview).color ===
+                  getComputedStyle(rPreview).color
+                : true,
+              titleContrastPass: titleContrast >= 7,
+              previewContrastPass: previewContrast >= 4.5,
+              timeContrastPass: timeContrast >= 4.5,
+              unreadTimeContrastPass: unreadTimeContrast >= 4.5,
+              badgeIsCircle: parseFloat(getComputedStyle(badge).borderRadius) >=
+                badgeRect.height / 2,
             };
           },
           [data.conversationId, "conv-read"],
         );
-        return (
-          styles.unreadBg !== styles.readBg &&
-          styles.unreadBg !== "rgba(0, 0, 0, 0)" &&
-          styles.unreadTitleWeight >= 700 &&
-          styles.readTitleWeight <= 400 &&
-          styles.unreadTitleColor !== styles.readTitleColor
-        );
-      }, { timeout: 5_000 }).toBe(true);
+      }, { timeout: 5_000 }).toEqual({
+        readBgAlpha: 1,
+        sameRowBg: true,
+        sameTitleColor: true,
+        samePreviewColor: true,
+        titleContrastPass: true,
+        previewContrastPass: true,
+        timeContrastPass: true,
+        unreadTimeContrastPass: true,
+        badgeIsCircle: true,
+      });
     };
 
-    await assertDistinctStyles();
+    await assertContrastAndUnreadStyle();
 
-    // Toggle dark mode and verify read vs unread remains distinctly styled
+    // Toggle dark mode and verify read vs unread contrast and styling
     await page.getByTitle("Switch to dark mode").click();
     await expect(page.locator("html")).toHaveClass(/dark/);
-    await assertDistinctStyles();
+    await assertContrastAndUnreadStyle();
   });
 
   test("pinning chats keeps them at the top across incoming messages and reloads, and archiving unpins", async ({ page }) => {
@@ -1106,6 +1195,143 @@ test.describe("Messenger (landing /chat)", () => {
 
     await swipeRight(olderId);
     await expect(olderRow).toHaveAttribute("data-pinned", "false");
+
+    await context.close();
+  });
+
+  test("mobile swipe has rubber-band damping, armed state, touchcancel recovery, and left-swipe archive", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const olderId = crypto.randomUUID();
+    await setupMessengerMocks(page, data, [
+      { id: olderId, title: "Swipeable Chat", updatedAt: now - 30_000 },
+    ]);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const olderRow = page.locator(`[data-conversation-id="${olderId}"]`);
+    await expect(olderRow).toBeVisible({ timeout: 15_000 });
+
+    // Start drag at clientX = 0, drag far right -> must clamp via rubber-band and arm tray, then touchcancel must reset cleanly
+    const dragState = await page.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      const rect = target.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 2,
+          target,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      target.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(0)],
+        }),
+      );
+      target.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(260)],
+        }),
+      );
+      const card = target.querySelector<HTMLElement>("[data-swipe-card]");
+      const tray = target.querySelector<HTMLElement>(
+        "[data-swipe-tray='right']",
+      );
+      const btn = target.querySelector("button")!;
+      const cardTransform = card ? getComputedStyle(card).transform : "none";
+      const match = cardTransform.match(
+        /matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*([-\d.]+)/,
+      );
+      const tx = match ? Number(match[1]) : 0;
+      const armed = tray?.dataset.armed ?? "";
+      const btnBg = getComputedStyle(btn).backgroundColor;
+      target.dispatchEvent(
+        new TouchEvent("touchcancel", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+      return { tx, armed, btnBg };
+    }, olderId);
+
+    expect(dragState.tx).toBeGreaterThan(70);
+    expect(dragState.tx).toBeLessThan(150);
+    expect(dragState.armed).toBe("true");
+    expect(dragState.btnBg).not.toBe("rgba(0, 0, 0, 0)");
+
+    // After touchcancel, card must spring back to 0 and not pin
+    await expect.poll(async () =>
+      await page.evaluate((id) => {
+        const card = document.querySelector<HTMLElement>(
+          `[data-conversation-id="${id}"] [data-swipe-card]`,
+        );
+        if (!card) return null;
+        const m = getComputedStyle(card).transform.match(
+          /matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*([-\d.]+)/,
+        );
+        return m ? Math.round(Number(m[1])) : 0;
+      }, olderId)
+    ).toBe(0);
+    await expect(olderRow).toHaveAttribute("data-pinned", "false");
+
+    // Swipe left to archive
+    await page.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      const rect = target.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 3,
+          target,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      target.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(rect.right - 20)],
+        }),
+      );
+      target.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(rect.right - 160)],
+        }),
+      );
+      target.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+    }, olderId);
+
+    await expect(olderRow).toHaveCount(0, { timeout: 5_000 });
+    await page.getByRole("button", { name: "Archived" }).click();
+    await expect(olderRow).toBeVisible({ timeout: 5_000 });
 
     await context.close();
   });
