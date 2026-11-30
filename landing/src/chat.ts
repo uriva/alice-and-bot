@@ -4480,7 +4480,7 @@ const chatPanelTemplate = () => {
   return html`
     ${pushPromptBanner()}
     <alice-connected-chat
-      style="${"display:flex;flex-direction:column;flex-grow:1;min-height:0"}"
+      style="${"display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0;max-width:100%;width:100%;overflow:hidden"}"
       .credentials="${credentials}"
       .conversationId="${selectedConversation}"
       .initialConversation="${conversations?.find((c) =>
@@ -4530,7 +4530,7 @@ const chatPanelTemplate = () => {
 
 const renderChatPanel = (container: HTMLElement) => {
   container.style.cssText =
-    "display:flex;flex-direction:column;flex-grow:1;min-height:0";
+    "display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0;max-width:100%;width:100%;overflow:hidden";
   render(chatPanelTemplate(), container);
 };
 
@@ -4711,7 +4711,7 @@ const mobileChatView = () => {
   }
   return html`
     <div
-      style="display:flex;flex-grow:1;flex-direction:column;width:100%;height:100%;min-height:0"
+      style="display:flex;flex:1 1 0%;flex-direction:column;width:100%;max-width:100%;height:100%;min-height:0;min-width:0;overflow:hidden"
       id="mobile-chat-panel"
     ></div>
   `;
@@ -4952,17 +4952,35 @@ const loggedInMessenger = () =>
 
 // --- Main template ---
 
+const messengerSplash = () =>
+  html`
+    <div class="app-splash" data-testid="app-splash" aria-label="Loading Alice&Bot">
+      <img
+        src="/icon.png"
+        alt="Alice&Bot"
+        width="104"
+        height="104"
+        class="app-splash-logo app-splash-logo-light"
+      />
+      <img
+        src="/icon-dark.png"
+        alt="Alice&Bot"
+        width="104"
+        height="104"
+        class="app-splash-logo app-splash-logo-dark"
+      />
+      <span class="app-splash-wordmark">Alice&Bot</span>
+      <div class="app-splash-track" aria-hidden="true">
+        <div class="app-splash-bar"></div>
+      </div>
+    </div>
+  `;
+
 const chatTemplate = (): TemplateResult =>
   html`
     <div class="${`flex flex-col w-full overflow-hidden ${textColorStyle}`}" style="height:var(--app-height, 100dvh)">
-      ${!credentialsChecked
-        ? html`
-          <div style="display:flex;flex-grow:1;align-items:center;justify-content:center">
-            ${spinner()}
-          </div>
-        `
-        : html`
-        `} ${credentialsChecked && !credentials ? messengerLogin() : html`
+      ${!credentialsChecked ? messengerSplash() : html`
+      `} ${credentialsChecked && !credentials ? messengerLogin() : html`
       `} ${credentialsChecked && credentials ? loggedInMessenger() : html`
       `} ${renameModalTemplate()} ${shortcutsModalTemplate()}
     </div>

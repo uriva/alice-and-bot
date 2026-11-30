@@ -32,7 +32,7 @@ const spinnerHtml = (isDark: boolean) =>
 const audioPlaceholderStyle = (isDark: boolean) =>
   `display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:20px;background:${
     isDark ? "#ffffff15" : "#00000008"
-  };min-width:200px`;
+  };min-width:200px;max-width:100%;box-sizing:border-box`;
 
 const audioBtnStyle = (primaryColor: string, isDark?: boolean) =>
   `width:36px;height:36px;border-radius:50%;border:none;background:${primaryColor};color:${
@@ -50,12 +50,12 @@ const fileStyle = (isDark: boolean) =>
   };text-decoration:none;color:inherit`;
 
 const imagePlaceholderStyle = (isDark: boolean) =>
-  `width:200px;height:150px;border-radius:8px;background:${
+  `width:200px;max-width:100%;box-sizing:border-box;height:150px;border-radius:8px;background:${
     isDark ? "#ffffff10" : "#00000008"
   };display:flex;align-items:center;justify-content:center`;
 
 const videoPlaceholderStyle = (isDark: boolean) =>
-  `display:flex;align-items:center;justify-content:center;max-width:100%;width:480px;aspect-ratio:16/9;border-radius:8px;margin-top:6px;background:${
+  `display:flex;align-items:center;justify-content:center;max-width:100%;width:480px;box-sizing:border-box;aspect-ratio:16/9;border-radius:8px;margin-top:6px;background:${
     isDark ? "#1a1a1a" : "#e5e7eb"
   }`;
 
@@ -264,6 +264,8 @@ export class ChatAttachment extends LitElement {
     super.connectedCallback();
     this.style.display = "block";
     this.style.maxWidth = "100%";
+    this.style.minWidth = "0";
+    this.style.width = "100%";
     this._maybeAutoDecrypt();
   }
 

@@ -1524,6 +1524,117 @@ test.describe("Messenger (landing /chat)", () => {
     await context.close();
   });
 
+  test("mobile chat view does not overflow horizontally with video attachments and progress text", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const { wsMock } = await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto(`/chat?c=${data.conversationId}`);
+
+    await expect(page.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId("message-list")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const ownPayload = await makeEncryptedMessage(
+      data.conversationKey,
+      data.alice,
+      "The Office - I declare bankruptcy",
+    );
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: ownPayload,
+      timestamp: now + 5_000,
+      senderPublicSignKey: data.alice.publicSignKey,
+    });
+
+    await page.route(
+      "https://example.com/missing-clip.mp4",
+      (r) => r.abort("failed"),
+    );
+
+    const videoPayload = await makeEncryptedMessage(
+      data.conversationKey,
+      data.bob,
+      "https://example.com/missing-clip.mp4",
+    );
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: videoPayload,
+      timestamp: now + 6_000,
+      senderPublicSignKey: data.bob.publicSignKey,
+    });
+
+    await expect(page.locator("chat-video-player")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.locator("chat-video-player")).toContainText(
+      "Video unavailable",
+      { timeout: 10_000 },
+    );
+
+    const metrics = await page.evaluate(() => {
+      const vw = globalThis.innerWidth;
+      const panel = document.getElementById("mobile-chat-panel")!;
+      const titleBar = document.querySelector<HTMLElement>(
+        '[data-testid="title-bar"]',
+      )!;
+      const msgList = document.querySelector<HTMLElement>(
+        '[data-testid="message-list"]',
+      )!;
+      const bubbles = Array.from(
+        document.querySelectorAll<HTMLElement>(".msg-bubble"),
+      );
+      const players = Array.from(
+        document.querySelectorAll<HTMLElement>("chat-video-player"),
+      );
+      return {
+        vw,
+        docOverflow: document.documentElement.scrollWidth > vw,
+        bootSplashRemaining: document.getElementById("app-boot-splash") !==
+          null,
+        panelWidth: Math.round(panel.getBoundingClientRect().width),
+        panelRight: Math.round(panel.getBoundingClientRect().right),
+        titleBarWidth: Math.round(titleBar.getBoundingClientRect().width),
+        msgListScrollWidth: msgList.scrollWidth,
+        msgListClientWidth: msgList.clientWidth,
+        maxBubbleRight: Math.max(
+          0,
+          ...bubbles.map((b) => Math.round(b.getBoundingClientRect().right)),
+        ),
+        maxPlayerRight: Math.max(
+          0,
+          ...players.map((p) => Math.round(p.getBoundingClientRect().right)),
+        ),
+        minPlayerWidth: Math.min(
+          ...players.map((p) => Math.round(p.getBoundingClientRect().width)),
+        ),
+      };
+    });
+
+    expect(metrics.docOverflow).toBe(false);
+    expect(metrics.bootSplashRemaining).toBe(false);
+    expect(metrics.panelWidth).toBeLessThanOrEqual(metrics.vw);
+    expect(metrics.panelRight).toBeLessThanOrEqual(metrics.vw);
+    expect(metrics.titleBarWidth).toBeLessThanOrEqual(metrics.vw);
+    expect(metrics.msgListScrollWidth).toBeLessThanOrEqual(
+      metrics.msgListClientWidth + 1,
+    );
+    expect(metrics.maxBubbleRight).toBeLessThanOrEqual(metrics.vw);
+    expect(metrics.maxPlayerRight).toBeLessThanOrEqual(metrics.vw);
+    expect(metrics.minPlayerWidth).toBeGreaterThanOrEqual(200);
+
+    await context.close();
+  });
+
   test("Try a live agent displays loaded avatar images in chat and on landing", async ({ page }) => {
     const starterAliases = ["find_scene", "agent_fomo", "prompt2bot"];
 

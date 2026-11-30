@@ -9,12 +9,12 @@ const videoStyle =
   "display:block;max-width:100%;height:auto;border-radius:8px;margin-top:6px;background:#000";
 
 const placeholderStyle = (isDark: boolean) =>
-  `display:flex;align-items:center;justify-content:center;max-width:100%;width:480px;aspect-ratio:16/9;border-radius:8px;margin-top:6px;background:${
+  `display:flex;align-items:center;justify-content:center;max-width:100%;width:480px;box-sizing:border-box;aspect-ratio:16/9;border-radius:8px;margin-top:6px;background:${
     isDark ? "#1a1a1a" : "#e5e7eb"
   }`;
 
 const brokenStyle = (isDark: boolean) =>
-  `display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;max-width:100%;width:480px;aspect-ratio:16/9;border-radius:8px;margin-top:6px;background:${
+  `display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;max-width:100%;width:480px;box-sizing:border-box;aspect-ratio:16/9;border-radius:8px;margin-top:6px;background:${
     isDark ? "#1a1a1a" : "#e5e7eb"
   };color:${isDark ? "#6b7280" : "#9ca3af"};font-size:13px`;
 
@@ -53,6 +53,14 @@ export class ChatVideoPlayer extends LitElement {
 
   override createRenderRoot() {
     return this;
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.style.display = "block";
+    this.style.maxWidth = "100%";
+    this.style.minWidth = "0";
+    this.style.width = "100%";
   }
 
   private _onLoaded = () => {

@@ -921,6 +921,8 @@ export class ConnectedChat extends LitElement {
     this.style.minHeight = "0";
     this.style.minWidth = "0";
     this.style.maxWidth = "100%";
+    this.style.width = "100%";
+    this.style.overflow = "hidden";
     this._activeConversationId = this.conversationId;
     this.addEventListener("click", this._handleClick);
     globalThis.addEventListener("keydown", this._handleGlobalKeydown);

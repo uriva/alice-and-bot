@@ -54,6 +54,7 @@ const renderRoute = () => {
     const match = matchRoute(pathname);
     applyRouteMeta(pathname, match?.meta);
     const template = match ? await match.component() : notFound();
+    rootEl.querySelector("#app-boot-splash")?.remove();
     render(template, rootEl);
   })().catch((err) => {
     console.error("Failed to render route", err);

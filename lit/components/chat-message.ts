@@ -997,8 +997,8 @@ export class ChatMessage extends LitElement {
             dir="${textDirection(displayedText)}"
             style="display:${noBubble
               ? "block"
-              : "inline-block"};min-width:0;max-width:100%;${noBubble
-              ? "width:100%;box-sizing:border-box;"
+              : "inline-block"};min-width:0;max-width:100%;box-sizing:border-box;${noBubble
+              ? "width:100%;"
               : ""}background:${noBubble
               ? "transparent"
               : baseColor};color:${textColor};align-self:${isOwn
@@ -1084,7 +1084,8 @@ export class ChatMessage extends LitElement {
               `
               : nothing}${attachments && attachments.length > 0
               ? html`
-                <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+                <div
+                  style="display:flex;flex-direction:column;gap:6px;margin-top:6px;min-width:0;max-width:100%">
                   ${attachments.map(
                     (att: Attachment) =>
                       html`

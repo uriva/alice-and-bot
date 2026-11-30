@@ -104,3 +104,76 @@ Deno.test("PWA settings expose configurable notification and sound toggles backe
   assertEquals(chatTs.includes('.enableNotificationSound="${false}"'), true);
   assertEquals(swRaw.includes("notification_preferences"), true);
 });
+
+const readPngCornerRgb = async (
+  url: URL,
+): Promise<{ r: number; g: number; b: number; a: number }> => {
+  const bytes = await Deno.readFile(url);
+  // Decode top-left pixel from raw PNG (IHDR + IDAT via DecompressionStream)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 8;
+  let colorType = 0;
+  const idatChunks: Uint8Array[] = [];
+  while (offset < bytes.length) {
+    const len = view.getUint32(offset);
+    const type = String.fromCharCode(
+      bytes[offset + 4],
+      bytes[offset + 5],
+      bytes[offset + 6],
+      bytes[offset + 7],
+    );
+    const data = bytes.subarray(offset + 8, offset + 8 + len);
+    if (type === "IHDR") colorType = data[9];
+    if (type === "IDAT") idatChunks.push(data);
+    offset += 12 + len;
+  }
+  const totalLen = idatChunks.reduce((acc, c) => acc + c.length, 0);
+  const compressed = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const c of idatChunks) {
+    compressed.set(c, pos);
+    pos += c.length;
+  }
+  const ds = new DecompressionStream("deflate");
+  const writer = ds.writable.getWriter();
+  writer.write(compressed);
+  writer.close();
+  const raw = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  // raw[0] is filter byte (0 = None for first scanline corner pixel)
+  const r = raw[1];
+  const g = raw[2];
+  const b = raw[3];
+  const a = colorType === 6 ? raw[4] : 255;
+  return { r, g, b, a };
+};
+
+Deno.test("PWA splash icons blend seamlessly on dark splash background with no white box and branded boot splash exists", async () => {
+  const [indexHtml, manifestRaw, chatTs, mask512, mask192, any512] =
+    await Promise.all([
+      Deno.readTextFile(indexUrl),
+      Deno.readTextFile(manifestUrl),
+      Deno.readTextFile(new URL("./src/chat.ts", import.meta.url)),
+      readPngCornerRgb(maskable512Url),
+      readPngCornerRgb(maskable192Url),
+      readPngCornerRgb(new URL("./public/icon-512.png", import.meta.url)),
+    ]);
+  const manifest = JSON.parse(manifestRaw);
+
+  // Maskable icons must match manifest background_color (#0c0c0b -> rgb(12,12,11)), never a white box
+  assertEquals(mask512.r <= 20 && mask512.g <= 20 && mask512.b <= 20, true);
+  assertEquals(mask192.r <= 20 && mask192.g <= 20 && mask192.b <= 20, true);
+  // Transparent any-purpose icon must have alpha 0 at corner
+  assertEquals(any512.a, 0);
+  // Manifest icon URLs carry cache-busting query so installed WebAPKs refresh icons
+  const splashIcons: { src: string; purpose?: string }[] = manifest.icons
+    .filter((i: { purpose?: string }) =>
+      i.purpose === "any" || i.purpose === "maskable"
+    );
+  assertEquals(
+    splashIcons.every((i) => i.src.includes("?v=")),
+    true,
+  );
+  // Instant branded boot splash in index.html and messenger
+  assertEquals(indexHtml.includes('data-testid="app-splash"'), true);
+  assertEquals(chatTs.includes('data-testid="app-splash"'), true);
+});

@@ -85,7 +85,7 @@
     />
     <link rel="icon" type="image/png" href="/icon-alice.png" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-maskable-192.png?v=3" />
     <meta name="color-scheme" content="light dark" />
     <meta
       name="theme-color"
@@ -104,6 +104,15 @@
       content="black-translucent"
     />
     <meta name="apple-mobile-web-app-title" content="Alice&Bot" />
+    <script>
+    try {
+      var t = localStorage.getItem("theme");
+      var d = t === "dark" ||
+        (t !== "light" &&
+          matchMedia("(prefers-color-scheme: dark)").matches);
+      if (d) document.documentElement.classList.add("dark");
+    } catch (_) {}
+    </script>
     <style>
     html,
     body {
@@ -116,10 +125,8 @@
       background-color: #faf9f5;
     }
 
-    @media (prefers-color-scheme: dark) {
-      html {
-        background-color: #141412;
-      }
+    html.dark {
+      background-color: #0c0c0b;
     }
 
     #root {
@@ -140,13 +147,138 @@
     [role="button"]:not(:disabled) {
       cursor: pointer;
     }
+
+    .app-splash {
+      min-height: var(--app-height, 100dvh);
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background:
+        radial-gradient(
+        260px 260px at 50% 45%,
+        rgba(57, 88, 127, 0.08),
+        transparent 70%
+      ),
+        #faf9f5;
+      color: #181715;
+    }
+
+    html.dark .app-splash {
+      background:
+        radial-gradient(
+        260px 260px at 50% 45%,
+        rgba(229, 225, 214, 0.06),
+        transparent 70%
+      ),
+        #0c0c0b;
+      color: #f3f1ea;
+    }
+
+    .app-splash-logo {
+      width: 104px;
+      height: 104px;
+      object-fit: contain;
+      display: block;
+    }
+
+    .app-splash-logo-dark {
+      display: none;
+    }
+
+    html.dark .app-splash-logo-light {
+      display: none;
+    }
+
+    html.dark .app-splash-logo-dark {
+      display: block;
+    }
+
+    .app-splash-wordmark {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      opacity: 0.92;
+    }
+
+    .app-splash-track {
+      width: 72px;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(24, 23, 21, 0.1);
+      overflow: hidden;
+      position: relative;
+    }
+
+    html.dark .app-splash-track {
+      background: rgba(243, 241, 234, 0.12);
+    }
+
+    .app-splash-bar {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 42%;
+      border-radius: 999px;
+      background: #2563eb;
+      animation: appSplashSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    html.dark .app-splash-bar {
+      background: #60a5fa;
+    }
+
+    @keyframes appSplashSlide {
+      0% {
+        transform: translateX(-110%);
+      }
+      100% {
+        transform: translateX(260%);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .app-splash-bar {
+        animation: none;
+        width: 100%;
+        opacity: 0.45;
+      }
+    }
     </style>
   </head>
   <body
     class="bg-[#f6f4ee] dark:bg-[#0c0c0b]"
     style="min-height: var(--app-height, 100dvh)"
   >
-    <div id="root"></div>
+    <div id="root">
+      <div
+        id="app-boot-splash"
+        class="app-splash"
+        data-testid="app-splash"
+        aria-label="Loading Alice&amp;Bot"
+      >
+        <img
+          src="/icon.png"
+          alt="Alice&amp;Bot"
+          width="104"
+          height="104"
+          class="app-splash-logo app-splash-logo-light"
+        />
+        <img
+          src="/icon-dark.png"
+          alt="Alice&amp;Bot"
+          width="104"
+          height="104"
+          class="app-splash-logo app-splash-logo-dark"
+        />
+        <span class="app-splash-wordmark">Alice&amp;Bot</span>
+        <div class="app-splash-track" aria-hidden="true">
+          <div class="app-splash-bar"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

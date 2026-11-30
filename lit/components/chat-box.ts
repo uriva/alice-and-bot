@@ -925,6 +925,8 @@ export class ChatBox extends LitElement {
     this.style.minHeight = "0";
     this.style.minWidth = "0";
     this.style.maxWidth = "100%";
+    this.style.width = "100%";
+    this.style.overflow = "hidden";
     this._isMobile = isMobileCheck();
     globalThis.addEventListener("keydown", this._globalKeydownHandler);
     globalThis.addEventListener("click", this._outsideClickHandler);

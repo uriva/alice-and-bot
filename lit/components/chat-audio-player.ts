@@ -6,7 +6,7 @@ import { formatDuration } from "./utils.ts";
 const playerStyle = (isDark: boolean) =>
   `display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:20px;background:${
     isDark ? "#ffffff15" : "#00000008"
-  };min-width:200px`;
+  };min-width:200px;max-width:100%;box-sizing:border-box`;
 
 const playBtnStyle = (primaryColor: string, isDark?: boolean) =>
   `width:36px;height:36px;border-radius:50%;border:none;background:${primaryColor};color:${
