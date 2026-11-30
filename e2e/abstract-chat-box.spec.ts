@@ -895,6 +895,87 @@ test("spinner with English text renders with LTR direction and left alignment", 
   expect(indicatorRect.right - textRect.right).toBeGreaterThan(50);
 });
 
+test("spinner and progress bar with long unbroken text wrap on mobile without horizontal overflow", async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto("/");
+
+  await page.evaluate(() => {
+    const chatBox = document.querySelector("chat-box") as
+      & HTMLElement
+      & Record<string, unknown>;
+    const now = Date.now();
+    chatBox.messages = [
+      {
+        id: "msg-own-1",
+        text: "Short reply",
+        author: "You",
+        isMe: true,
+        timestamp: now - 1_000,
+      },
+    ];
+    chatBox.activeSpinners = [
+      {
+        elementId: "spin-long-1",
+        type: "spinner",
+        text:
+          "Fetching https://api.example.com/very/long/unbroken/endpoint/path/with_lots_of_query_params_and_tokens_1234567890abcdef1234567890abcdef",
+        active: true,
+        timestamp: now,
+      },
+    ];
+    chatBox.activeProgress = [
+      {
+        elementId: "prog-long-1",
+        type: "progress",
+        text:
+          "Uploading /home/uri/projects/very_long_directory_name/another_very_long_segment/archive_2026_11_30_final_build.tar.gz",
+        percentage: 0.5,
+        timestamp: now + 100,
+      },
+    ];
+  });
+
+  await expect(page.locator('[data-testid="spinner-indicator"]').first())
+    .toBeVisible();
+  await expect(page.locator('[data-testid="progress-indicator"]').first())
+    .toBeVisible();
+
+  const metrics = await page.evaluate(() => {
+    const vw = globalThis.innerWidth;
+    const inner = document.querySelector<HTMLElement>("[data-content-inner]")!;
+    const spinner = document.querySelector<HTMLElement>(
+      '[data-testid="spinner-indicator"]',
+    )!;
+    const progress = document.querySelector<HTMLElement>(
+      '[data-testid="progress-indicator"]',
+    )!;
+    const msg = document.querySelector<HTMLElement>("chat-message")!;
+    return {
+      vw,
+      docOverflow: document.documentElement.scrollWidth > vw,
+      innerRight: Math.round(inner.getBoundingClientRect().right),
+      innerScrollWidth: inner.scrollWidth,
+      spinnerRight: Math.round(spinner.getBoundingClientRect().right),
+      progressRight: Math.round(progress.getBoundingClientRect().right),
+      msgRight: Math.round(msg.getBoundingClientRect().right),
+    };
+  });
+
+  expect(metrics.docOverflow).toBe(false);
+  expect(metrics.innerRight).toBeLessThanOrEqual(metrics.vw);
+  expect(metrics.innerScrollWidth).toBeLessThanOrEqual(metrics.vw);
+  expect(metrics.spinnerRight).toBeLessThanOrEqual(metrics.vw);
+  expect(metrics.progressRight).toBeLessThanOrEqual(metrics.vw);
+  expect(metrics.msgRight).toBeLessThanOrEqual(metrics.vw);
+
+  await context.close();
+});
+
 test("input row buttons have matching icon sizes and compact spacing without empty send button gap", async ({ page }) => {
   await page.goto("/");
   await page.waitForSelector(tid("chat-container"), { timeout: 10_000 });

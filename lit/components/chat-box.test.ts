@@ -301,3 +301,20 @@ Deno.test(
     );
   },
 );
+
+Deno.test(
+  "spinner and progress indicators wrap long unbroken text and constrain width to prevent mobile overflow",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    assertMatch(
+      chatBoxCode,
+      /const indicatorTextStyle =[\s\S]*?max-width:100%[\s\S]*?overflow-wrap:anywhere/,
+    );
+    assertMatch(
+      chatBoxCode,
+      /const linearBarTrackStyle =[\s\S]*?max-width:100%/,
+    );
+  },
+);

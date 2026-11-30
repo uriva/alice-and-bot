@@ -119,7 +119,7 @@ const indicatorTextStyle = (
 ) =>
   `padding:${isRtl ? "6px 44px 6px 12px" : "6px 12px 6px 44px"};color:${
     indicatorColor(isDark, color, stale)
-  };font-size:14px;text-align:start`;
+  };font-size:14px;text-align:start;max-width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere;word-break:break-word`;
 
 const nextFrame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -130,7 +130,7 @@ const linearBarTrackStyle = (
   stale?: boolean,
   isRtl?: boolean,
 ) =>
-  `width:200px;height:8px;border:1px solid ${
+  `width:200px;max-width:100%;box-sizing:border-box;height:8px;border:1px solid ${
     indicatorColor(isDark, color, stale)
   };border-radius:4px;margin-top:4px;overflow:hidden;${
     isRtl
@@ -2569,7 +2569,7 @@ export class ChatBox extends LitElement {
           <div
             data-content-inner
             style="display:flex;flex-direction:column;gap:8px;padding:12px 12px ${this
-              ._inputAreaHeight}px 12px;flex-grow:1;box-sizing:border-box;min-width:0;${contentMaxWidthStyle(
+              ._inputAreaHeight}px 12px;flex-grow:1;width:100%;max-width:100%;box-sizing:border-box;min-width:0;${contentMaxWidthStyle(
                 customColors,
               )}"
           >

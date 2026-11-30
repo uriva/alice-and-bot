@@ -1336,6 +1336,194 @@ test.describe("Messenger (landing /chat)", () => {
     await context.close();
   });
 
+  test("mobile chats list does not overflow horizontally with long titles or previews", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const longId = crypto.randomUUID();
+    const { wsMock } = await setupMessengerMocks(page, data, [
+      {
+        id: longId,
+        title:
+          "Super Long Conversation Title That Should Truncate Cleanly Without Expanding Mobile Width",
+        updatedAt: now - 5_000,
+      },
+    ]);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const mainRow = page.locator(
+      `[data-conversation-id="${data.conversationId}"]`,
+    );
+    await expect(mainRow).toBeVisible({ timeout: 15_000 });
+
+    const longMsg = await makeEncryptedMessage(
+      data.conversationKey,
+      data.bob,
+      "This is an extraordinarily long preview message with https://example.com/very/long/unbroken/url/segment/that/must/truncate/cleanly without causing horizontal scroll on mobile",
+    );
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: longMsg,
+      timestamp: now + 5_000,
+      senderPublicSignKey: data.bob.publicSignKey,
+    });
+    await expect(mainRow.getByTestId("conversation-last-message"))
+      .toContainText("extraordinarily long preview", { timeout: 10_000 });
+
+    const overflow = await page.evaluate(() => {
+      const list = document.querySelector("ul")!;
+      const scroller = list.closest(".overflow-y-auto") as HTMLElement;
+      const rows = Array.from(
+        document.querySelectorAll<HTMLElement>("li[data-conversation-id]"),
+      );
+      return {
+        docOverflow: document.documentElement.scrollWidth >
+          globalThis.innerWidth,
+        scrollerOverflow: scroller.scrollWidth > scroller.clientWidth,
+        scrollerScrollWidth: scroller.scrollWidth,
+        scrollerClientWidth: scroller.clientWidth,
+        maxRowRight: Math.max(
+          ...rows.map((r) => Math.round(r.getBoundingClientRect().right)),
+        ),
+        viewportWidth: globalThis.innerWidth,
+      };
+    });
+
+    expect(overflow.docOverflow).toBe(false);
+    expect(overflow.scrollerOverflow).toBe(false);
+    expect(overflow.maxRowRight).toBeLessThanOrEqual(overflow.viewportWidth);
+
+    await context.close();
+  });
+
+  test("mobile long press selects chats and allows marking unread or archiving", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const secondId = crypto.randomUUID();
+    await setupMessengerMocks(page, data, [
+      { id: secondId, title: "Second Mobile Chat", updatedAt: now - 30_000 },
+    ]);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const firstRow = page.locator(
+      `[data-conversation-id="${data.conversationId}"]`,
+    );
+    const secondRow = page.locator(`[data-conversation-id="${secondId}"]`);
+    await expect(firstRow).toBeVisible({ timeout: 15_000 });
+    await expect(secondRow).toBeVisible();
+
+    // Long press first row -> enters selection mode without opening chat
+    await page.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      const rect = target.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const touch = new Touch({
+        identifier: 10,
+        target,
+        clientX: x,
+        clientY: y,
+        pageX: x,
+        pageY: y,
+      });
+      target.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [touch],
+        }),
+      );
+    }, data.conversationId);
+
+    await expect(page.getByTestId("chat-selection-bar")).toBeVisible({
+      timeout: 3_000,
+    });
+    await expect(firstRow).toHaveAttribute("data-selected", "true");
+    await expect(page.getByTestId("selection-count")).toHaveText("1");
+
+    // Release finger (touchend) should keep selection active and not open chat
+    await page.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      target.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+    }, data.conversationId);
+    await expect(page.getByTestId("chat-selection-bar")).toBeVisible();
+    await expect(page.locator("#mobile-chat-panel")).toHaveCount(0);
+
+    // Tapping second row adds it to selection
+    await secondRow.locator("button").click();
+    await expect(secondRow).toHaveAttribute("data-selected", "true");
+    await expect(page.getByTestId("selection-count")).toHaveText("2");
+
+    // Mark selected chats as unread
+    await page.getByTestId("selection-toggle-unread-button").click();
+    await expect(page.getByTestId("chat-selection-bar")).toHaveCount(0);
+    await expect(firstRow).toHaveAttribute("data-unread", "true");
+    await expect(secondRow).toHaveAttribute("data-unread", "true");
+    await expect(firstRow.getByTestId("conversation-unread-badge"))
+      .toBeVisible();
+    await expect(secondRow.getByTestId("conversation-unread-badge"))
+      .toBeVisible();
+
+    // Long press second row again and archive it
+    await page.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      const rect = target.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const touch = new Touch({
+        identifier: 11,
+        target,
+        clientX: x,
+        clientY: y,
+        pageX: x,
+        pageY: y,
+      });
+      target.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [touch],
+        }),
+      );
+    }, secondId);
+    await expect(page.getByTestId("chat-selection-bar")).toBeVisible({
+      timeout: 3_000,
+    });
+    await page.getByTestId("selection-archive-button").click();
+    await expect(page.getByTestId("chat-selection-bar")).toHaveCount(0);
+    await expect(secondRow).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Archived" }).click();
+    await expect(secondRow).toBeVisible();
+
+    await context.close();
+  });
+
   test("Try a live agent displays loaded avatar images in chat and on landing", async ({ page }) => {
     const starterAliases = ["find_scene", "agent_fomo", "prompt2bot"];
 

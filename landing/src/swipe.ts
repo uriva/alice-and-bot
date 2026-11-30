@@ -5,6 +5,7 @@ export const swipeMaxOvershoot = 48;
 export const swipeBlockedMaxTravel = 16;
 export const swipeFlickMinDistance = 42;
 export const swipeFlickMinVelocity = 0.45;
+export const swipeLongPressMs = 450;
 
 const velocityWindowMs = 80;
 const axisHorizontalBias = 1.15;
@@ -297,6 +298,8 @@ export type SwipeCallbacks = {
   canPin: (convId: string) => boolean;
   onPinToggle: (convId: string) => void;
   onArchiveToggle: (convId: string) => void;
+  isSelectionMode?: () => boolean;
+  onLongPress?: (convId: string) => void;
 };
 
 type ActiveGesture = {
@@ -312,13 +315,25 @@ type ActiveGesture = {
   els: RowElements;
 };
 
+const clearBrowserSelection = () => {
+  globalThis.getSelection?.()?.removeAllRanges();
+};
+
 export const createRowSwipeController = (callbacks: SwipeCallbacks) => {
   let active: ActiveGesture | null = null;
   let suppressClickUntil = 0;
+  let longPressTimer: TimerHandle | null = null;
   const exitingIds = new Set<string>();
   const settleTimers = new Map<HTMLElement, TimerHandle>();
 
+  const clearLongPressTimer = () => {
+    if (longPressTimer === null) return;
+    clearTimeout(longPressTimer);
+    longPressTimer = null;
+  };
+
   const cancelActive = () => {
+    clearLongPressTimer();
     if (!active) return;
     const { els, axis } = active;
     active = null;
@@ -329,7 +344,12 @@ export const createRowSwipeController = (callbacks: SwipeCallbacks) => {
   };
 
   const onTouchStart = (e: TouchEvent, convId: string) => {
-    if (e.touches.length !== 1 || exitingIds.has(convId)) return;
+    clearLongPressTimer();
+    if (
+      e.touches.length !== 1 ||
+      exitingIds.has(convId) ||
+      callbacks.isSelectionMode?.()
+    ) return;
     const els = queryRowElements(e.currentTarget);
     if (!els) return;
 
@@ -353,6 +373,18 @@ export const createRowSwipeController = (callbacks: SwipeCallbacks) => {
       samples: [{ x: touch.clientX, t: now }],
       els,
     };
+
+    if (callbacks.onLongPress) {
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        if (!active || active.convId !== convId || active.axis !== null) return;
+        active = null;
+        suppressClickUntil = Date.now() + 450;
+        clearBrowserSelection();
+        triggerHapticTick();
+        callbacks.onLongPress?.(convId);
+      }, swipeLongPressMs);
+    }
   };
 
   const onTouchMove = (e: TouchEvent, convId: string) => {
@@ -366,6 +398,7 @@ export const createRowSwipeController = (callbacks: SwipeCallbacks) => {
     if (active.axis === null) {
       const locked = resolveAxisLock(dx, dy);
       if (locked === null) return;
+      clearLongPressTimer();
       active.axis = locked;
       if (locked === "x") {
         active.originX = active.startX + Math.sign(dx) * swipeLockSlop;
@@ -410,6 +443,7 @@ export const createRowSwipeController = (callbacks: SwipeCallbacks) => {
   };
 
   const onTouchEnd = (_e: TouchEvent, convId: string) => {
+    clearLongPressTimer();
     if (!active || active.convId !== convId) return;
     const gesture = active;
     active = null;

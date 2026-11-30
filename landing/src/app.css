@@ -308,6 +308,24 @@
 
 .swipe-row-wrapper {
   touch-action: pan-y;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.anim-pop-in {
+  animation: popIn 180ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .swipe-row-card {
@@ -394,6 +412,7 @@
   .anim-rise-delay-2,
   .anim-float,
   .anim-pulse-dot,
+  .anim-pop-in,
   .typing-dots-inline span {
     animation: none;
   }

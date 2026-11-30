@@ -420,11 +420,126 @@ let searchInputFocused = false;
 const isArchived = isConversationArchived;
 const isPinned = isConversationPinned;
 
+const selectedChatIds = new Set<string>();
+
+const isInSelectionMode = () => selectedChatIds.size > 0;
+
+const selectedVisibleConversations = () =>
+  (conversations ?? []).filter((c) => selectedChatIds.has(c.id));
+
+const clearChatSelection = () => {
+  if (selectedChatIds.size === 0) return;
+  selectedChatIds.clear();
+  rerenderChat();
+};
+
+const enterChatSelection = (convId: string) => {
+  selectedChatIds.add(convId);
+  rerenderChat();
+};
+
+const toggleChatSelection = (convId: string) => {
+  if (selectedChatIds.has(convId)) {
+    selectedChatIds.delete(convId);
+  } else {
+    selectedChatIds.add(convId);
+  }
+  rerenderChat();
+};
+
+const toggleUnreadForSelectedChats = () => {
+  const selected = selectedVisibleConversations();
+  if (selected.length === 0) {
+    clearChatSelection();
+    return;
+  }
+  const allUnread = selected.every((c) => unreadStatusFor(c).isUnread);
+  selectedChatIds.clear();
+  if (allUnread) {
+    selected.forEach((c) => {
+      markConversationAsRead(c.id);
+      if (openChatUnreadBanner?.conversationId === c.id) {
+        openChatUnreadBanner = null;
+      }
+    });
+    showToast(
+      selected.length === 1
+        ? "Marked as read"
+        : `${selected.length} chats marked as read`,
+      "success",
+    );
+    rerenderChat();
+    return;
+  }
+  selected.forEach((c) => markConversationAsUnread(c.id));
+  showToast(
+    selected.length === 1
+      ? "Marked as unread"
+      : `${selected.length} chats marked as unread`,
+    "success",
+  );
+};
+
+const toggleArchiveForSelectedChats = () => {
+  const selected = selectedVisibleConversations();
+  if (selected.length === 0) {
+    clearChatSelection();
+    return;
+  }
+  selectedChatIds.clear();
+  if (showArchived) {
+    selected.forEach((c) => unarchiveConversation(c.id));
+    showToast(
+      selected.length === 1
+        ? "Chat unarchived"
+        : `${selected.length} chats unarchived`,
+      "success",
+    );
+    return;
+  }
+  selected.forEach((c) => archiveConversation(c.id));
+  showToast(
+    selected.length === 1
+      ? "Chat archived"
+      : `${selected.length} chats archived`,
+    "success",
+  );
+};
+
+const togglePinForSelectedChats = () => {
+  const selected = selectedVisibleConversations().filter((c) => !isArchived(c));
+  if (selected.length === 0) {
+    clearChatSelection();
+    return;
+  }
+  const allPinned = selected.every(isPinned);
+  selectedChatIds.clear();
+  if (allPinned) {
+    selected.forEach((c) => unpinConversation(c.id));
+    showToast(
+      selected.length === 1
+        ? "Chat unpinned"
+        : `${selected.length} chats unpinned`,
+      "success",
+    );
+    return;
+  }
+  selected.forEach((c) => {
+    if (!isPinned(c)) pinConversation(c.id);
+  });
+  showToast(
+    selected.length === 1 ? "Chat pinned" : `${selected.length} chats pinned`,
+    "success",
+  );
+};
+
 const rowSwipe = createRowSwipeController({
   canPin: (convId) => {
     const conv = conversations?.find((c) => c.id === convId);
     return conv ? !isArchived(conv) : false;
   },
+  isSelectionMode: isInSelectionMode,
+  onLongPress: enterChatSelection,
   onPinToggle: (convId) => {
     const conv = conversations?.find((c) => c.id === convId);
     if (!conv || isArchived(conv)) return;
@@ -1796,6 +1911,7 @@ const blurActiveInputOnMobile = () => {
 
 const setView_ = (v: View) => {
   blurActiveInputOnMobile();
+  selectedChatIds.clear();
   view = v;
   if (v === "identity") {
     if (!yourKeyBalanceData) fetchBalance();
@@ -1872,12 +1988,124 @@ const syncPreviewTargets = () => {
 
 // --- Conversation list item ---
 
+const selectionCheckSvg = html`
+  <svg
+    class="w-3 h-3"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="3"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M5 13l4 4L19 7"
+    />
+  </svg>
+`;
+
+const selectionCloseSvg = html`
+  <svg
+    class="w-5 h-5"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M6 18L18 6M6 6l12 12"
+    />
+  </svg>
+`;
+
+const selectionBarClass =
+  "px-3 py-2.5 bg-[#f2efe8] dark:bg-[#1b1a17] border-b border-[#e5e1d6] dark:border-[#292824] flex items-center justify-between gap-2 flex-shrink-0";
+
+const selectionBarActionBtnClass =
+  "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium text-[#181715] dark:text-[#f3f1ea] hover:bg-black/6 dark:hover:bg-white/10 active:scale-95 transition-all";
+
+const selectionBarIconBtnClass =
+  "p-2 rounded-full text-[#181715] dark:text-[#f3f1ea] hover:bg-black/6 dark:hover:bg-white/10 active:scale-95 transition-all";
+
+const chatSelectionHeader = () => {
+  const selected = selectedVisibleConversations();
+  const count = selected.length;
+  const allUnread = count > 0 &&
+    selected.every((c) => unreadStatusFor(c).isUnread);
+  const allPinned = count > 0 && selected.every(isPinned);
+  return html`
+    <div data-testid="chat-selection-bar" class="${selectionBarClass}">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <button
+          type="button"
+          data-testid="selection-cancel-button"
+          aria-label="Cancel selection"
+          title="Cancel selection"
+          class="${selectionBarIconBtnClass}"
+          @click="${clearChatSelection}"
+        >
+          ${selectionCloseSvg}
+        </button>
+        <span
+          data-testid="selection-count"
+          class="text-sm font-semibold tabular-nums text-[#181715] dark:text-[#f3f1ea]"
+        >${count}</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        ${!showArchived
+          ? html`
+            <button
+              type="button"
+              data-testid="selection-pin-button"
+              aria-label="${allPinned ? "Unpin chats" : "Pin chats"}"
+              title="${allPinned ? "Unpin" : "Pin"}"
+              class="${selectionBarIconBtnClass}"
+              @click="${togglePinForSelectedChats}"
+            >
+              ${allPinned ? unpinSvg : pinSvg}
+            </button>
+          `
+          : nothing}
+        <button
+          type="button"
+          data-testid="selection-toggle-unread-button"
+          aria-label="${allUnread ? "Mark as read" : "Mark as unread"}"
+          title="${allUnread ? "Mark as read" : "Mark as unread"}"
+          class="${selectionBarActionBtnClass}"
+          @click="${toggleUnreadForSelectedChats}"
+        >
+          ${allUnread ? markReadSvg : markUnreadSvg}
+          <span>${allUnread ? "Read" : "Unread"}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="selection-archive-button"
+          aria-label="${showArchived ? "Unarchive chats" : "Archive chats"}"
+          title="${showArchived ? "Unarchive" : "Archive"}"
+          class="${selectionBarActionBtnClass}"
+          @click="${toggleArchiveForSelectedChats}"
+        >
+          ${showArchived ? unarchiveSvg : archiveSvg}
+          <span>${showArchived ? "Unarchive" : "Archive"}</span>
+        </button>
+      </div>
+    </div>
+  `;
+};
+
 const conversationRowButtonClass = (
   isSelected: boolean,
+  isMultiSelected: boolean,
   isSearchHighlighted: boolean,
 ) =>
-  `relative overflow-hidden w-full text-left px-3 py-2.5 flex items-center gap-3 rounded-xl transition-colors ${
-    isSelected
+  `relative overflow-hidden w-full min-w-0 text-left px-3 py-2.5 flex items-center gap-3 rounded-xl transition-colors ${
+    isMultiSelected
+      ? "bg-[#e6eefb] dark:bg-[#1c293d]"
+      : isSelected
       ? "bg-[#ebe7dc] dark:bg-[#24231f]"
       : "bg-[#faf9f5] hover:bg-[#f0ede4] dark:bg-[#141412] dark:hover:bg-[#1c1b18]"
   }${
@@ -1933,6 +2161,8 @@ const conversationListItem = (conv: Conversation, index: number) => {
     nameCache,
   );
   const isSelected = selectedConversation === conv.id;
+  const isMultiSelected = selectedChatIds.has(conv.id);
+  const inSelection = isInSelectionMode();
   const isSearchHighlighted = !currentIsMobile && searchInputFocused &&
     index === searchHighlightIndex;
   const isCurrentlyArchived = isArchived(conv);
@@ -1959,7 +2189,8 @@ const conversationListItem = (conv: Conversation, index: number) => {
     : formatConversationTime(preview?.timestamp || conv.updatedAt);
 
   const isCurrentlyMuted = isConversationMuted(conv.id);
-  const hideOnDesktopHoverClass = !currentIsMobile
+  const showDesktopHoverActions = !currentIsMobile && !inSelection;
+  const hideOnDesktopHoverClass = showDesktopHoverActions
     ? " group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity"
     : "";
 
@@ -1969,14 +2200,18 @@ const conversationListItem = (conv: Conversation, index: number) => {
       data-unread="${unread.isUnread ? "true" : "false"}"
       data-pinned="${isCurrentlyPinned ? "true" : "false"}"
       data-muted="${isCurrentlyMuted ? "true" : "false"}"
-      class="relative group px-2 py-0.5"
+      data-selected="${isMultiSelected ? "true" : "false"}"
+      class="relative group overflow-hidden min-w-0 w-full px-2 py-0.5"
     >
       <div
-        class="swipe-row-wrapper relative overflow-hidden rounded-xl"
+        class="swipe-row-wrapper relative overflow-hidden rounded-xl w-full min-w-0"
         @touchstart="${(e: TouchEvent) => rowSwipe.onTouchStart(e, conv.id)}"
         @touchmove="${(e: TouchEvent) => rowSwipe.onTouchMove(e, conv.id)}"
         @touchend="${(e: TouchEvent) => rowSwipe.onTouchEnd(e, conv.id)}"
         @touchcancel="${(e: TouchEvent) => rowSwipe.onTouchCancel(e, conv.id)}"
+        @contextmenu="${(e: Event) => {
+          if (isMobileOrTouch()) e.preventDefault();
+        }}"
       >
         ${!isCurrentlyArchived
           ? html`
@@ -2019,25 +2254,41 @@ const conversationListItem = (conv: Conversation, index: number) => {
         <div
           data-swipe-card
           data-swipe-state="idle"
-          class="swipe-row-card w-full rounded-xl"
+          class="swipe-row-card w-full min-w-0 rounded-xl"
         >
           <button
             type="button"
             class="${conversationRowButtonClass(
               isSelected,
+              isMultiSelected,
               isSearchHighlighted,
             )}"
             @click="${() => {
               if (rowSwipe.shouldSuppressClick()) return;
+              if (isInSelectionMode()) {
+                toggleChatSelection(conv.id);
+                return;
+              }
               selectConversation(conv.id);
             }}"
           >
-            ${chatAvatar({
-              image: otherParticipant?.avatar,
-              name: displayName,
-              baseColor: avatarColor(otherKey, currentDark),
-              size: 40,
-            })}
+            <span class="relative shrink-0 inline-flex">
+              ${chatAvatar({
+                image: otherParticipant?.avatar,
+                name: displayName,
+                baseColor: avatarColor(otherKey, currentDark),
+                size: 40,
+              })}
+              ${isMultiSelected
+                ? html`
+                  <span
+                    data-testid="conversation-selected-check"
+                    aria-hidden="true"
+                    class="anim-pop-in absolute -bottom-0.5 -right-0.5 w-[18px] h-[18px] rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] ring-2 ring-[#e6eefb] dark:ring-[#1c293d] inline-flex items-center justify-center"
+                  >${selectionCheckSvg}</span>
+                `
+                : nothing}
+            </span>
             <div class="flex-grow overflow-hidden min-w-0">
               <div class="flex items-baseline justify-between gap-2">
                 <div
@@ -2050,7 +2301,9 @@ const conversationListItem = (conv: Conversation, index: number) => {
                   ? html`
                     <span
                       data-testid="conversation-time"
-                      class="${conversationRowTimeClass(!currentIsMobile)}"
+                      class="${conversationRowTimeClass(
+                        showDesktopHoverActions,
+                      )}"
                     >${timeLabel}</span>
                   `
                   : nothing}
@@ -2134,7 +2387,7 @@ const conversationListItem = (conv: Conversation, index: number) => {
               </div>
             </div>
           </button>
-          ${!currentIsMobile
+          ${showDesktopHoverActions
             ? html`
               <div
                 class="${`absolute right-1.5 top-1/2 -translate-y-1/2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity flex items-center gap-0.5 pl-1 py-1 rounded-lg ${
@@ -2511,9 +2764,10 @@ const openChats = (sq?: string, onNewChat?: () => void) => {
   const entries = openChatsEntries(displayList, pinnedCount, showPinnedDivider);
 
   return html`
-    <div style="display:flex;flex-direction:column;flex-grow:1">
+    <div
+      style="display:flex;flex-direction:column;flex-grow:1;min-width:0;width:100%">
       ${displayList.length === 0 ? emptyChatsView(sq, onNewChat) : html`
-        <ul class="flex flex-col">
+        <ul class="flex flex-col min-w-0 w-full">
           ${repeat(entries, openChatsEntryKey, renderOpenChatsEntry)}
         </ul>
       `}
@@ -4342,7 +4596,7 @@ const mobileChatsListView = () => {
     <div
       class="flex flex-col w-full h-full overflow-hidden bg-[#faf9f5] dark:bg-[#141412]">
       ${view === "chats"
-        ? html`
+        ? isInSelectionMode() ? chatSelectionHeader() : html`
           <div
             class="px-4 pt-4 pb-2 bg-[#faf9f5] dark:bg-[#141412] flex items-center justify-between gap-2 flex-shrink-0"
           >
@@ -4397,7 +4651,8 @@ const mobileChatsListView = () => {
         : html`
         `}
       <div
-        class="flex-1 overflow-y-auto min-h-0 ${view === "chats"
+        class="flex-1 overflow-y-auto overflow-x-hidden min-h-0 min-w-0 ${view ===
+            "chats"
           ? "bg-[#faf9f5] dark:bg-[#141412]"
           : "surface-dots"}"
         style="${scrollbarStyle()}"
@@ -4424,6 +4679,7 @@ const mobileChatsListView = () => {
               type="button"
               class="text-xs font-medium text-[#55514a] dark:text-[#aba59b] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
               @click="${() => {
+                selectedChatIds.clear();
                 showArchived = !showArchived;
                 syncPreviewTargets();
                 rerenderChat();
@@ -4530,23 +4786,25 @@ const desktopChatsView = () => {
       style="display:flex;flex:0 0 320px;flex-direction:column;overflow:hidden"
       class="border-r border-[#e5e1d6] dark:border-[#24231f] bg-[#faf9f5] dark:bg-[#141412]"
     >
-      <div class="px-4 pt-4 pb-2">
-        <div
-          style="display:flex;align-items:center;gap:8px;justify-content:space-between"
-        >
-          <div style="display:flex;align-items:center">${logoTemplate(
-            goHome,
-          )}</div>
-          <button
-            type="button"
-            class="w-9 h-9 flex items-center justify-center bg-[#eae7de] hover:bg-[#dfd9cc] dark:bg-[#24231f] dark:hover:bg-[#2e2d28] text-[#181715] dark:text-[#f3f1ea] rounded-full transition-colors flex-shrink-0"
-            @click="${() => setView_("new_chat")}"
-            title="New Chat"
+      ${isInSelectionMode() ? chatSelectionHeader() : html`
+        <div class="px-4 pt-4 pb-2">
+          <div
+            style="display:flex;align-items:center;gap:8px;justify-content:space-between"
           >
-            ${newChatIcon}
-          </button>
+            <div style="display:flex;align-items:center">${logoTemplate(
+              goHome,
+            )}</div>
+            <button
+              type="button"
+              class="w-9 h-9 flex items-center justify-center bg-[#eae7de] hover:bg-[#dfd9cc] dark:bg-[#24231f] dark:hover:bg-[#2e2d28] text-[#181715] dark:text-[#f3f1ea] rounded-full transition-colors flex-shrink-0"
+              @click="${() => setView_("new_chat")}"
+              title="New Chat"
+            >
+              ${newChatIcon}
+            </button>
+          </div>
         </div>
-      </div>
+      `}
       <div class="px-3 py-2">
         <div class="relative">
           <input
@@ -4583,7 +4841,7 @@ const desktopChatsView = () => {
         </div>
       </div>
       <div
-        style="display:flex;flex-grow:1;flex-direction:column;overflow-y:auto;padding-top:4px;${scrollbarStyle()}"
+        style="display:flex;flex-grow:1;flex-direction:column;overflow-y:auto;overflow-x:hidden;min-width:0;padding-top:4px;${scrollbarStyle()}"
       >
         ${openChats(searchQuery, () => setView_("new_chat"))}
       </div>
@@ -4594,6 +4852,7 @@ const desktopChatsView = () => {
           type="button"
           class="text-xs font-medium text-[#55514a] dark:text-[#aba59b] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
           @click="${() => {
+            selectedChatIds.clear();
             showArchived = !showArchived;
             syncPreviewTargets();
             rerenderChat();
@@ -4777,6 +5036,11 @@ const onMessengerKeydown = (e: KeyboardEvent) => {
       closeRenameModal();
       return;
     }
+    if (isInSelectionMode()) {
+      e.preventDefault();
+      clearChatSelection();
+      return;
+    }
     return;
   }
   if (!credentials || currentIsMobile) return;
@@ -4951,6 +5215,7 @@ const initLoggedInState = () => {
 
 const cleanup = () => {
   rowSwipe.reset();
+  selectedChatIds.clear();
   setActiveConversationGetter(null);
   syncFaviconDot(false);
   chatInitialized = false;
