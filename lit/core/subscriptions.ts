@@ -421,6 +421,8 @@ export type DecryptedMessagesResult = {
   messages: DecipheredMessage[] | null;
   canLoadMore: boolean;
   loadMore: () => void;
+  isSyncing?: boolean;
+  hasFreshData?: boolean;
 };
 
 type DbMessage = InstaQLEntity<typeof schema, "messages">;
@@ -439,6 +441,7 @@ type MessagesInfiniteResponse = {
   error?: { message: string };
   data?: { messages?: DbMessage[] };
   canLoadNextPage?: boolean;
+  fromCache?: boolean;
 };
 
 type SubscribeMessagesInfinite = (
@@ -450,12 +453,14 @@ export type ConversationMessagesStream = {
   setConversationKey: (key: string | null) => Promise<void>;
   feedBootstrapMessages: (messages: DbMessage[], canLoadMore: boolean) => void;
   mergeMessages: (messages: DbMessage[]) => void;
+  setSyncState?: (sync: { isSyncing: boolean; hasFreshData: boolean }) => void;
   reconcileAfterSend?: () => void;
   unsubscribe: () => void;
 };
 
 const initialDecryptBatch = 20;
 const wakeupCatchUpCooldownMs = 30_000;
+const defaultStaleHoldTimeoutMs = 2_500;
 const postSendReconcileDelaysMs: readonly number[] = [1500, 5000, 12000];
 
 const pruneCoveredSupplemental = (
@@ -506,13 +511,24 @@ export const createConversationMessagesStream =
     conversationId: string,
     onChange: (result: DecryptedMessagesResult) => void,
     initialKey: string | null = null,
+    initialSync: { isSyncing: boolean; hasFreshData: boolean } = {
+      isSyncing: false,
+      hasFreshData: true,
+    },
   ): ConversationMessagesStream => {
     if (!conversationId) {
-      onChange({ messages: null, canLoadMore: false, loadMore: () => {} });
+      onChange({
+        messages: null,
+        canLoadMore: false,
+        loadMore: () => {},
+        isSyncing: false,
+        hasFreshData: true,
+      });
       return {
         setConversationKey: () => Promise.resolve(),
         feedBootstrapMessages: () => {},
         mergeMessages: () => {},
+        setSyncState: () => {},
         unsubscribe: () => {},
       };
     }
@@ -527,6 +543,10 @@ export const createConversationMessagesStream =
       generation: number;
       active: boolean;
       loadNext: () => void;
+      isSyncing: boolean;
+      hasFreshData: boolean;
+      hasEmittedOnce: boolean;
+      lastEmittedMessages: DecipheredMessage[] | null;
     } = {
       conversationKey: initialKey,
       rawMessages: undefined,
@@ -536,14 +556,22 @@ export const createConversationMessagesStream =
       generation: 0,
       active: true,
       loadNext: () => {},
+      isSyncing: initialSync.isSyncing,
+      hasFreshData: initialSync.hasFreshData,
+      hasEmittedOnce: false,
+      lastEmittedMessages: null,
     };
 
     const emit = (messages: DecipheredMessage[] | null) => {
       if (!state.active) return;
+      state.hasEmittedOnce = true;
+      state.lastEmittedMessages = messages;
       onChange({
         messages,
         canLoadMore: state.canLoadMore,
         loadMore: () => state.loadNext(),
+        isSyncing: state.isSyncing,
+        hasFreshData: state.hasFreshData,
       });
     };
 
@@ -673,6 +701,17 @@ export const createConversationMessagesStream =
         fresh.forEach((m) => supplementalMessages.set(m.id, m));
         decryptAndEmit();
       },
+      setSyncState: ({ isSyncing, hasFreshData }) => {
+        if (
+          state.isSyncing === isSyncing &&
+          state.hasFreshData === hasFreshData
+        ) {
+          return;
+        }
+        state.isSyncing = isSyncing;
+        state.hasFreshData = hasFreshData;
+        if (state.hasEmittedOnce) emit(state.lastEmittedMessages);
+      },
       unsubscribe: () => {
         state.active = false;
         state.generation++;
@@ -716,6 +755,8 @@ export const makeSubscribeConversationMessagesStream = ({
   canFetchDirect = isBrowserAuthCapable,
   waitForAuth = ensureInstantAuth,
   reconcileDelaysMs = postSendReconcileDelaysMs,
+  staleHoldTimeoutMs = defaultStaleHoldTimeoutMs,
+  subscribeConnectionStatus,
 }: {
   subscribeInfiniteQuery: (
     credentials: Credentials | undefined,
@@ -727,6 +768,8 @@ export const makeSubscribeConversationMessagesStream = ({
   canFetchDirect?: () => boolean;
   waitForAuth?: typeof ensureInstantAuth;
   reconcileDelaysMs?: readonly number[];
+  staleHoldTimeoutMs?: number;
+  subscribeConnectionStatus?: (cb: (status: string) => void) => () => void;
 }) =>
 (
   conversationId: string,
@@ -738,17 +781,56 @@ export const makeSubscribeConversationMessagesStream = ({
   if (publicSignKey && conversationId) {
     hintColdBootstrap(publicSignKey, { conversationId });
   }
+  const canSyncFromBackend = Boolean(
+    credentials && conversationId && canFetchDirect(),
+  );
   const postSendTimers = new Set<ReturnType<typeof setTimeout>>();
   const clearPostSendTimers = () => {
     postSendTimers.forEach((timer) => clearTimeout(timer));
     postSendTimers.clear();
   };
-  const syncState = {
+  const syncState: {
+    cancelled: boolean;
+    registeringQuery: boolean;
+    connectionStatus: string | null;
+    bootstrapReceived: boolean;
+    initialSyncPending: boolean;
+    hasFreshServerData: boolean;
+    hasPushedMessage: boolean;
+    staleHoldExpired: boolean;
+    catchUpInFlight: boolean;
+    showCatchUpIndicator: boolean;
+    lastCatchUpAt: number;
+    awaitingPostSendLiveCount: number;
+    staleHoldTimer: ReturnType<typeof setTimeout> | null;
+  } = {
     cancelled: false,
+    registeringQuery: true,
+    connectionStatus: null,
     bootstrapReceived: false,
+    initialSyncPending: canSyncFromBackend,
+    hasFreshServerData: !canSyncFromBackend,
+    hasPushedMessage: false,
+    staleHoldExpired: false,
     catchUpInFlight: false,
+    showCatchUpIndicator: false,
     lastCatchUpAt: 0,
     awaitingPostSendLiveCount: 0,
+    staleHoldTimer: null,
+  };
+  const unsubConnectionStatus = subscribeConnectionStatus
+    ? subscribeConnectionStatus((status) => {
+      syncState.connectionStatus = status;
+    })
+    : () => {};
+  const isConnectionLive = () =>
+    syncState.connectionStatus === null ||
+    syncState.connectionStatus === "authenticated";
+  const clearStaleHoldTimer = () => {
+    if (syncState.staleHoldTimer !== null) {
+      clearTimeout(syncState.staleHoldTimer);
+      syncState.staleHoldTimer = null;
+    }
   };
   const stream = createConversationMessagesStream((query, cb) =>
     subscribeInfiniteQuery(credentials, query, (resp) => {
@@ -759,9 +841,43 @@ export const makeSubscribeConversationMessagesStream = ({
         );
         if (syncState.awaitingPostSendLiveCount === 0) clearPostSendTimers();
       }
+      if (
+        !resp.fromCache &&
+        !syncState.registeringQuery &&
+        isConnectionLive() &&
+        resp.data?.messages !== undefined
+      ) {
+        syncState.hasFreshServerData = true;
+        syncState.initialSyncPending = false;
+        publishSyncState();
+      }
       cb(resp);
     })
-  )(conversationId, onChange, initialKey);
+  )(conversationId, onChange, initialKey, {
+    isSyncing: syncState.initialSyncPending,
+    hasFreshData: syncState.hasFreshServerData,
+  });
+  syncState.registeringQuery = false;
+
+  const publishSyncState = () => {
+    if (syncState.cancelled) return;
+    const isSyncing = syncState.initialSyncPending ||
+      (syncState.catchUpInFlight && syncState.showCatchUpIndicator);
+    const hasFreshData = syncState.hasFreshServerData ||
+      syncState.hasPushedMessage ||
+      syncState.staleHoldExpired;
+    if (hasFreshData) clearStaleHoldTimer();
+    stream.setSyncState?.({ isSyncing, hasFreshData });
+  };
+
+  if (canSyncFromBackend && staleHoldTimeoutMs > 0) {
+    syncState.staleHoldTimer = setTimeout(() => {
+      syncState.staleHoldTimer = null;
+      if (syncState.cancelled || syncState.hasFreshServerData) return;
+      syncState.staleHoldExpired = true;
+      publishSyncState();
+    }, staleHoldTimeoutMs);
+  }
 
   const pullStoredPushMessages = () => {
     if (!conversationId) return;
@@ -769,12 +885,14 @@ export const makeSubscribeConversationMessagesStream = ({
       .getConversationMessages(conversationId)
       .then((stored) => {
         if (syncState.cancelled || empty(stored)) return;
+        syncState.hasPushedMessage = true;
+        publishSyncState();
         stream.mergeMessages(toDbMessages(stored));
       })
       .catch(() => {});
   };
 
-  const catchUpFromBackend = (force = false) => {
+  const catchUpFromBackend = (force = false, silent = false) => {
     if (
       syncState.cancelled ||
       syncState.catchUpInFlight ||
@@ -789,13 +907,20 @@ export const makeSubscribeConversationMessagesStream = ({
       return;
     }
     syncState.catchUpInFlight = true;
+    syncState.showCatchUpIndicator = !silent;
     syncState.lastCatchUpAt = now;
+    publishSyncState();
     canSignWithPrivateKey(credentials.privateSignKey)
       .then((canSign) => {
         if (!canSign || syncState.cancelled) return;
         return fetchMessages({ conversationId, limit: 100, credentials })
           .then((res) => {
             if (syncState.cancelled || "error" in res) return;
+            syncState.hasFreshServerData = true;
+            syncState.initialSyncPending = false;
+            syncState.catchUpInFlight = false;
+            syncState.showCatchUpIndicator = false;
+            publishSyncState();
             const dbMsgs = toDbMessages(res.messages);
             stream.feedBootstrapMessages(dbMsgs, res.hasMore);
             stream.mergeMessages(dbMsgs);
@@ -804,6 +929,9 @@ export const makeSubscribeConversationMessagesStream = ({
       .catch(() => {})
       .finally(() => {
         syncState.catchUpInFlight = false;
+        syncState.showCatchUpIndicator = false;
+        syncState.initialSyncPending = false;
+        publishSyncState();
       });
   };
 
@@ -815,6 +943,8 @@ export const makeSubscribeConversationMessagesStream = ({
         isSwPushMessageData(data) &&
         data.conversationId === conversationId
       ) {
+        syncState.hasPushedMessage = true;
+        publishSyncState();
         stream.setConversationKey(data.conversationKey);
         stream.mergeMessages(toDbMessages([data.message]));
         return;
@@ -854,20 +984,30 @@ export const makeSubscribeConversationMessagesStream = ({
         return;
       }
       syncState.bootstrapReceived = true;
+      syncState.hasFreshServerData = true;
+      syncState.initialSyncPending = false;
+      publishSyncState();
       const dbMsgs = toDbMessages(conversationBootstrap.messages);
       stream.feedBootstrapMessages(dbMsgs, conversationBootstrap.hasMore);
       stream.mergeMessages(dbMsgs);
     })
     : () => {};
 
-  if (credentials && conversationId && canFetchDirect()) {
+  if (canSyncFromBackend && credentials) {
     waitForAuth(credentials)
       .then(() => {
+        if (syncState.cancelled) return;
         if (!syncState.bootstrapReceived) {
           catchUpFromBackend(true);
+        } else {
+          syncState.initialSyncPending = false;
+          publishSyncState();
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        syncState.initialSyncPending = false;
+        publishSyncState();
+      });
   }
 
   const reconcileAfterSend = () => {
@@ -879,7 +1019,7 @@ export const makeSubscribeConversationMessagesStream = ({
     reconcileDelaysMs.forEach((delayMs) => {
       const timer = setTimeout(() => {
         postSendTimers.delete(timer);
-        catchUpFromBackend(true);
+        catchUpFromBackend(true, true);
       }, delayMs);
       postSendTimers.add(timer);
     });
@@ -889,10 +1029,13 @@ export const makeSubscribeConversationMessagesStream = ({
     setConversationKey: stream.setConversationKey,
     feedBootstrapMessages: stream.feedBootstrapMessages,
     mergeMessages: stream.mergeMessages,
+    setSyncState: stream.setSyncState,
     reconcileAfterSend,
     unsubscribe: () => {
       syncState.cancelled = true;
+      clearStaleHoldTimer();
       clearPostSendTimers();
+      unsubConnectionStatus();
       if (typeof globalThis.removeEventListener === "function") {
         globalThis.removeEventListener("focus", onVisibilityOrFocus);
       }
@@ -913,6 +1056,7 @@ export const subscribeConversationMessagesStream =
   makeSubscribeConversationMessagesStream({
     subscribeInfiniteQuery: (credentials, query, cb) =>
       subscribeAuthedInfiniteQuery(credentials, query, cb),
+    subscribeConnectionStatus: (cb) => accessDb().subscribeConnectionStatus(cb),
   });
 
 export const subscribeDecryptedMessages: ReturnType<

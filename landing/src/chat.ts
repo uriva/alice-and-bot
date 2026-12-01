@@ -145,6 +145,27 @@ import {
   unreadStateStorageKey,
   writeUnreadState,
 } from "../../lit/core/unread-state.ts";
+import {
+  addConversationsToFolderList,
+  type ChatFolder,
+  chatFoldersCacheKey,
+  countUnreadInFolder,
+  createChatFolderInDb,
+  deleteChatFolderInDb,
+  diffConversationIds,
+  filterConversationsByFolder,
+  generateFolderId,
+  isConversationInFolder,
+  maxFolderNameLength,
+  normalizeFolderName,
+  readCachedChatFolders,
+  setConversationFolderMembershipInDb,
+  sortChatFolders,
+  subscribeChatFolders,
+  toggleConversationInFolderList,
+  updateChatFolderInDb,
+  writeCachedChatFolders,
+} from "../../lit/core/chat-folders.ts";
 
 // --- Styles ---
 
@@ -416,6 +437,265 @@ let renameModalSaving = false;
 let shortcutsModalOpen = false;
 let searchHighlightIndex = 0;
 let searchInputFocused = false;
+
+type FolderModalState = {
+  mode: "create" | "edit";
+  folderId: string | null;
+  name: string;
+  selectedConvIds: Set<string>;
+  filterQuery: string;
+  saving: boolean;
+};
+
+type ChatActionMenuState = {
+  convId: string;
+  x: number;
+  y: number;
+};
+
+let chatFolders: ChatFolder[] = [];
+let chatFoldersUnsub: (() => void) | null = null;
+let activeFolderId: string | null = null;
+let folderModal: FolderModalState | null = null;
+let chatActionMenu: ChatActionMenuState | null = null;
+let selectionFolderPickerOpen = false;
+
+const activeFolder = (): ChatFolder | null =>
+  activeFolderId
+    ? chatFolders.find((f) => f.id === activeFolderId) ?? null
+    : null;
+
+const selectFolder = (folderId: string | null) => {
+  selectedChatIds.clear();
+  chatActionMenu = null;
+  selectionFolderPickerOpen = false;
+  activeFolderId = folderId;
+  searchHighlightIndex = 0;
+  syncPreviewTargets();
+  rerenderChat();
+};
+
+const closeChatActionMenu = () => {
+  if (!chatActionMenu) return;
+  chatActionMenu = null;
+  rerenderChat();
+};
+
+const openChatActionMenuAt = (convId: string, x: number, y: number) => {
+  chatActionMenu = { convId, x, y };
+  rerenderChat();
+};
+
+const openCreateFolderModal = (preselectedConvIds: readonly string[] = []) => {
+  chatActionMenu = null;
+  selectionFolderPickerOpen = false;
+  folderModal = {
+    mode: "create",
+    folderId: null,
+    name: "",
+    selectedConvIds: new Set(preselectedConvIds),
+    filterQuery: "",
+    saving: false,
+  };
+  rerenderChat();
+  requestAnimationFrame(() => {
+    const input = document.getElementById("folder-name-input");
+    if (input instanceof HTMLInputElement) input.focus();
+  });
+};
+
+const openEditFolderModal = (folder: ChatFolder) => {
+  chatActionMenu = null;
+  selectionFolderPickerOpen = false;
+  folderModal = {
+    mode: "edit",
+    folderId: folder.id,
+    name: folder.name,
+    selectedConvIds: new Set(folder.conversationIds),
+    filterQuery: "",
+    saving: false,
+  };
+  rerenderChat();
+  requestAnimationFrame(() => {
+    const input = document.getElementById("folder-name-input");
+    if (input instanceof HTMLInputElement) {
+      input.focus();
+      input.select();
+    }
+  });
+};
+
+const closeFolderModal = () => {
+  if (!folderModal) return;
+  folderModal = null;
+  rerenderChat();
+};
+
+const closeSelectionFolderPicker = () => {
+  if (!selectionFolderPickerOpen) return;
+  selectionFolderPickerOpen = false;
+  rerenderChat();
+};
+
+const persistCachedFolders = () => {
+  if (credentials) {
+    writeCachedChatFolders(credentials.publicSignKey, chatFolders);
+  }
+};
+
+const submitFolderModal = () => {
+  if (!folderModal || !credentials || folderModal.saving) return;
+  const creds = credentials;
+  const name = normalizeFolderName(folderModal.name);
+  if (!name) return;
+  const selectedIds = Array.from(folderModal.selectedConvIds);
+  if (folderModal.mode === "create") {
+    const folderId = generateFolderId();
+    const createdAt = Date.now();
+    const order = chatFolders.length;
+    const newFolder: ChatFolder = {
+      id: folderId,
+      name,
+      order,
+      createdAt,
+      conversationIds: selectedIds,
+    };
+    chatFolders = sortChatFolders([...chatFolders, newFolder]);
+    activeFolderId = folderId;
+    folderModal = null;
+    persistCachedFolders();
+    syncPreviewTargets();
+    showToast(`Folder "${name}" created`, "success");
+    rerenderChat();
+    createChatFolderInDb({
+      folderId,
+      name,
+      order,
+      createdAt,
+      conversationIds: selectedIds,
+      profileId: yourKeyProfile?.id,
+      credentials: creds,
+    }).catch((error) => {
+      console.error("Failed to save chat folder:", error);
+    });
+    return;
+  }
+  const existing = chatFolders.find((f) => f.id === folderModal?.folderId);
+  if (!existing) {
+    folderModal = null;
+    rerenderChat();
+    return;
+  }
+  const { toAdd, toRemove } = diffConversationIds(
+    existing.conversationIds,
+    selectedIds,
+  );
+  chatFolders = chatFolders.map((f) =>
+    f.id === existing.id ? { ...f, name, conversationIds: selectedIds } : f
+  );
+  folderModal = null;
+  persistCachedFolders();
+  syncPreviewTargets();
+  showToast(`Folder "${name}" updated`, "success");
+  rerenderChat();
+  updateChatFolderInDb({
+    folderId: existing.id,
+    name,
+    toAdd,
+    toRemove,
+    credentials: creds,
+  }).catch((error) => {
+    console.error("Failed to update chat folder:", error);
+  });
+};
+
+const deleteFolder = (folderId: string) => {
+  if (!credentials) return;
+  const creds = credentials;
+  const target = chatFolders.find((f) => f.id === folderId);
+  chatFolders = chatFolders.filter((f) => f.id !== folderId);
+  if (activeFolderId === folderId) activeFolderId = null;
+  folderModal = null;
+  persistCachedFolders();
+  syncPreviewTargets();
+  showToast(
+    target ? `Folder "${target.name}" deleted` : "Folder deleted",
+    "success",
+  );
+  rerenderChat();
+  deleteChatFolderInDb({ folderId, credentials: creds }).catch((error) => {
+    console.error("Failed to delete chat folder:", error);
+  });
+};
+
+const toggleConversationFolder = (folderId: string, conversationId: string) => {
+  if (!credentials) return;
+  const creds = credentials;
+  const target = chatFolders.find((f) => f.id === folderId);
+  if (!target) return;
+  const currentlyIn = isConversationInFolder(target, conversationId);
+  chatFolders = toggleConversationInFolderList(
+    chatFolders,
+    folderId,
+    conversationId,
+  );
+  persistCachedFolders();
+  syncPreviewTargets();
+  showToast(
+    currentlyIn ? `Removed from "${target.name}"` : `Added to "${target.name}"`,
+    "success",
+  );
+  rerenderChat();
+  setConversationFolderMembershipInDb({
+    folderId,
+    conversationId,
+    member: !currentlyIn,
+    credentials: creds,
+  }).catch((error) => {
+    console.error("Failed to update folder membership:", error);
+  });
+};
+
+const addSelectedChatsToFolder = (folderId: string) => {
+  if (!credentials) return;
+  const creds = credentials;
+  const target = chatFolders.find((f) => f.id === folderId);
+  const selected = selectedVisibleConversations();
+  if (!target || selected.length === 0) {
+    selectionFolderPickerOpen = false;
+    clearChatSelection();
+    return;
+  }
+  const toAdd = selected
+    .map((c) => c.id)
+    .filter((cid) => !isConversationInFolder(target, cid));
+  chatFolders = addConversationsToFolderList(
+    chatFolders,
+    folderId,
+    selected.map((c) => c.id),
+  );
+  selectedChatIds.clear();
+  selectionFolderPickerOpen = false;
+  persistCachedFolders();
+  syncPreviewTargets();
+  showToast(
+    selected.length === 1
+      ? `Added to "${target.name}"`
+      : `Added ${selected.length} chats to "${target.name}"`,
+    "success",
+  );
+  rerenderChat();
+  toAdd.forEach((conversationId) => {
+    setConversationFolderMembershipInDb({
+      folderId,
+      conversationId,
+      member: true,
+      credentials: creds,
+    }).catch((error) => {
+      console.error("Failed to add chat to folder:", error);
+    });
+  });
+};
 
 const isArchived = isConversationArchived;
 const isPinned = isConversationPinned;
@@ -1715,6 +1995,104 @@ const swipeUnarchiveSvg = html`
   </svg>
 `;
 
+const moreHorizontalSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    class="w-4 h-4"
+    aria-hidden="true"
+  >
+    <circle cx="5" cy="12" r="1.75" />
+    <circle cx="12" cy="12" r="1.75" />
+    <circle cx="19" cy="12" r="1.75" />
+  </svg>
+`;
+
+const folderSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-4 h-4"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"
+    />
+  </svg>
+`;
+
+const folderPlusSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-4 h-4"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M12 10.5v6m3-3H9m4.06-7.19-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"
+    />
+  </svg>
+`;
+
+const plusSmallSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2.2"
+    stroke="currentColor"
+    class="w-3.5 h-3.5"
+    aria-hidden="true"
+  >
+    <path stroke-linecap="round" stroke-linejoin="round"
+      d="M12 4.5v15m7.5-7.5h-15" />
+  </svg>
+`;
+
+const editSmallSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-3 h-3"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Z"
+    />
+  </svg>
+`;
+
+const checkSmallSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2.5"
+    stroke="currentColor"
+    class="w-3.5 h-3.5"
+    aria-hidden="true"
+  >
+    <path stroke-linecap="round" stroke-linejoin="round"
+      d="m4.5 12.75 6 6 9-13.5" />
+  </svg>
+`;
+
 const openRenameModal = (convId: string, currentTitle: string) => {
   renameModalConvId = convId;
   renameModalInput = currentTitle;
@@ -1838,6 +2216,578 @@ const shortcutsModalTemplate = () => {
             `,
         )}
       </div>
+    </div>
+  `;
+};
+
+const chatActionMenuItemClass =
+  "w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 text-[#181715] dark:text-[#f3f1ea] hover:bg-[#f2efe8] dark:hover:bg-[#262521] transition-colors";
+
+const chatActionMenuDividerClass =
+  "my-1 border-t border-[#ece8df] dark:border-[#2a2925]";
+
+const chatActionMenuStyle = (x: number, y: number) => {
+  const menuWidth = 208;
+  const menuEstimatedHeight = 320;
+  const vw = typeof globalThis.innerWidth === "number"
+    ? globalThis.innerWidth
+    : 1280;
+  const vh = typeof globalThis.innerHeight === "number"
+    ? globalThis.innerHeight
+    : 800;
+  const left = Math.max(8, Math.min(x - menuWidth, vw - menuWidth - 8));
+  const clampedLeft = x < menuWidth + 16
+    ? Math.max(8, Math.min(x, vw - menuWidth - 8))
+    : left;
+  const top = y + menuEstimatedHeight > vh - 12
+    ? Math.max(8, y - menuEstimatedHeight)
+    : Math.max(8, y);
+  return `left:${clampedLeft}px;top:${top}px;width:${menuWidth}px`;
+};
+
+const chatActionMenuTemplate = () => {
+  if (!chatActionMenu || !credentials) return nothing;
+  const menu = chatActionMenu;
+  const conv = conversations?.find((c) => c.id === menu.convId);
+  if (!conv) return nothing;
+  const displayName = resolveConversationDisplayName(
+    conv,
+    credentials.publicSignKey,
+    nameCache,
+  );
+  const isCurrentlyArchived = isArchived(conv);
+  const isCurrentlyPinned = !isCurrentlyArchived && isPinned(conv);
+  const isCurrentlyMuted = isConversationMuted(conv.id);
+  const unread = unreadStatusFor(conv);
+
+  return html`
+    <div
+      class="fixed inset-0 z-40"
+      data-testid="chat-actions-backdrop"
+      @click="${closeChatActionMenu}"
+      @contextmenu="${(e: Event) => {
+        e.preventDefault();
+        closeChatActionMenu();
+      }}"
+    ></div>
+    <div
+      role="menu"
+      data-testid="chat-actions-menu"
+      style="${chatActionMenuStyle(menu.x, menu.y)}"
+      class="fixed z-50 max-h-[75vh] overflow-y-auto bg-white dark:bg-[#191815] border border-[#e5e1d6] dark:border-[#2e2d28] rounded-xl shadow-xl py-1"
+      @click="${(e: Event) => e.stopPropagation()}"
+    >
+      ${!isCurrentlyArchived
+        ? html`
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="toggle-pin-button"
+            aria-pressed="${isCurrentlyPinned ? "true" : "false"}"
+            class="${chatActionMenuItemClass}"
+            @click="${() => {
+              closeChatActionMenu();
+              if (isCurrentlyPinned) unpinConversation(conv.id);
+              else pinConversation(conv.id);
+            }}"
+          >
+            <span class="${isCurrentlyPinned
+              ? "text-[#1d4ed8] dark:text-[#60a5fa]"
+              : "text-[#625e56] dark:text-[#9e988e]"}">${isCurrentlyPinned
+              ? unpinSvg
+              : pinSvg}</span>
+            <span>${isCurrentlyPinned ? "Unpin chat" : "Pin chat"}</span>
+          </button>
+        `
+        : nothing}
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="toggle-mute-button"
+        aria-pressed="${isCurrentlyMuted ? "true" : "false"}"
+        class="${chatActionMenuItemClass}"
+        @click="${() => {
+          closeChatActionMenu();
+          toggleConversationMute(conv.id);
+        }}"
+      >
+        <span class="${isCurrentlyMuted
+          ? "text-[#1d4ed8] dark:text-[#60a5fa]"
+          : "text-[#625e56] dark:text-[#9e988e]"}">${isCurrentlyMuted
+          ? bellSlashSvg
+          : bellSvg}</span>
+        <span>${isCurrentlyMuted
+          ? "Unmute notifications"
+          : "Mute notifications"}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="toggle-unread-button"
+        class="${chatActionMenuItemClass}"
+        @click="${() => {
+          closeChatActionMenu();
+          if (unread.isUnread) {
+            markConversationAsRead(conv.id);
+            if (openChatUnreadBanner?.conversationId === conv.id) {
+              openChatUnreadBanner = null;
+            }
+            rerenderChat();
+          } else {
+            markConversationAsUnread(conv.id);
+          }
+        }}"
+      >
+        <span class="text-[#625e56] dark:text-[#9e988e]">${unread.isUnread
+          ? markReadSvg
+          : markUnreadSvg}</span>
+        <span>${unread.isUnread ? "Mark as read" : "Mark as unread"}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="rename-chat-button"
+        class="${chatActionMenuItemClass}"
+        @click="${() => {
+          closeChatActionMenu();
+          openRenameModal(conv.id, displayName);
+        }}"
+      >
+        <span class="text-[#625e56] dark:text-[#9e988e]">${renameSvg}</span>
+        <span>Rename chat</span>
+      </button>
+      ${!isCurrentlyArchived
+        ? html`
+          <div class="${chatActionMenuDividerClass}"></div>
+          <div data-testid="chat-folders-menu-section">
+            <div
+              class="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#78736a] dark:text-[#8c867c]"
+            >
+              Folders
+            </div>
+            ${chatFolders.map((folder) => {
+              const member = isConversationInFolder(folder, conv.id);
+              return html`
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked="${member ? "true" : "false"}"
+                  data-testid="menu-folder-toggle"
+                  data-folder-id="${folder.id}"
+                  class="${chatActionMenuItemClass}"
+                  @click="${() => toggleConversationFolder(folder.id, conv.id)}"
+                >
+                  <span class="text-[#625e56] dark:text-[#9e988e] shrink-0">${folderSvg}</span>
+                  <span class="truncate flex-1">${folder.name}</span>
+                  ${member
+                    ? html`
+                      <span class="text-[#2563eb] dark:text-[#60a5fa] shrink-0">${checkSmallSvg}</span>
+                    `
+                    : nothing}
+                </button>
+              `;
+            })}
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="menu-new-folder-button"
+              class="${chatActionMenuItemClass}"
+              @click="${() => openCreateFolderModal([conv.id])}"
+            >
+              <span class="text-[#625e56] dark:text-[#9e988e]">${folderPlusSvg}</span>
+              <span>New folder…</span>
+            </button>
+          </div>
+        `
+        : nothing}
+      <div class="${chatActionMenuDividerClass}"></div>
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="toggle-archive-button"
+        class="${chatActionMenuItemClass}"
+        @click="${() => {
+          closeChatActionMenu();
+          if (isCurrentlyArchived) unarchiveConversation(conv.id);
+          else archiveConversation(conv.id);
+        }}"
+      >
+        <span class="text-[#625e56] dark:text-[#9e988e]">${isCurrentlyArchived
+          ? unarchiveSvg
+          : archiveSvg}</span>
+        <span>${isCurrentlyArchived ? "Unarchive chat" : "Archive chat"}</span>
+      </button>
+    </div>
+  `;
+};
+
+const folderModalTemplate = () => {
+  if (!folderModal || !credentials) return nothing;
+  const modal = folderModal;
+  const myKey = credentials.publicSignKey;
+  const filterQ = modal.filterQuery.trim().toLowerCase();
+  const activeConvs = sortConversations(
+    (conversations ?? []).filter((c) => !isArchived(c)),
+  );
+  const matchingConvs = filterQ
+    ? activeConvs.filter((c) =>
+      resolveConversationDisplayName(c, myKey, nameCache)
+        .toLowerCase()
+        .includes(filterQ)
+    )
+    : activeConvs;
+  const normalizedName = normalizeFolderName(modal.name);
+  const selectedCount = modal.selectedConvIds.size;
+
+  return html`
+    <div
+      data-testid="folder-modal"
+      class="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
+      @click="${closeFolderModal}"
+    >
+      <div
+        class="anim-rise bg-white dark:bg-[#171614] border border-[#e7e4dc] dark:border-[#292824] rounded-2xl p-5 w-full max-w-sm max-h-[85vh] shadow-xl flex flex-col gap-4"
+        @click="${(e: Event) => e.stopPropagation()}"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-base font-bold text-[#181715] dark:text-[#f3f1ea]">
+            ${modal.mode === "create" ? "New Folder" : "Edit Folder"}
+          </h3>
+          <button
+            type="button"
+            class="w-7 h-7 rounded-full flex items-center justify-center text-[#78736a] hover:bg-black/6 dark:hover:bg-white/10 hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors"
+            aria-label="Close folder modal"
+            @click="${closeFolderModal}"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label for="folder-name-input" class="${labelSmallStyle}">
+            Folder name
+          </label>
+          <input
+            id="folder-name-input"
+            data-testid="folder-name-input"
+            type="text"
+            maxlength="${maxFolderNameLength}"
+            class="${inputStyle + " w-full max-w-none"}"
+            placeholder="e.g. Work, Agents, Friends"
+            .value="${modal.name}"
+            @input="${(e: Event) => {
+              if (!folderModal || !(e.target instanceof HTMLInputElement)) {
+                return;
+              }
+              folderModal = { ...folderModal, name: e.target.value };
+              rerenderChat();
+            }}"
+            @keydown="${(e: KeyboardEvent) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submitFolderModal();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                closeFolderModal();
+              }
+            }}"
+          />
+        </div>
+        ${activeConvs.length > 0
+          ? html`
+            <div class="flex flex-col gap-2 min-h-0 flex-1">
+              <div class="flex items-center justify-between">
+                <span class="${labelSmallStyle}">
+                  Chats (${selectedCount} selected)
+                </span>
+              </div>
+              ${activeConvs.length > 6
+                ? html`
+                  <input
+                    type="text"
+                    placeholder="Filter chats..."
+                    .value="${modal.filterQuery}"
+                    @input="${(e: Event) => {
+                      if (
+                        !folderModal || !(e.target instanceof HTMLInputElement)
+                      ) return;
+                      folderModal = {
+                        ...folderModal,
+                        filterQuery: e.target.value,
+                      };
+                      rerenderChat();
+                    }}"
+                    class="w-full px-3 py-1.5 rounded-lg bg-[#efede6] dark:bg-[#1e1d1a] text-xs text-[#181715] dark:text-[#f3f1ea] placeholder-[#625e56] dark:placeholder-[#9e988e] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30"
+                  />
+                `
+                : nothing}
+              <div
+                class="overflow-y-auto max-h-56 divide-y divide-[#efede6] dark:divide-[#24231f] border border-[#e7e4dc] dark:border-[#262521] rounded-xl"
+                style="${scrollbarStyle()}"
+              >
+                ${matchingConvs.map((conv) => {
+                  const name = resolveConversationDisplayName(
+                    conv,
+                    myKey,
+                    nameCache,
+                  );
+                  const other = conv.participants.find(
+                    (p) => p.publicSignKey !== myKey,
+                  );
+                  const checked = modal.selectedConvIds.has(conv.id);
+                  return html`
+                    <button
+                      type="button"
+                      data-testid="folder-chat-option"
+                      data-conversation-id="${conv.id}"
+                      aria-pressed="${checked ? "true" : "false"}"
+                      class="${`w-full px-3 py-2 flex items-center gap-2.5 text-left transition-colors ${
+                        checked
+                          ? "bg-[#e6eefb]/70 dark:bg-[#1c293d]/70"
+                          : "hover:bg-[#f6f4ee] dark:hover:bg-[#1e1d1a]"
+                      }`}"
+                      @click="${() => {
+                        if (!folderModal) return;
+                        const next = new Set(folderModal.selectedConvIds);
+                        if (next.has(conv.id)) next.delete(conv.id);
+                        else next.add(conv.id);
+                        folderModal = { ...folderModal, selectedConvIds: next };
+                        rerenderChat();
+                      }}"
+                    >
+                      ${chatAvatar({
+                        image: other?.avatar,
+                        name,
+                        baseColor: avatarColor(
+                          other?.publicSignKey ?? "",
+                          currentDark,
+                        ),
+                        size: 28,
+                      })}
+                      <span
+                        class="text-xs font-medium text-[#181715] dark:text-[#f3f1ea] truncate flex-1"
+                      >${name}</span>
+                      <span
+                        class="${`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                          checked
+                            ? "bg-[#2563eb] border-[#2563eb] text-white dark:bg-[#60a5fa] dark:border-[#60a5fa] dark:text-[#0d1526]"
+                            : "border-[#cbc6b9] dark:border-[#3c3a34]"
+                        }`}"
+                      >
+                        ${checked ? selectionCheckSvg : nothing}
+                      </span>
+                    </button>
+                  `;
+                })}
+              </div>
+            </div>
+          `
+          : nothing}
+        <div class="flex items-center justify-between gap-2 pt-1">
+          ${modal.mode === "edit" && modal.folderId
+            ? html`
+              <button
+                type="button"
+                data-testid="delete-folder-button"
+                class="${buttonClass("destructive", "sm")}"
+                @click="${() => {
+                  if (modal.folderId) deleteFolder(modal.folderId);
+                }}"
+              >
+                Delete
+              </button>
+            `
+            : html`<span></span>`}
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="${buttonClass("secondary", "sm")}"
+              @click="${closeFolderModal}"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-testid="save-folder-button"
+              class="${buttonClass("default", "sm")}"
+              ?disabled="${modal.saving || !normalizedName}"
+              @click="${submitFolderModal}"
+            >
+              ${modal.mode === "create" ? "Create" : "Save"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+};
+
+const selectionFolderPickerTemplate = () => {
+  if (!selectionFolderPickerOpen || !isInSelectionMode()) return nothing;
+  const selectedIds = selectedVisibleConversations().map((c) => c.id);
+  return html`
+    <div
+      data-testid="selection-folder-modal"
+      class="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
+      @click="${closeSelectionFolderPicker}"
+    >
+      <div
+        class="anim-rise bg-white dark:bg-[#171614] border border-[#e7e4dc] dark:border-[#292824] rounded-2xl p-5 w-full max-w-xs shadow-xl flex flex-col gap-3"
+        @click="${(e: Event) => e.stopPropagation()}"
+      >
+        <h3 class="text-base font-bold text-[#181715] dark:text-[#f3f1ea]">
+          Add ${selectedIds.length === 1
+            ? "chat"
+            : `${selectedIds.length} chats`} to folder
+        </h3>
+        <div class="flex flex-col gap-1 max-h-60 overflow-y-auto">
+          ${chatFolders.map((folder) =>
+            html`
+              <button
+                type="button"
+                data-testid="selection-folder-option"
+                data-folder-id="${folder.id}"
+                class="w-full px-3 py-2 rounded-xl text-left text-sm font-medium flex items-center gap-2.5 text-[#181715] dark:text-[#f3f1ea] hover:bg-[#f2efe8] dark:hover:bg-[#24231f] transition-colors"
+                @click="${() => addSelectedChatsToFolder(folder.id)}"
+              >
+                <span class="text-[#625e56] dark:text-[#9e988e]">${folderSvg}</span>
+                <span class="truncate flex-1">${folder.name}</span>
+              </button>
+            `
+          )}
+          <button
+            type="button"
+            data-testid="selection-new-folder-button"
+            class="w-full px-3 py-2 rounded-xl text-left text-sm font-medium flex items-center gap-2.5 text-[#1d4ed8] dark:text-[#60a5fa] hover:bg-[#f2efe8] dark:hover:bg-[#24231f] transition-colors"
+            @click="${() => {
+              selectedChatIds.clear();
+              openCreateFolderModal(selectedIds);
+            }}"
+          >
+            ${folderPlusSvg}
+            <span>New folder…</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="${buttonClass("secondary", "sm", "w-full")}"
+          @click="${closeSelectionFolderPicker}"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  `;
+};
+
+const folderTabPillClass = (isActive: boolean) =>
+  `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+    isActive
+      ? "bg-[#181715] text-[#faf9f5] dark:bg-[#f3f1ea] dark:text-[#181715]"
+      : "bg-[#efede6] text-[#55514a] hover:bg-[#e5e1d6] dark:bg-[#1e1d1a] dark:text-[#aba59b] dark:hover:bg-[#282723]"
+  }`;
+
+const folderTabsBar = () => {
+  if (showArchived) return nothing;
+  const activeId = activeFolder()?.id ?? null;
+  const totalUnread = unreadSummary().activeUnreadChats;
+  return html`
+    <div
+      data-testid="folder-tabs-bar"
+      class="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-shrink-0"
+    >
+      <button
+        type="button"
+        data-testid="folder-tab-all"
+        aria-pressed="${activeId === null ? "true" : "false"}"
+        class="${folderTabPillClass(activeId === null)}"
+        @click="${() => selectFolder(null)}"
+      >
+        <span>All</span>
+        ${totalUnread > 0
+          ? html`
+            <span
+              class="${`inline-flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full text-[10px] font-bold leading-none tabular-nums ${
+                activeId === null
+                  ? "bg-[#faf9f5]/20 text-[#faf9f5] dark:bg-[#181715]/15 dark:text-[#181715]"
+                  : "bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526]"
+              }`}"
+            >${formatUnreadBadgeLabel(totalUnread)}</span>
+          `
+          : nothing}
+      </button>
+      ${chatFolders.map((folder) => {
+        const isActive = activeId === folder.id;
+        const unreadInFolder = countUnreadInFolder(
+          folder,
+          conversations,
+          isArchived,
+          (c) => unreadStatusFor(c).isUnread,
+        );
+        return html`
+          <div
+            class="${`inline-flex items-center rounded-full shrink-0 transition-colors ${
+              isActive
+                ? "bg-[#181715] text-[#faf9f5] dark:bg-[#f3f1ea] dark:text-[#181715]"
+                : "bg-[#efede6] text-[#55514a] hover:bg-[#e5e1d6] dark:bg-[#1e1d1a] dark:text-[#aba59b] dark:hover:bg-[#282723]"
+            }`}"
+            @contextmenu="${(e: MouseEvent) => {
+              e.preventDefault();
+              openEditFolderModal(folder);
+            }}"
+          >
+            <button
+              type="button"
+              data-testid="folder-tab"
+              data-folder-id="${folder.id}"
+              aria-pressed="${isActive ? "true" : "false"}"
+              class="inline-flex items-center gap-1.5 pl-3 pr-2.5 py-1 text-xs font-medium whitespace-nowrap"
+              @click="${() => selectFolder(folder.id)}"
+            >
+              <span class="max-w-[120px] truncate">${folder.name}</span>
+              ${unreadInFolder > 0
+                ? html`
+                  <span
+                    data-testid="folder-unread-badge"
+                    class="${`inline-flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full text-[10px] font-bold leading-none tabular-nums ${
+                      isActive
+                        ? "bg-[#faf9f5]/20 text-[#faf9f5] dark:bg-[#181715]/15 dark:text-[#181715]"
+                        : "bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526]"
+                    }`}"
+                  >${formatUnreadBadgeLabel(unreadInFolder)}</span>
+                `
+                : nothing}
+            </button>
+            ${isActive
+              ? html`
+                <button
+                  type="button"
+                  data-testid="edit-active-folder-button"
+                  title="Edit folder"
+                  aria-label="${`Edit folder ${folder.name}`}"
+                  class="pr-2.5 pl-0.5 py-1 opacity-75 hover:opacity-100 transition-opacity inline-flex items-center"
+                  @click="${(e: Event) => {
+                    e.stopPropagation();
+                    openEditFolderModal(folder);
+                  }}"
+                >
+                  ${editSmallSvg}
+                </button>
+              `
+              : nothing}
+          </div>
+        `;
+      })}
+      <button
+        type="button"
+        data-testid="new-folder-button"
+        title="New folder"
+        aria-label="New folder"
+        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 text-[#625e56] dark:text-[#9e988e] hover:bg-[#efede6] dark:hover:bg-[#1e1d1a] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors"
+        @click="${() => openCreateFolderModal()}"
+      >
+        ${plusSmallSvg}
+        ${chatFolders.length === 0 ? html`<span>Folder</span>` : nothing}
+      </button>
     </div>
   `;
 };
@@ -1975,7 +2925,9 @@ const visibleConversations = (sq?: string) => {
   const scoped = filtered.filter((conv) =>
     showArchived ? isArchived(conv) : !isArchived(conv)
   );
-  return showArchived ? scoped : sortConversations(scoped);
+  if (showArchived) return scoped;
+  const folder = activeFolder();
+  return sortConversations(filterConversationsByFolder(scoped, folder));
 };
 
 const syncPreviewTargets = () => {
@@ -2060,6 +3012,19 @@ const chatSelectionHeader = () => {
           ? html`
             <button
               type="button"
+              data-testid="selection-folder-button"
+              aria-label="Add to folder"
+              title="Add to folder"
+              class="${selectionBarIconBtnClass}"
+              @click="${() => {
+                selectionFolderPickerOpen = true;
+                rerenderChat();
+              }}"
+            >
+              ${folderSvg}
+            </button>
+            <button
+              type="button"
               data-testid="selection-pin-button"
               aria-label="${allPinned ? "Unpin chats" : "Pin chats"}"
               title="${allPinned ? "Unpin" : "Pin"}"
@@ -2125,9 +3090,11 @@ const conversationRowPreviewClass =
 const conversationRowEmptyPreviewClass =
   "block truncate italic text-[#625e56] dark:text-[#9e988e]";
 
-const conversationRowTimeClass = (hideOnHover: boolean) =>
+const conversationRowTimeClass = (hideOnHover: boolean, forceHidden = false) =>
   `text-[11px] shrink-0 tabular-nums font-normal text-[#625e56] dark:text-[#9e988e]${
-    hideOnHover
+    forceHidden
+      ? " opacity-0"
+      : hideOnHover
       ? " group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity"
       : ""
   }`;
@@ -2136,9 +3103,6 @@ const conversationRowActionsBgClass = (isSelected: boolean) =>
   isSelected
     ? "bg-[#ebe7dc] dark:bg-[#24231f]"
     : "bg-[#f0ede4] dark:bg-[#1c1b18]";
-
-const conversationActionBtnClass =
-  "p-1 rounded-lg text-[#55514a] dark:text-[#aba59b] hover:bg-black/6 dark:hover:bg-white/10 hover:text-[#181715] dark:hover:text-[#f3f1ea]";
 
 const conversationMetaIconClass =
   "inline-flex items-center text-[#625e56] dark:text-[#9e988e]";
@@ -2189,8 +3153,11 @@ const conversationListItem = (conv: Conversation, index: number) => {
     : formatConversationTime(preview?.timestamp || conv.updatedAt);
 
   const isCurrentlyMuted = isConversationMuted(conv.id);
+  const isMenuOpen = chatActionMenu?.convId === conv.id;
   const showDesktopHoverActions = !currentIsMobile && !inSelection;
-  const hideOnDesktopHoverClass = showDesktopHoverActions
+  const hideOnDesktopHoverClass = isMenuOpen
+    ? " opacity-0"
+    : showDesktopHoverActions
     ? " group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity"
     : "";
 
@@ -2209,8 +3176,15 @@ const conversationListItem = (conv: Conversation, index: number) => {
         @touchmove="${(e: TouchEvent) => rowSwipe.onTouchMove(e, conv.id)}"
         @touchend="${(e: TouchEvent) => rowSwipe.onTouchEnd(e, conv.id)}"
         @touchcancel="${(e: TouchEvent) => rowSwipe.onTouchCancel(e, conv.id)}"
-        @contextmenu="${(e: Event) => {
-          if (isMobileOrTouch()) e.preventDefault();
+        @contextmenu="${(e: MouseEvent) => {
+          if (isMobileOrTouch()) {
+            e.preventDefault();
+            return;
+          }
+          if (!inSelection) {
+            e.preventDefault();
+            openChatActionMenuAt(conv.id, e.clientX, e.clientY);
+          }
         }}"
       >
         ${!isCurrentlyArchived
@@ -2303,6 +3277,7 @@ const conversationListItem = (conv: Conversation, index: number) => {
                       data-testid="conversation-time"
                       class="${conversationRowTimeClass(
                         showDesktopHoverActions,
+                        isMenuOpen,
                       )}"
                     >${timeLabel}</span>
                   `
@@ -2389,114 +3364,35 @@ const conversationListItem = (conv: Conversation, index: number) => {
           </button>
           ${showDesktopHoverActions
             ? html`
-              <div
-                class="${`absolute right-1.5 top-1/2 -translate-y-1/2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity flex items-center gap-0.5 pl-1 py-1 rounded-lg ${
+              <button
+                type="button"
+                data-testid="chat-actions-menu-button"
+                aria-haspopup="menu"
+                aria-expanded="${isMenuOpen ? "true" : "false"}"
+                title="Chat actions"
+                aria-label="Chat actions"
+                class="${`absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-lg transition-opacity text-[#55514a] dark:text-[#aba59b] hover:bg-black/8 dark:hover:bg-white/12 hover:text-[#181715] dark:hover:text-[#f3f1ea] ${
                   conversationRowActionsBgClass(isSelected)
+                } ${
+                  isMenuOpen
+                    ? "opacity-100 pointer-events-auto"
+                    : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto"
                 }`}"
+                @click="${(e: MouseEvent) => {
+                  e.stopPropagation();
+                  if (isMenuOpen) {
+                    closeChatActionMenu();
+                    return;
+                  }
+                  const target = e.currentTarget;
+                  if (target instanceof HTMLElement) {
+                    const rect = target.getBoundingClientRect();
+                    openChatActionMenuAt(conv.id, rect.right, rect.bottom + 4);
+                  }
+                }}"
               >
-                ${!isCurrentlyArchived
-                  ? html`
-                    <button
-                      type="button"
-                      data-testid="toggle-pin-button"
-                      aria-pressed="${isCurrentlyPinned ? "true" : "false"}"
-                      class="${`${conversationActionBtnClass}${
-                        isCurrentlyPinned
-                          ? " text-[#1d4ed8] dark:text-[#60a5fa]"
-                          : ""
-                      }`}"
-                      title="${isCurrentlyPinned ? "Unpin chat" : "Pin chat"}"
-                      aria-label="${isCurrentlyPinned
-                        ? "Unpin chat"
-                        : "Pin chat"}"
-                      @click="${(e: Event) => {
-                        e.stopPropagation();
-                        if (isCurrentlyPinned) {
-                          unpinConversation(conv.id);
-                        } else {
-                          pinConversation(conv.id);
-                        }
-                      }}"
-                    >
-                      ${isCurrentlyPinned ? unpinSvg : pinSvg}
-                    </button>
-                  `
-                  : nothing}
-                <button
-                  type="button"
-                  data-testid="toggle-mute-button"
-                  aria-pressed="${isCurrentlyMuted ? "true" : "false"}"
-                  class="${`${conversationActionBtnClass}${
-                    isCurrentlyMuted
-                      ? " text-[#1d4ed8] dark:text-[#60a5fa]"
-                      : ""
-                  }`}"
-                  title="${isCurrentlyMuted
-                    ? "Unmute notifications"
-                    : "Mute notifications"}"
-                  aria-label="${isCurrentlyMuted
-                    ? "Unmute notifications"
-                    : "Mute notifications"}"
-                  @click="${(e: Event) => {
-                    e.stopPropagation();
-                    toggleConversationMute(conv.id);
-                  }}"
-                >
-                  ${isCurrentlyMuted ? bellSlashSvg : bellSvg}
-                </button>
-                <button
-                  type="button"
-                  data-testid="toggle-unread-button"
-                  class="${conversationActionBtnClass}"
-                  title="${unread.isUnread ? "Mark as read" : "Mark as unread"}"
-                  aria-label="${unread.isUnread
-                    ? "Mark as read"
-                    : "Mark as unread"}"
-                  @click="${(e: Event) => {
-                    e.stopPropagation();
-                    if (unread.isUnread) {
-                      markConversationAsRead(conv.id);
-                      if (openChatUnreadBanner?.conversationId === conv.id) {
-                        openChatUnreadBanner = null;
-                      }
-                      rerenderChat();
-                    } else {
-                      markConversationAsUnread(conv.id);
-                    }
-                  }}"
-                >
-                  ${unread.isUnread ? markReadSvg : markUnreadSvg}
-                </button>
-                <button
-                  type="button"
-                  class="${conversationActionBtnClass}"
-                  title="Rename Chat"
-                  @click="${(e: Event) => {
-                    e.stopPropagation();
-                    openRenameModal(conv.id, displayName);
-                  }}"
-                >
-                  ${renameSvg}
-                </button>
-                <button
-                  type="button"
-                  data-testid="toggle-archive-button"
-                  class="${conversationActionBtnClass}"
-                  title="${isCurrentlyArchived
-                    ? "Unarchive Chat"
-                    : "Archive Chat"}"
-                  @click="${(e: Event) => {
-                    e.stopPropagation();
-                    if (isCurrentlyArchived) {
-                      unarchiveConversation(conv.id);
-                    } else {
-                      archiveConversation(conv.id);
-                    }
-                  }}"
-                >
-                  ${isCurrentlyArchived ? unarchiveSvg : archiveSvg}
-                </button>
-              </div>
+                ${moreHorizontalSvg}
+              </button>
             `
             : nothing}
         </div>
@@ -2658,8 +3554,52 @@ const starterAgentsSection = (onDone?: () => void) =>
     </div>
   `;
 
-const emptyChatsView = (sq?: string, onNewChat?: () => void) => {
+const emptyChatsView = (
+  sq?: string,
+  onNewChat?: () => void,
+  forFolder: ChatFolder | null = null,
+) => {
   const isEmpty = !sq?.trim();
+  if (forFolder) {
+    return html`
+      <div
+        class="anim-rise"
+        style="display:flex;flex-direction:column;flex-grow:1;align-items:center;justify-content:center;padding:24px;gap:12px"
+      >
+        <div
+          class="w-11 h-11 rounded-2xl bg-[#efede6] dark:bg-[#1e1d1a] text-[#625e56] dark:text-[#9e988e] flex items-center justify-center"
+        >
+          ${folderSvg}
+        </div>
+        <div class="text-sm text-[#625e56] dark:text-[#9e988e] text-center">
+          ${isEmpty
+            ? `No chats in "${forFolder.name}" yet`
+            : `No matching chats in "${forFolder.name}"`}
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          ${isEmpty
+            ? html`
+              <button
+                type="button"
+                data-testid="empty-folder-add-chats"
+                class="${buttonClass("default", "sm")}"
+                @click="${() => openEditFolderModal(forFolder)}"
+              >
+                Add chats
+              </button>
+            `
+            : nothing}
+          <button
+            type="button"
+            class="${buttonClass("secondary", "sm")}"
+            @click="${() => selectFolder(null)}"
+          >
+            ${isEmpty ? "All chats" : "Search all chats"}
+          </button>
+        </div>
+      </div>
+    `;
+  }
   return html`
     <div
       class="anim-rise"
@@ -2762,15 +3702,18 @@ const openChats = (sq?: string, onNewChat?: () => void) => {
   const pinnedCount = showArchived ? 0 : displayList.filter(isPinned).length;
   const showPinnedDivider = pinnedCount > 0 && pinnedCount < displayList.length;
   const entries = openChatsEntries(displayList, pinnedCount, showPinnedDivider);
+  const currentFolder = showArchived ? null : activeFolder();
 
   return html`
     <div
       style="display:flex;flex-direction:column;flex-grow:1;min-width:0;width:100%">
-      ${displayList.length === 0 ? emptyChatsView(sq, onNewChat) : html`
-        <ul class="flex flex-col min-w-0 w-full">
-          ${repeat(entries, openChatsEntryKey, renderOpenChatsEntry)}
-        </ul>
-      `}
+      ${displayList.length === 0
+        ? emptyChatsView(sq, onNewChat, currentFolder)
+        : html`
+          <ul class="flex flex-col min-w-0 w-full">
+            ${repeat(entries, openChatsEntryKey, renderOpenChatsEntry)}
+          </ul>
+        `}
     </div>
   `;
 };
@@ -3149,6 +4092,7 @@ const handleSignOut = async () => {
   localStorage.removeItem(conversationPreviewsCacheKey);
   localStorage.removeItem(unreadStateStorageKey);
   localStorage.removeItem(notificationPrefsStorageKey);
+  localStorage.removeItem(chatFoldersCacheKey);
   syncFaviconDot(false);
   syncNavigatorAppBadge(0);
   await Promise.all([
@@ -4647,6 +5591,7 @@ const mobileChatsListView = () => {
               class="w-full px-3.5 py-2 rounded-full bg-[#efede6] dark:bg-[#1e1d1a] text-[#181715] dark:text-[#f3f1ea] placeholder-[#625e56] dark:placeholder-[#9e988e] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30 text-sm"
             />
           </div>
+          ${folderTabsBar()}
         `
         : html`
         `}
@@ -4840,6 +5785,7 @@ const desktopChatsView = () => {
             : nothing}
         </div>
       </div>
+      ${folderTabsBar()}
       <div
         style="display:flex;flex-grow:1;flex-direction:column;overflow-y:auto;overflow-x:hidden;min-width:0;padding-top:4px;${scrollbarStyle()}"
       >
@@ -4982,7 +5928,7 @@ const chatTemplate = (): TemplateResult =>
       ${!credentialsChecked ? messengerSplash() : html`
       `} ${credentialsChecked && !credentials ? messengerLogin() : html`
       `} ${credentialsChecked && credentials ? loggedInMessenger() : html`
-      `} ${renameModalTemplate()} ${shortcutsModalTemplate()}
+      `} ${renameModalTemplate()} ${shortcutsModalTemplate()} ${folderModalTemplate()} ${selectionFolderPickerTemplate()} ${chatActionMenuTemplate()}
     </div>
   `;
 
@@ -5044,6 +5990,21 @@ const onPageHide = () => {
 const onMessengerKeydown = (e: KeyboardEvent) => {
   if (e.defaultPrevented) return;
   if (e.key === "Escape") {
+    if (chatActionMenu) {
+      e.preventDefault();
+      closeChatActionMenu();
+      return;
+    }
+    if (selectionFolderPickerOpen) {
+      e.preventDefault();
+      closeSelectionFolderPicker();
+      return;
+    }
+    if (folderModal) {
+      e.preventDefault();
+      closeFolderModal();
+      return;
+    }
     if (shortcutsModalOpen) {
       e.preventDefault();
       closeShortcutsModal();
@@ -5073,6 +6034,8 @@ const onMessengerKeydown = (e: KeyboardEvent) => {
   if (action.type === "focus-search") {
     e.preventDefault();
     if (shortcutsModalOpen) shortcutsModalOpen = false;
+    if (chatActionMenu) chatActionMenu = null;
+    if (folderModal) folderModal = null;
     if (view !== "chats") {
       view = "chats";
       syncUrlFromState();
@@ -5089,7 +6052,7 @@ const onMessengerKeydown = (e: KeyboardEvent) => {
     return;
   }
   if (action.type === "prev-thread" || action.type === "next-thread") {
-    if (shortcutsModalOpen || renameModalConvId) return;
+    if (shortcutsModalOpen || renameModalConvId || folderModal) return;
     if (view !== "chats") {
       view = "chats";
       syncUrlFromState();
@@ -5219,6 +6182,17 @@ const initLoggedInState = () => {
     },
   );
   subscribeYourKeyProfile(activeCredentials.publicSignKey);
+  chatFolders = readCachedChatFolders(activeCredentials.publicSignKey);
+  if (chatFoldersUnsub) chatFoldersUnsub();
+  chatFoldersUnsub = subscribeChatFolders(activeCredentials, (folders) => {
+    chatFolders = folders;
+    if (activeFolderId && !folders.some((f) => f.id === activeFolderId)) {
+      activeFolderId = null;
+    }
+    writeCachedChatFolders(activeCredentials.publicSignKey, folders);
+    syncPreviewTargets();
+    rerenderChat();
+  });
   syncNotificationPrefsFromStore().then(() => {
     if (
       globalThis.Notification?.permission === "granted" &&
@@ -5270,6 +6244,15 @@ const cleanup = () => {
     yourKeyProfileUnsub();
     yourKeyProfileUnsub = null;
   }
+  if (chatFoldersUnsub) {
+    chatFoldersUnsub();
+    chatFoldersUnsub = null;
+  }
+  chatFolders = [];
+  activeFolderId = null;
+  folderModal = null;
+  chatActionMenu = null;
+  selectionFolderPickerOpen = false;
   stopDepositPolling();
   nameUnsubs.forEach((unsub) => unsub());
   nameUnsubs.clear();
@@ -5303,6 +6286,11 @@ export const chat = (): TemplateResult => {
   typingByConversation = {};
   searchQuery = "";
   shortcutsModalOpen = false;
+  chatFolders = [];
+  activeFolderId = null;
+  folderModal = null;
+  chatActionMenu = null;
+  selectionFolderPickerOpen = false;
   searchHighlightIndex = 0;
   searchInputFocused = false;
   initializedFromQuery = false;

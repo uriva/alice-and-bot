@@ -1079,3 +1079,156 @@ Deno.test("reconcileAfterSend fetches sent message and instant bot reply when li
 
   stream.unsubscribe();
 });
+
+Deno.test("synchronous stale cache hit keeps hasFreshData false and isSyncing true until server sync settles, then reveals fresh messages", async () => {
+  const keyStore = createMemoryPushKeyStore();
+  const [signPair, encPair] = await Promise.all([
+    generateKeyPair("sign"),
+    generateKeyPair("encrypt"),
+  ]);
+  const credentials = {
+    publicSignKey: signPair.publicKey,
+    privateSignKey: signPair.privateKey,
+    privateEncryptKey: encPair.privateKey,
+  };
+  const symKey = await generateSymmetricKey();
+  const conversationId = crypto.randomUUID();
+  const makeMsg = async (id: string, text: string, timestamp: number) => {
+    const inner = {
+      type: "text" as const,
+      text,
+      conversationId,
+      sentAt: timestamp,
+    };
+    const payload = await encryptSymmetric(symKey, {
+      payload: inner,
+      publicSignKey: signPair.publicKey,
+      signature: await sign(signPair.privateKey, msgToStr(inner)),
+    });
+    return { id, payload, timestamp };
+  };
+  const oldCachedMsg = await makeMsg("m-old", "Yesterday message", 1000);
+  const freshMsg = await makeMsg("m-new", "Brand new reply", 5000);
+
+  const backendGate = Promise.withResolvers<{
+    messages: Array<
+      { id: string; payload: EncryptedMessage; timestamp: number }
+    >;
+    hasMore: boolean;
+  }>();
+
+  const subscribeStream = makeSubscribeConversationMessagesStream({
+    subscribeInfiniteQuery: (_creds, _query, cb) => {
+      // Simulate InstantDB Reactor.subscribeQuery synchronously calling cb(prevResult) from IndexedDB cache
+      cb({ data: { messages: [oldCachedMsg] }, canLoadNextPage: false });
+      return { unsubscribe: () => {}, loadNextPage: () => {} };
+    },
+    keyStore,
+    fetchMessages: () => backendGate.promise,
+    canFetchDirect: () => true,
+    waitForAuth: () => Promise.resolve(),
+  });
+
+  const snapshots: DecryptedMessagesResult[] = [];
+  const stream = subscribeStream(
+    conversationId,
+    credentials,
+    (res) => snapshots.push(res),
+    symKey,
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  const beforeSync = snapshots.at(-1);
+  assertEquals(beforeSync?.isSyncing, true);
+  assertEquals(beforeSync?.hasFreshData, false);
+
+  backendGate.resolve({
+    messages: [freshMsg, oldCachedMsg],
+    hasMore: false,
+  });
+  await new Promise((r) => setTimeout(r, 30));
+
+  const afterSync = snapshots.at(-1);
+  assertEquals(afterSync?.isSyncing, false);
+  assertEquals(afterSync?.hasFreshData, true);
+  assertEquals(afterSync?.messages?.map((m) => m.text), [
+    "Brand new reply",
+    "Yesterday message",
+  ]);
+
+  stream.unsubscribe();
+});
+
+Deno.test("stale cache hold releases cached messages with isSyncing still true when network sync is slow", async () => {
+  const keyStore = createMemoryPushKeyStore();
+  const [signPair, encPair] = await Promise.all([
+    generateKeyPair("sign"),
+    generateKeyPair("encrypt"),
+  ]);
+  const credentials = {
+    publicSignKey: signPair.publicKey,
+    privateSignKey: signPair.privateKey,
+    privateEncryptKey: encPair.privateKey,
+  };
+  const symKey = await generateSymmetricKey();
+  const conversationId = crypto.randomUUID();
+  const inner = {
+    type: "text" as const,
+    text: "Cached offline message",
+    conversationId,
+    sentAt: 1000,
+  };
+  const oldCachedMsg = {
+    id: "m-old-slow",
+    payload: await encryptSymmetric(symKey, {
+      payload: inner,
+      publicSignKey: signPair.publicKey,
+      signature: await sign(signPair.privateKey, msgToStr(inner)),
+    }),
+    timestamp: 1000,
+  };
+
+  const backendGate = Promise.withResolvers<{
+    messages: Array<
+      { id: string; payload: EncryptedMessage; timestamp: number }
+    >;
+    hasMore: boolean;
+  }>();
+
+  const subscribeStream = makeSubscribeConversationMessagesStream({
+    subscribeInfiniteQuery: (_creds, _query, cb) => {
+      cb({ data: { messages: [oldCachedMsg] }, canLoadNextPage: false });
+      return { unsubscribe: () => {}, loadNextPage: () => {} };
+    },
+    keyStore,
+    fetchMessages: () => backendGate.promise,
+    canFetchDirect: () => true,
+    waitForAuth: () => Promise.resolve(),
+    staleHoldTimeoutMs: 40,
+  });
+
+  const snapshots: DecryptedMessagesResult[] = [];
+  const stream = subscribeStream(
+    conversationId,
+    credentials,
+    (res) => snapshots.push(res),
+    symKey,
+  );
+
+  await new Promise((r) => setTimeout(r, 15));
+  assertEquals(snapshots.at(-1)?.hasFreshData, false);
+  assertEquals(snapshots.at(-1)?.isSyncing, true);
+
+  await new Promise((r) => setTimeout(r, 45));
+  assertEquals(snapshots.at(-1)?.hasFreshData, true);
+  assertEquals(snapshots.at(-1)?.isSyncing, true);
+  assertEquals(snapshots.at(-1)?.messages?.map((m) => m.text), [
+    "Cached offline message",
+  ]);
+
+  backendGate.resolve({ messages: [oldCachedMsg], hasMore: false });
+  await new Promise((r) => setTimeout(r, 20));
+  assertEquals(snapshots.at(-1)?.isSyncing, false);
+
+  stream.unsubscribe();
+});

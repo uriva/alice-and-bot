@@ -289,3 +289,48 @@ Deno.test("subscribeAuthedQuery caps consecutive auth retries at maxAuthRetries"
   assertEquals(state.queryAttachCount, 0);
   unsub();
 });
+
+Deno.test("subscribeAuthedQuery marks synchronous local-cache emissions with fromCache true and async live updates with fromCache false", async () => {
+  const expectedEmail = "user-cache@identity.aliceandbot.internal";
+  const authHub = makeAuthHub({
+    isLoading: false,
+    user: { email: expectedEmail },
+  });
+  const holder: { pushLive: (v: { messages: string[] }) => void } = {
+    pushLive: () => {},
+  };
+  const received: Array<{ messages: string[]; fromCache: boolean }> = [];
+
+  const subscribe = makeSubscribeAuthedQuery<
+    { q: string },
+    { messages: string[] }
+  >({
+    isBrowserAuthCapable: () => true,
+    canSign: () => Promise.resolve(true),
+    expectedEmailFor: () => Promise.resolve(expectedEmail),
+    subscribeAuth: authHub.subscribeAuth,
+    ensureAuth: () => Promise.resolve("ok"),
+    subscribeQuery: (_q, cb) => {
+      cb({ messages: ["stale-cached"] });
+      holder.pushLive = cb;
+      return () => {};
+    },
+  });
+
+  const unsub = subscribe(sampleCreds, { q: "messages" }, (resp, meta) => {
+    received.push({
+      messages: resp.messages,
+      fromCache: Boolean(meta?.fromCache),
+    });
+  });
+
+  await flushMicrotasks();
+  assertEquals(received, [{ messages: ["stale-cached"], fromCache: true }]);
+
+  holder.pushLive({ messages: ["fresh-server", "stale-cached"] });
+  assertEquals(received.at(-1), {
+    messages: ["fresh-server", "stale-cached"],
+    fromCache: false,
+  });
+  unsub();
+});

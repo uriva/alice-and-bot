@@ -21,6 +21,9 @@ const isLinkedConversationParticipant =
   "auth.email != null && auth.email in data.ref('conversation.participants.instantEmail')";
 const isKeyOwner =
   "auth.email != null && auth.email in data.ref('owner.instantEmail')";
+const isFolderOwner = "auth.email != null && auth.email == data.ownerEmail";
+const isFolderCreator =
+  "auth.email != null && auth.email == newData.ownerEmail";
 
 const rules = {
   $default: {
@@ -75,6 +78,22 @@ const rules = {
   },
   uiElements: {
     allow: { view: isLinkedConversationParticipant, ...noWriteAllow },
+  },
+  chatFolders: {
+    allow: {
+      view: isFolderOwner,
+      create: isFolderCreator,
+      update: `${isFolderOwner} && auth.email == newData.ownerEmail`,
+      delete: isFolderOwner,
+      link: {
+        owner: isFolderOwner,
+        conversations: isFolderOwner,
+      },
+      unlink: {
+        owner: isFolderOwner,
+        conversations: isFolderOwner,
+      },
+    },
   },
 } satisfies InstantRules<AppSchema>;
 

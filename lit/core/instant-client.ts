@@ -215,6 +215,10 @@ const normalizeAuthOutcome = (
 ): AuthAttemptOutcome =>
   outcome === true ? "ok" : outcome === false ? "retry" : outcome;
 
+export type AuthedQueryMeta = {
+  fromCache: boolean;
+};
+
 export const makeSubscribeAuthedQuery = <Q, Resp>(deps: {
   isBrowserAuthCapable: () => boolean;
   canSign: (privateSignKey: string) => Promise<boolean>;
@@ -228,11 +232,22 @@ export const makeSubscribeAuthedQuery = <Q, Resp>(deps: {
 (
   credentialsOrKey: Credentials | string | undefined,
   query: Q,
-  cb: (resp: Resp) => void,
+  cb: (resp: Resp, meta?: AuthedQueryMeta) => void,
 ): () => void => {
+  const subscribeWithCacheMeta = (
+    q: Q,
+    onResult: (resp: Resp, meta: AuthedQueryMeta) => void,
+  ): () => void => {
+    const callState = { sync: true };
+    const unsub = deps.subscribeQuery(q, (resp) => {
+      onResult(resp, { fromCache: callState.sync });
+    });
+    callState.sync = false;
+    return unsub;
+  };
   const creds = resolveCredentials(credentialsOrKey);
   if (!creds || !deps.isBrowserAuthCapable()) {
-    return deps.subscribeQuery(query, cb);
+    return subscribeWithCacheMeta(query, cb);
   }
   const delayFor = deps.retryDelayMs ?? defaultAuthRetryDelayMs;
   const maxRetries = deps.maxAuthRetries ?? defaultMaxAuthRetries;
@@ -276,9 +291,9 @@ export const makeSubscribeAuthedQuery = <Q, Resp>(deps: {
 
   const attachQueryIfReady = () => {
     if (state.cancelled || !isAuthedForExpected() || state.innerUnsub) return;
-    state.innerUnsub = deps.subscribeQuery(query, (resp) => {
+    state.innerUnsub = subscribeWithCacheMeta(query, (resp, meta) => {
       if (state.cancelled || !isAuthedForExpected()) return;
-      cb(resp);
+      cb(resp, meta);
     });
   };
 
@@ -337,7 +352,7 @@ export const makeSubscribeAuthedQuery = <Q, Resp>(deps: {
   ]).then(([signable, expectedEmail]) => {
     if (state.cancelled) return;
     if (!signable) {
-      state.innerUnsub = deps.subscribeQuery(query, cb);
+      state.innerUnsub = subscribeWithCacheMeta(query, cb);
       return;
     }
     state.expectedEmail = expectedEmail;
@@ -359,7 +374,10 @@ export const subscribeAuthedQuery = <
 >(
   credentialsOrKey: Credentials | string | undefined,
   query: Q,
-  cb: (resp: InstaQLSubscriptionState<typeof schema, Q, false>) => void,
+  cb: (
+    resp: InstaQLSubscriptionState<typeof schema, Q, false>,
+    meta?: AuthedQueryMeta,
+  ) => void,
 ): () => void =>
   makeSubscribeAuthedQuery<
     Q,
@@ -430,12 +448,14 @@ export const subscribePaginatedQuery =
         error?: { message: string };
         data?: Data;
         pageInfo?: unknown;
+        fromCache?: boolean;
       }) => void,
     ) => () => void,
     cb: (resp: {
       error?: { message: string };
       data?: Data;
       canLoadNextPage: boolean;
+      fromCache?: boolean;
     }) => void,
   ): InfiniteQuerySubscription => {
     const entity = Object.keys(query)[0] ?? "";
@@ -483,6 +503,7 @@ export const subscribePaginatedQuery =
             error: undefined,
             data: resp.data,
             canLoadNextPage,
+            fromCache: resp.fromCache,
           });
         },
       );
@@ -514,15 +535,25 @@ export const subscribeAuthedInfiniteQuery = <
 >(
   credentialsOrKey: Credentials | string | undefined,
   query: Q,
-  cb: (resp: InfiniteQueryCallbackResponse<typeof schema, Q, false>) => void,
+  cb: (
+    resp: InfiniteQueryCallbackResponse<typeof schema, Q, false> & {
+      fromCache?: boolean;
+    },
+  ) => void,
 ): InfiniteQuerySubscription =>
   subscribePaginatedQuery(query)<
     InstaQLSubscriptionState<typeof schema, Q, false>["data"]
   >(
     (q, innerCb) =>
-      subscribeAuthedQuery(credentialsOrKey, q, (resp) => {
+      subscribeAuthedQuery(credentialsOrKey, q, (resp, meta) => {
         if (resp.error) innerCb({ error: resp.error });
-        else innerCb({ data: resp.data, pageInfo: resp.pageInfo });
+        else {
+          innerCb({
+            data: resp.data,
+            pageInfo: resp.pageInfo,
+            fromCache: meta?.fromCache,
+          });
+        }
       }),
     (resp) => {
       if (resp.error) {
@@ -532,6 +563,7 @@ export const subscribeAuthedInfiniteQuery = <
           error: undefined,
           data: resp.data,
           canLoadNextPage: resp.canLoadNextPage,
+          fromCache: resp.fromCache,
         });
       }
     },

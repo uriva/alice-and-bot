@@ -725,7 +725,8 @@ test.describe("Messenger (landing /chat)", () => {
 
     // Manual "Mark as unread" shows the WhatsApp-style solid dot and updates nav badge + title
     await row.hover();
-    await row.getByTestId("toggle-unread-button").click();
+    await row.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("toggle-unread-button").click();
     const dot = row.getByTestId("conversation-unread-badge");
     await expect(dot).toBeVisible();
     await expect(dot).toHaveAttribute("data-unread-dot", "");
@@ -735,7 +736,8 @@ test.describe("Messenger (landing /chat)", () => {
 
     // Manual "Mark as read" clears the dot
     await row.hover();
-    await row.getByTestId("toggle-unread-button").click();
+    await row.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("toggle-unread-button").click();
     await expect(row.getByTestId("conversation-unread-badge")).toHaveCount(0);
     await expect(page.getByTestId("nav-unread-badge")).toHaveCount(0);
     await expect(page).toHaveTitle("Messenger - Alice&Bot");
@@ -1038,7 +1040,8 @@ test.describe("Messenger (landing /chat)", () => {
     // Pin the oldest chat -> moves to top, shows pin indicator & divider
     const oldestRow = page.locator(`[data-conversation-id="${oldestId}"]`);
     await oldestRow.hover();
-    await oldestRow.getByTestId("toggle-pin-button").click();
+    await oldestRow.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("toggle-pin-button").click();
 
     await expect(oldestRow).toHaveAttribute("data-pinned", "true");
     await expect(oldestRow.getByTestId("conversation-pin-indicator"))
@@ -1087,7 +1090,8 @@ test.describe("Messenger (landing /chat)", () => {
       `[data-conversation-id="${oldestId}"]`,
     );
     await oldestAfterReload.hover();
-    await oldestAfterReload.getByTestId("toggle-pin-button").click();
+    await oldestAfterReload.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("toggle-pin-button").click();
     await expect(oldestAfterReload).toHaveAttribute("data-pinned", "false");
     await expect(page.getByTestId("pinned-chats-divider")).toHaveCount(0);
     await expect.poll(rowIds).toEqual([
@@ -1099,10 +1103,12 @@ test.describe("Messenger (landing /chat)", () => {
     // Archiving a pinned chat unpins it
     const olderRow = page.locator(`[data-conversation-id="${olderId}"]`);
     await olderRow.hover();
-    await olderRow.getByTestId("toggle-pin-button").click();
+    await olderRow.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("toggle-pin-button").click();
     await expect(olderRow).toHaveAttribute("data-pinned", "true");
     await olderRow.hover();
-    await olderRow.getByTestId("toggle-archive-button").click();
+    await olderRow.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("toggle-archive-button").click();
     await expect(olderRow).toHaveCount(0);
 
     // Unarchiving brings it back unpinned in chronological position
@@ -1110,7 +1116,8 @@ test.describe("Messenger (landing /chat)", () => {
     const archivedOlder = page.locator(`[data-conversation-id="${olderId}"]`);
     await expect(archivedOlder).toBeVisible();
     await archivedOlder.hover();
-    await archivedOlder.getByTestId("toggle-archive-button").click();
+    await archivedOlder.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("toggle-archive-button").click();
     await page.getByRole("button", { name: "← Active Chats" }).click();
     await expect(page.locator(`[data-conversation-id="${olderId}"]`))
       .toHaveAttribute("data-pinned", "false");
@@ -1711,5 +1718,219 @@ test.describe("Messenger (landing /chat)", () => {
     await search.fill("Charlie");
     await expect(groupRow).toBeVisible();
     await expect(dmRow).toHaveCount(0);
+  });
+
+  test("desktop hover shows only a single compact menu trigger (<15% of row width) and supports right-click context menu", async ({ page }) => {
+    await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const row = page.locator(`[data-conversation-id="${data.conversationId}"]`);
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await row.hover();
+
+    // Only one compact menu trigger button on the row, no sprawling inline action bar
+    await expect(row.getByTestId("toggle-pin-button")).toHaveCount(0);
+    await expect(row.getByTestId("toggle-archive-button")).toHaveCount(0);
+    await expect(row.getByTestId("toggle-mute-button")).toHaveCount(0);
+    await expect(row.getByTestId("toggle-unread-button")).toHaveCount(0);
+
+    const trigger = row.getByTestId("chat-actions-menu-button");
+    await expect(trigger).toBeVisible();
+
+    const rowBox = (await row.boundingBox())!;
+    const triggerBox = (await trigger.boundingBox())!;
+    expect(triggerBox.width / rowBox.width).toBeLessThan(0.15);
+
+    // Clicking around 65% across the row (where old action buttons used to sit) safely opens the chat
+    await page.mouse.click(
+      rowBox.x + rowBox.width * 0.65,
+      rowBox.y + rowBox.height / 2,
+    );
+    await expect(page.getByText(data.messages[0].text)).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByTestId("chat-actions-menu")).toHaveCount(0);
+
+    // Right-clicking the row opens the action menu cleanly and Escape closes it
+    await row.click({ button: "right" });
+    await expect(page.getByTestId("chat-actions-menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("chat-actions-menu")).toHaveCount(0);
+  });
+
+  test("chat folders create, filter, track unread counts, toggle from chat menu, persist across reload, rename, and delete", async ({ page }) => {
+    const now = Date.now();
+    const workId = crypto.randomUUID();
+    const personalId = crypto.randomUUID();
+    const { wsMock } = await setupMessengerMocks(page, data, [
+      { id: workId, title: "Work Sync", updatedAt: now - 10_000 },
+      { id: personalId, title: "Weekend Plans", updatedAt: now - 20_000 },
+    ]);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    await expect(page.locator(`[data-conversation-id="${workId}"]`))
+      .toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toBeVisible();
+
+    // Create "Work" folder containing Test Conversation and Work Sync
+    await page.getByTestId("new-folder-button").click();
+    await expect(page.getByTestId("folder-modal")).toBeVisible();
+    await page.getByTestId("folder-name-input").fill("Work");
+    await page
+      .locator(
+        `[data-testid="folder-chat-option"][data-conversation-id="${data.conversationId}"]`,
+      )
+      .click();
+    await page
+      .locator(
+        `[data-testid="folder-chat-option"][data-conversation-id="${workId}"]`,
+      )
+      .click();
+    await page.getByTestId("save-folder-button").click();
+
+    await expect(page.getByTestId("folder-modal")).toHaveCount(0);
+    await expect(page.getByTestId("folder-tab")).toHaveText("Work");
+    await expect(
+      page.locator(`[data-conversation-id="${data.conversationId}"]`),
+    ).toBeVisible();
+    await expect(page.locator(`[data-conversation-id="${workId}"]`))
+      .toBeVisible();
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toHaveCount(0);
+
+    // Switch back to All, verify incoming unread message updates folder unread badge
+    await page.getByTestId("folder-tab-all").click();
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toBeVisible();
+
+    const unreadMsg = await makeEncryptedMessage(
+      data.conversationKey,
+      data.bob,
+      "Urgent work update",
+    );
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: unreadMsg,
+      timestamp: now + 5_000,
+      senderPublicSignKey: data.bob.publicSignKey,
+    });
+    await expect(
+      page.getByTestId("folder-tab").getByTestId("folder-unread-badge"),
+    ).toHaveText("1", { timeout: 10_000 });
+
+    // Add Weekend Plans into Work folder from the desktop chat action menu
+    const personalRow = page.locator(`[data-conversation-id="${personalId}"]`);
+    await personalRow.hover();
+    await personalRow.getByTestId("chat-actions-menu-button").click();
+    await page.getByTestId("menu-folder-toggle").first().click();
+    await page.keyboard.press("Escape");
+
+    // Reload preserves folder and all three memberships via InstantDB
+    await page.reload();
+    const workTab = page.getByTestId("folder-tab").first();
+    await expect(workTab).toContainText("Work", { timeout: 15_000 });
+    await workTab.click();
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toBeVisible();
+    await expect(page.locator(`[data-conversation-id="${workId}"]`))
+      .toBeVisible();
+
+    // Edit folder: rename to Projects and remove Weekend Plans
+    await page.getByTestId("edit-active-folder-button").click();
+    await expect(page.getByTestId("folder-modal")).toBeVisible();
+    await page.getByTestId("folder-name-input").fill("Projects");
+    await page
+      .locator(
+        `[data-testid="folder-chat-option"][data-conversation-id="${personalId}"]`,
+      )
+      .click();
+    await page.getByTestId("save-folder-button").click();
+
+    await expect(page.getByTestId("folder-tab").first()).toContainText(
+      "Projects",
+    );
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toHaveCount(0);
+
+    // Delete folder returns to All and keeps all chats intact
+    await page.getByTestId("edit-active-folder-button").click();
+    await page.getByTestId("delete-folder-button").click();
+    await expect(page.getByTestId("folder-tab")).toHaveCount(0);
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toBeVisible();
+  });
+
+  test("opening a chat with pushed message shows syncing indicator while latest history is still loading", async ({ page }) => {
+    const pushedText = "Just arrived push notification";
+    const pushedCipher = await makeEncryptedMessage(
+      data.conversationKey,
+      data.bob,
+      pushedText,
+    );
+    const pushedEntry = {
+      id: crypto.randomUUID(),
+      payload: pushedCipher,
+      timestamp: Date.now() + 10_000,
+    };
+
+    let releaseGetMessages: (() => void) | null = null;
+    const getMessagesGate = new Promise<void>((resolve) => {
+      releaseGetMessages = resolve;
+    });
+
+    await setupMessengerMocks(page, data);
+    // Delay getMessages specifically so syncing state is observable
+    await page.route("**/api.aliceandbot.com/**", async (route) => {
+      const body = route.request().postData() ?? "";
+      if (body.includes('"endpoint":"getMessages"')) {
+        await getMessagesGate;
+      }
+      await route.fallback();
+    });
+    await injectMessengerCredentials(page, data, credKey);
+    await page.addInitScript(
+      (seed: {
+        conversationId: string;
+        symKey: string;
+        msg: { id: string; payload: string; timestamp: number };
+      }) => {
+        const req = indexedDB.open("alicebot_push_store", 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains("kv")) {
+            req.result.createObjectStore("kv");
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction("kv", "readwrite");
+          const store = tx.objectStore("kv");
+          store.put(seed.symKey, `conv_key:${seed.conversationId}`);
+          store.put([seed.msg], `conv_msgs:${seed.conversationId}`);
+          tx.oncomplete = () => db.close();
+        };
+      },
+      {
+        conversationId: data.conversationId,
+        symKey: data.conversationKey,
+        msg: pushedEntry,
+      },
+    );
+
+    await page.goto(`/chat?c=${encodeURIComponent(data.conversationId)}`);
+    await expect(
+      page.getByTestId("message-list").getByText(pushedText),
+    ).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("messages-syncing-indicator")).toBeVisible({
+      timeout: 5_000,
+    });
+
+    releaseGetMessages!();
+    await expect(page.getByTestId("messages-syncing-indicator")).toHaveCount(
+      0,
+      { timeout: 10_000 },
+    );
   });
 });

@@ -209,6 +209,24 @@ Deno.test("instant.perms.ts locks down sensitive entities, default attrs, writes
       `Expected ${entity} to restrict view to conversation participants`,
     );
   });
+
+  assertEquals(permsRecord.chatFolders, {
+    allow: {
+      view: "auth.email != null && auth.email == data.ownerEmail",
+      create: "auth.email != null && auth.email == newData.ownerEmail",
+      update:
+        "auth.email != null && auth.email == data.ownerEmail && auth.email == newData.ownerEmail",
+      delete: "auth.email != null && auth.email == data.ownerEmail",
+      link: {
+        owner: "auth.email != null && auth.email == data.ownerEmail",
+        conversations: "auth.email != null && auth.email == data.ownerEmail",
+      },
+      unlink: {
+        owner: "auth.email != null && auth.email == data.ownerEmail",
+        conversations: "auth.email != null && auth.email == data.ownerEmail",
+      },
+    },
+  });
 });
 
 Deno.test("[CRITICAL-02] requestPayout and prepareCryptoPayment schemas and handlers reject non-positive or non-finite amounts", async () => {

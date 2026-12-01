@@ -304,12 +304,50 @@ const spinnerEl = (isDark: boolean, color?: string) =>
     ${spinnerKeyframes}
     </style>
     <div
+      data-testid="messages-loading-spinner"
+      role="status"
+      aria-label="Loading messages"
       style="width:40px;height:40px;border:4px solid ${isDark
         ? "#ffffff1a"
         : "#00000010"};border-top:4px solid ${color ?? (isDark
           ? "#ffffff80"
           : "#00000040")};border-radius:50%;animation:spin 1s linear infinite"
     ></div>
+  `;
+
+const syncingPillWrapStyle =
+  "display:flex;justify-content:center;padding:8px 0 4px";
+
+const syncingPillStyle = (isDark: boolean, textColor?: string) =>
+  `display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:9999px;font-size:12px;font-weight:500;background:${
+    isDark ? "rgba(255,255,255,0.07)" : "rgba(24,23,21,0.06)"
+  };color:${textColor ?? (isDark ? "#d6d3cb" : "#4b4842")};border:1px solid ${
+    isDark ? "rgba(255,255,255,0.1)" : "rgba(24,23,21,0.09)"
+  }`;
+
+const syncingSpinnerStyle = (isDark: boolean, color?: string) =>
+  `width:13px;height:13px;border:2px solid ${
+    isDark ? "rgba(255,255,255,0.16)" : "rgba(24,23,21,0.14)"
+  };border-top:2px solid ${
+    color ?? (isDark ? "#93c5fd" : "#2563eb")
+  };border-radius:50%;animation:spin 0.85s linear infinite;flex-shrink:0`;
+
+const syncingIndicator = (isDark: boolean, color?: string) =>
+  html`
+    <div style="${syncingPillWrapStyle}">
+      <style>
+      ${spinnerKeyframes}
+      </style>
+      <div
+        data-testid="messages-syncing-indicator"
+        role="status"
+        aria-live="polite"
+        style="${syncingPillStyle(isDark, color)}"
+      >
+        <span style="${syncingSpinnerStyle(isDark, color)}"></span>
+        <span>Syncing latest messages…</span>
+      </div>
+    </div>
   `;
 
 const sendingIndicator = (
@@ -672,6 +710,7 @@ export class ChatBox extends LitElement {
     typingUsers: { type: Array },
     onInputActivity: { attribute: false },
     isLoading: { type: Boolean },
+    isSyncing: { type: Boolean },
     darkModeOverride: { type: Boolean },
     customColors: { attribute: false },
     onDecryptAttachment: { attribute: false },
@@ -751,6 +790,7 @@ export class ChatBox extends LitElement {
   declare typingUsers: string[];
   declare onInputActivity: (() => void) | undefined;
   declare isLoading: boolean;
+  declare isSyncing: boolean;
   declare darkModeOverride: boolean | undefined;
   declare customColors: CustomColors | undefined;
   declare onDecryptAttachment:
@@ -830,6 +870,7 @@ export class ChatBox extends LitElement {
     this.title = "";
     this.typingUsers = [];
     this.isLoading = false;
+    this.isSyncing = false;
     this.enableAttachments = false;
     this.enableAudioRecording = false;
     this.enableVoiceCall = false;
@@ -2575,7 +2616,11 @@ export class ChatBox extends LitElement {
                 customColors,
               )}"
           >
-            ${this.isLoading
+            ${this.isLoading ||
+                (this.isSyncing && allMsgs.length === 0 &&
+                  this.activeSpinners.length === 0 &&
+                  this.activeProgress.length === 0 &&
+                  this.activeStreams.length === 0)
               ? html`
                 <div style="${centerFillStyle(isDark)}">${spinnerEl(
                   isDark,
@@ -2664,6 +2709,8 @@ export class ChatBox extends LitElement {
                     customColors?.primary ?? defaultPrimary(isDark),
                     isDark,
                   )
+                  : nothing} ${this.isSyncing
+                  ? syncingIndicator(isDark, customColors?.text)
                   : nothing}
               `}
           </div>

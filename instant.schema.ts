@@ -92,6 +92,12 @@ const _schema = i.schema({
       claimedTxid: i.string().optional().indexed(),
       createdAt: i.number().indexed(),
     }),
+    chatFolders: i.entity({
+      name: i.string(),
+      ownerEmail: i.string().indexed(),
+      order: i.number().optional(),
+      createdAt: i.number(),
+    }),
   },
   links: {
     conversationMessages: {
@@ -203,6 +209,27 @@ const _schema = i.schema({
         has: "many",
       },
       reverse: { on: "conversations", label: "pinnedBy", has: "many" },
+    },
+    identityChatFolders: {
+      forward: {
+        on: "identities",
+        label: "chatFolders",
+        has: "many",
+      },
+      reverse: {
+        on: "chatFolders",
+        label: "owner",
+        has: "one",
+        onDelete: "cascade",
+      },
+    },
+    chatFolderConversations: {
+      forward: {
+        on: "chatFolders",
+        label: "conversations",
+        has: "many",
+      },
+      reverse: { on: "conversations", label: "folders", has: "many" },
     },
   },
   rooms: {

@@ -103,12 +103,20 @@ const buildAttrs = () => [
   blobAttr("uiElements", "authorId"),
   blobAttr("uiElements", "updatedAt"),
 
+  idAttr("chatFolders"),
+  blobAttr("chatFolders", "name"),
+  blobAttr("chatFolders", "ownerEmail", { "index?": true }),
+  blobAttr("chatFolders", "order"),
+  blobAttr("chatFolders", "createdAt"),
+
   refAttr("messages", "conversation", "conversations", "messages"),
   refAttr("conversations", "keys", "keys", "conversation"),
   refAttr("identities", "keys", "keys", "owner"),
   refAttr("conversations", "participants", "identities", "conversations"),
   refAttr("identities", "archivedConversations", "conversations", "archivedBy"),
   refAttr("identities", "pinnedConversations", "conversations", "pinnedBy"),
+  refAttr("identities", "chatFolders", "chatFolders", "owner"),
+  refAttr("chatFolders", "conversations", "conversations", "folders"),
   refAttr("conversations", "typingStates", "typingStates", "conversation"),
   refAttr("identities", "typingStates", "typingStates", "owner"),
   refAttr("conversations", "uiElements", "uiElements", "conversation"),
@@ -211,6 +219,15 @@ export const setupInstantWsMock = async (
   const keyQueries: Array<{ q: unknown }> = [];
   const typingQueries: Array<{ q: unknown }> = [];
   const identityQueries: Array<{ q: unknown }> = [];
+  const folderQueries: Array<{ q: unknown }> = [];
+  type MockFolder = {
+    id: string;
+    name: string;
+    ownerEmail: string;
+    order: number;
+    createdAt: number;
+    conversationIds: Set<string>;
+  };
   const state: {
     serverWs: WebSocketRoute | null;
     txCounter: number;
@@ -219,6 +236,7 @@ export const setupInstantWsMock = async (
     conversationUpdatedAt: number;
     pinnedConversationIds: Set<string>;
     archivedConversationIds: Set<string>;
+    folders: Map<string, MockFolder>;
   } = {
     serverWs: null,
     txCounter: 100,
@@ -232,7 +250,22 @@ export const setupInstantWsMock = async (
       extraConversations.filter((c) => c.pinned).map((c) => c.id),
     ),
     archivedConversationIds: new Set(),
+    folders: new Map(),
   };
+
+  const buildFolderTriples = (tx: number): Triple[] =>
+    Array.from(state.folders.values()).flatMap((folder): Triple[] => [
+      ...fieldTriples(folder.id, "chatFolders", {
+        name: folder.name,
+        ownerEmail: folder.ownerEmail,
+        order: folder.order,
+        createdAt: folder.createdAt,
+      }, tx),
+      ...Array.from(folder.conversationIds).flatMap((convId): Triple[] => [
+        idTriple(convId, "conversations", tx),
+        link("chatFolders", "conversations", folder.id, convId, tx),
+      ]),
+    ]);
 
   const buildIdentityTriples = (tx: number): Triple[] => [
     ...fieldTriples(data.aliceIdentityId, "identities", {
@@ -381,6 +414,7 @@ export const setupInstantWsMock = async (
           keyQueries.length = 0;
           typingQueries.length = 0;
           identityQueries.length = 0;
+          folderQueries.length = 0;
           ws.send(JSON.stringify({
             op: "init-ok",
             "session-id": randomUUID(),
@@ -525,6 +559,18 @@ export const setupInstantWsMock = async (
             return;
           }
 
+          if (ns === "chatFolders") {
+            folderQueries.push({ q: msg.q });
+            ws.send(
+              queryResponse(
+                msg.q,
+                tid,
+                wrapResult(ns, buildFolderTriples(tx)),
+              ),
+            );
+            return;
+          }
+
           ws.send(queryResponse(msg.q, tid, emptyResult(ns ?? "unknown")));
           return;
         }
@@ -535,33 +581,92 @@ export const setupInstantWsMock = async (
             : [];
           const pinAttrId = aid("identities->pinnedConversations");
           const archiveAttrId = aid("identities->archivedConversations");
-          const applyStep = (step: unknown): boolean => {
-            if (!Array.isArray(step) || step.length < 4) return false;
-            const [action, _eid, attrId, targetId] = step;
-            if (typeof targetId !== "string") return false;
-            if (attrId === pinAttrId) {
-              if (action === "add-triple") {
-                state.pinnedConversationIds.add(targetId);
-                return true;
-              }
-              if (action === "retract-triple") {
-                state.pinnedConversationIds.delete(targetId);
-                return true;
-              }
-            }
-            if (attrId === archiveAttrId) {
-              if (action === "add-triple") {
-                state.archivedConversationIds.add(targetId);
-                return true;
-              }
-              if (action === "retract-triple") {
-                state.archivedConversationIds.delete(targetId);
-                return true;
-              }
-            }
-            return false;
+          const folderNameAttrId = aid("chatFolders.name");
+          const folderOwnerEmailAttrId = aid("chatFolders.ownerEmail");
+          const folderOrderAttrId = aid("chatFolders.order");
+          const folderCreatedAtAttrId = aid("chatFolders.createdAt");
+          const folderConvAttrId = aid("chatFolders->conversations");
+          const ensureFolder = (folderId: string): MockFolder => {
+            const existing = state.folders.get(folderId);
+            if (existing) return existing;
+            const created: MockFolder = {
+              id: folderId,
+              name: "",
+              ownerEmail: "",
+              order: state.folders.size,
+              createdAt: Date.now(),
+              conversationIds: new Set(),
+            };
+            state.folders.set(folderId, created);
+            return created;
           };
-          const identityChanged = steps.map(applyStep).some(Boolean);
+          const stepEffects = steps.map((step): {
+            identity: boolean;
+            folder: boolean;
+          } => {
+            if (!Array.isArray(step) || step.length < 2) {
+              return { identity: false, folder: false };
+            }
+            const [action, eid, attrId, val] = step;
+            if (action === "delete-entity" && typeof eid === "string") {
+              if (state.folders.delete(eid)) {
+                return { identity: false, folder: true };
+              }
+              return { identity: false, folder: false };
+            }
+            if (typeof eid !== "string") {
+              return { identity: false, folder: false };
+            }
+            if (attrId === pinAttrId && typeof val === "string") {
+              if (action === "add-triple") {
+                state.pinnedConversationIds.add(val);
+                return { identity: true, folder: false };
+              }
+              if (action === "retract-triple") {
+                state.pinnedConversationIds.delete(val);
+                return { identity: true, folder: false };
+              }
+            }
+            if (attrId === archiveAttrId && typeof val === "string") {
+              if (action === "add-triple") {
+                state.archivedConversationIds.add(val);
+                return { identity: true, folder: false };
+              }
+              if (action === "retract-triple") {
+                state.archivedConversationIds.delete(val);
+                return { identity: true, folder: false };
+              }
+            }
+            if (action === "add-triple" && attrId === folderNameAttrId) {
+              ensureFolder(eid).name = String(val ?? "");
+              return { identity: false, folder: true };
+            }
+            if (action === "add-triple" && attrId === folderOwnerEmailAttrId) {
+              ensureFolder(eid).ownerEmail = String(val ?? "");
+              return { identity: false, folder: true };
+            }
+            if (action === "add-triple" && attrId === folderOrderAttrId) {
+              ensureFolder(eid).order = Number(val ?? 0);
+              return { identity: false, folder: true };
+            }
+            if (action === "add-triple" && attrId === folderCreatedAtAttrId) {
+              ensureFolder(eid).createdAt = Number(val ?? Date.now());
+              return { identity: false, folder: true };
+            }
+            if (attrId === folderConvAttrId && typeof val === "string") {
+              if (action === "add-triple") {
+                ensureFolder(eid).conversationIds.add(val);
+                return { identity: false, folder: true };
+              }
+              if (action === "retract-triple") {
+                state.folders.get(eid)?.conversationIds.delete(val);
+                return { identity: false, folder: true };
+              }
+            }
+            return { identity: false, folder: false };
+          });
+          const identityChanged = stepEffects.some((e) => e.identity);
+          const folderChanged = stepEffects.some((e) => e.folder);
           const tid = ++state.txCounter;
           ws.send(
             JSON.stringify({
@@ -578,6 +683,18 @@ export const setupInstantWsMock = async (
                   q,
                   ++state.txCounter,
                   wrapResult("identities", idTriples),
+                ),
+              );
+            });
+          }
+          if (folderChanged && folderQueries.length > 0) {
+            const folderTriples = buildFolderTriples(Date.now());
+            folderQueries.forEach(({ q }) => {
+              ws.send(
+                queryResponse(
+                  q,
+                  ++state.txCounter,
+                  wrapResult("chatFolders", folderTriples),
                 ),
               );
             });

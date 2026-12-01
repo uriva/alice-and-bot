@@ -866,6 +866,8 @@ export class ConnectedChat extends LitElement {
 
   private _conversationKey: string | null = null;
   private _messages: DecipheredMessage[] | null = null;
+  private _isSyncingMessages = false;
+  private _hasFreshMessages = false;
   private _hadMessages = false;
   private _lastMessageSubscriptionKey: string | null | undefined = undefined;
   private _lastMessageCount = 0;
@@ -1047,6 +1049,8 @@ export class ConnectedChat extends LitElement {
     this._showParticipantsPopup = false;
     this._copiedParticipantId = null;
     this._messages = null;
+    this._isSyncingMessages = false;
+    this._hasFreshMessages = false;
     this._conversationKey = null;
     this._ephemeralStreams = [];
     this._uiElements = [];
@@ -1349,14 +1353,26 @@ export class ConnectedChat extends LitElement {
     this._messagesStream = subscribeConversationMessagesStream(
       targetId,
       this.credentials,
-      ({ messages, canLoadMore, loadMore }) => {
-        if (!messages) return;
-        if (messages.length === 0 && this._hadMessages) return;
+      ({ messages, canLoadMore, loadMore, isSyncing, hasFreshData }) => {
+        const nextIsSyncing = Boolean(isSyncing);
+        const nextHasFresh = hasFreshData ?? true;
+        const syncChanged = this._isSyncingMessages !== nextIsSyncing ||
+          this._hasFreshMessages !== nextHasFresh;
+        this._isSyncingMessages = nextIsSyncing;
+        this._hasFreshMessages = nextHasFresh;
+        if (!messages) {
+          if (syncChanged) this.requestUpdate();
+          return;
+        }
+        if (messages.length === 0 && this._hadMessages) {
+          if (syncChanged) this.requestUpdate();
+          return;
+        }
         const messagesChanged = !this._messages ||
           this._messages.length !== messages.length ||
           this._messages.some((m, i) => m.id !== messages[i].id);
         const canLoadMoreChanged = this._canLoadMore !== canLoadMore;
-        if (!messagesChanged && !canLoadMoreChanged) return;
+        if (!messagesChanged && !canLoadMoreChanged && !syncChanged) return;
         if (messages.length > this._lastMessageCount) {
           const latestMessage = messages[0];
           if (latestMessage) {
@@ -2275,6 +2291,8 @@ export class ConnectedChat extends LitElement {
 
     const { chatMessages, activeSpinners, activeProgress, activeStreams } = this
       ._processMessages();
+    const isLoadingMessages = !this._messages ||
+      (!this._hasFreshMessages && this._isSyncingMessages);
 
     return html`
       <chat-box
@@ -2295,7 +2313,8 @@ export class ConnectedChat extends LitElement {
         .disableAutoFocus="${this.disableAutoFocus}"
         .title="${this._currentDisplayTitle()}"
         .typingUsers="${this._typingNames}"
-        .isLoading="${!this._messages}"
+        .isLoading="${isLoadingMessages}"
+        .isSyncing="${!isLoadingMessages && this._isSyncingMessages}"
         .darkModeOverride="${this.darkModeOverride}"
         .customColors="${this.customColors}"
         .onDecryptAttachment="${this._handleDecryptAttachment}"
