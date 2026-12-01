@@ -29,13 +29,15 @@ Deno.test("paths and router wire /legal, /privacy, and /terms routes", async () 
   assertMatch(mainTs, /path:\s*legalPath[\s\S]*?\.legal\(\)/);
 });
 
-Deno.test("PostHog is hardened and skipped on /chat routes", async () => {
+Deno.test("PostHog is hardened, captures SPA marketing views promptly, and is skipped on /chat routes", async () => {
   const mainTs = await Deno.readTextFile(mainUrl);
 
   assertMatch(mainTs, /autocapture:\s*false/);
   assertMatch(mainTs, /disable_session_recording:\s*true/);
   assertMatch(mainTs, /persistence:\s*["']memory["']/);
+  assertMatch(mainTs, /capture_pageview:\s*["']history_change["']/);
   assertMatch(mainTs, /isChatRoute/);
+  assertFalse(mainTs.includes("1500"));
 });
 
 Deno.test("Sign Out in chat.ts calls unregisterPush before clearing local credentials and push key store", async () => {

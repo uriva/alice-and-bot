@@ -37,32 +37,32 @@ const isChatRoute = (pathname: string) =>
 
 const currentPathname = () => globalThis.location.pathname;
 
+const initMarketingAnalytics = () => {
+  if (isChatRoute(currentPathname())) return;
+  import("posthog-js")
+    .then(({ posthog }) => {
+      if (isChatRoute(currentPathname())) return;
+      posthog.init("phc_C5kWoUuyR7D4qa5Cgw5aQGQx5zkhu92EUpTJ69ES5yJL", {
+        api_host: "https://us.posthog.com",
+        autocapture: false,
+        capture_pageview: "history_change",
+        disable_session_recording: true,
+        persistence: "memory",
+        before_send: (event) => isChatRoute(currentPathname()) ? null : event,
+      });
+      analytics.capture = (eventName) => {
+        if (!isChatRoute(currentPathname())) {
+          posthog.capture(eventName);
+        }
+      };
+    })
+    .catch(() => {});
+};
+
 if (typeof window !== "undefined") {
   installActiveConversationResponder();
   initPwaInstall();
-  if (!isChatRoute(currentPathname())) {
-    setTimeout(() => {
-      if (isChatRoute(currentPathname())) return;
-      import("posthog-js")
-        .then(({ posthog }) => {
-          if (isChatRoute(currentPathname())) return;
-          posthog.init("phc_C5kWoUuyR7D4qa5Cgw5aQGQx5zkhu92EUpTJ69ES5yJL", {
-            api_host: "https://us.posthog.com",
-            autocapture: false,
-            disable_session_recording: true,
-            persistence: "memory",
-            before_send: (event) =>
-              isChatRoute(currentPathname()) ? null : event,
-          });
-          analytics.capture = (eventName) => {
-            if (!isChatRoute(currentPathname())) {
-              posthog.capture(eventName);
-            }
-          };
-        })
-        .catch(() => {});
-    }, 1500);
-  }
+  queueMicrotask(initMarketingAnalytics);
 }
 
 setErrorReporter((eventName) => {
