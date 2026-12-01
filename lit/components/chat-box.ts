@@ -1202,13 +1202,12 @@ export class ChatBox extends LitElement {
     this._showMenu = false;
     this._titleDraft = this.title;
     this._isEditingTitle = true;
-    this.updateComplete.then(() => {
-      const input = this.shadowRoot?.querySelector<HTMLInputElement>(
-        '[data-testid="rename-conversation-input"]',
-      );
-      input?.focus();
-      input?.select();
-    }).catch(() => {});
+    this.performUpdate();
+    const input = this.querySelector<HTMLInputElement>(
+      '[data-testid="rename-conversation-input"]',
+    );
+    input?.focus();
+    input?.select();
   };
 
   private _onTitleDraftInput = (e: Event) => {

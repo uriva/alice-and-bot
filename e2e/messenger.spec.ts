@@ -1801,10 +1801,15 @@ test.describe("Messenger (landing /chat)", () => {
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
       .toHaveCount(0);
 
-    // Switch back to All, verify incoming unread message updates folder unread badge
+    // Switch back to All -> folder appears as a row in All view, and incoming unread shows unread notification dot on it
     await page.getByTestId("folder-tab-all").click();
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
       .toBeVisible();
+    const folderRow = page.getByTestId("folder-list-item").first();
+    await expect(folderRow).toBeVisible();
+    await expect(folderRow.getByTestId("folder-row-name")).toHaveText("Work");
+    await expect(folderRow).toHaveAttribute("data-unread", "false");
+    await expect(folderRow.getByTestId("folder-row-unread-dot")).toHaveCount(0);
 
     const unreadMsg = await makeEncryptedMessage(
       data.conversationKey,
@@ -1820,6 +1825,8 @@ test.describe("Messenger (landing /chat)", () => {
     await expect(
       page.getByTestId("folder-tab").getByTestId("folder-unread-badge"),
     ).toHaveText("1", { timeout: 10_000 });
+    await expect(folderRow).toHaveAttribute("data-unread", "true");
+    await expect(folderRow.getByTestId("folder-row-unread-dot")).toBeVisible();
 
     // Add Weekend Plans into Work folder from the desktop chat action menu
     const personalRow = page.locator(`[data-conversation-id="${personalId}"]`);
@@ -1828,11 +1835,14 @@ test.describe("Messenger (landing /chat)", () => {
     await page.getByTestId("menu-folder-toggle").first().click();
     await page.keyboard.press("Escape");
 
-    // Reload preserves folder and all three memberships via InstantDB
+    // Reload preserves folder and all three memberships via InstantDB; clicking folder row in All view opens it
     await page.reload();
-    const workTab = page.getByTestId("folder-tab").first();
-    await expect(workTab).toContainText("Work", { timeout: 15_000 });
-    await workTab.click();
+    const reloadedFolderRow = page.getByTestId("folder-list-item").first();
+    await expect(reloadedFolderRow.getByTestId("folder-row-name")).toHaveText(
+      "Work",
+      { timeout: 15_000 },
+    );
+    await reloadedFolderRow.click();
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
       .toBeVisible();
     await expect(page.locator(`[data-conversation-id="${workId}"]`))

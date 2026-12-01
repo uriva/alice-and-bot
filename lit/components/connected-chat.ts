@@ -1695,14 +1695,12 @@ export class ConnectedChat extends LitElement {
     this._editingSidebarConvId = convId;
     this._sidebarRenameInput = currentTitle;
     this._sidebarRenameOriginal = currentTitle;
-    this.requestUpdate();
-    this.updateComplete.then(() => {
-      const input = this.querySelector<HTMLInputElement>(
-        '[data-testid="sidebar-rename-input"]',
-      );
-      input?.focus();
-      input?.select();
-    }).catch(() => {});
+    this.performUpdate();
+    const input = this.querySelector<HTMLInputElement>(
+      '[data-testid="sidebar-rename-input"]',
+    );
+    input?.focus();
+    input?.select();
   };
 
   private _onSidebarRenameInput = (e: Event) => {

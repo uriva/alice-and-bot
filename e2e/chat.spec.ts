@@ -195,6 +195,7 @@ test.describe("Chat (full encryption pipeline)", () => {
     await page.locator(tid("title-text")).click();
     const renameInput = page.locator(tid("rename-conversation-input"));
     await expect(renameInput).toBeVisible();
+    await expect(renameInput).toBeFocused();
     await renameInput.fill("Discarded Name");
     await renameInput.press("Escape");
     await expect(page.locator(tid("title-text"))).toContainText(
@@ -202,6 +203,7 @@ test.describe("Chat (full encryption pipeline)", () => {
     );
     await page.locator(tid("title-text")).click();
     await expect(renameInput).toBeVisible();
+    await expect(renameInput).toBeFocused();
     await renameInput.fill("Inline Header Rename");
     await renameInput.press("Enter");
     await expect(page.locator(tid("title-text"))).toContainText(

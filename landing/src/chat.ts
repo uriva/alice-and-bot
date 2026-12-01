@@ -498,10 +498,8 @@ const openCreateFolderModal = (preselectedConvIds: readonly string[] = []) => {
     saving: false,
   };
   rerenderChat();
-  requestAnimationFrame(() => {
-    const input = document.getElementById("folder-name-input");
-    if (input instanceof HTMLInputElement) input.focus();
-  });
+  const input = document.getElementById("folder-name-input");
+  if (input instanceof HTMLInputElement) input.focus();
 };
 
 const openEditFolderModal = (folder: ChatFolder) => {
@@ -516,13 +514,11 @@ const openEditFolderModal = (folder: ChatFolder) => {
     saving: false,
   };
   rerenderChat();
-  requestAnimationFrame(() => {
-    const input = document.getElementById("folder-name-input");
-    if (input instanceof HTMLInputElement) {
-      input.focus();
-      input.select();
-    }
-  });
+  const input = document.getElementById("folder-name-input");
+  if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.select();
+  }
 };
 
 const closeFolderModal = () => {
@@ -2093,18 +2089,34 @@ const checkSmallSvg = html`
   </svg>
 `;
 
+const chevronRightSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-4 h-4"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="m8.25 4.5 7.5 7.5-7.5 7.5"
+    />
+  </svg>
+`;
+
 const openRenameModal = (convId: string, currentTitle: string) => {
   renameModalConvId = convId;
   renameModalInput = currentTitle;
   renameModalSaving = false;
   rerenderChat();
-  requestAnimationFrame(() => {
-    const input = document.getElementById(
-      "landing-rename-input",
-    ) as HTMLInputElement | null;
-    input?.focus();
-    input?.select();
-  });
+  const input = document.getElementById("landing-rename-input");
+  if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.select();
+  }
 };
 
 const closeRenameModal = () => {
@@ -3688,6 +3700,99 @@ const renderOpenChatsEntry = (entry: OpenChatsEntry) =>
     `
     : conversationListItem(entry.conv, entry.index);
 
+const folderListRowButtonClass =
+  "w-full min-w-0 text-left px-3 py-2 flex items-center gap-3 rounded-xl transition-colors bg-[#faf9f5] hover:bg-[#f0ede4] dark:bg-[#141412] dark:hover:bg-[#1c1b18]";
+
+const folderListItem = (folder: ChatFolder) => {
+  const activeConvs = (conversations ?? []).filter((c) => !isArchived(c));
+  const convIdSet = new Set(folder.conversationIds);
+  const chatCount = activeConvs.filter((c) => convIdSet.has(c.id)).length;
+  const unreadInFolder = countUnreadInFolder(
+    folder,
+    conversations,
+    isArchived,
+    (c) => unreadStatusFor(c).isUnread,
+  );
+  const hasUnread = unreadInFolder > 0;
+  const countLabel = chatCount === 0
+    ? "No chats"
+    : chatCount === 1
+    ? "1 chat"
+    : `${chatCount} chats`;
+
+  return html`
+    <li
+      data-testid="folder-list-item"
+      data-folder-id="${folder.id}"
+      data-unread="${hasUnread ? "true" : "false"}"
+      class="min-w-0 w-full px-2 py-0.5"
+    >
+      <button
+        type="button"
+        class="${folderListRowButtonClass}"
+        @click="${() => selectFolder(folder.id)}"
+        @contextmenu="${(e: MouseEvent) => {
+          if (isMobileOrTouch()) return;
+          e.preventDefault();
+          openEditFolderModal(folder);
+        }}"
+      >
+        <span
+          class="w-10 h-10 rounded-full bg-[#efede6] dark:bg-[#22211d] text-[#55514a] dark:text-[#aba59b] flex items-center justify-center shrink-0"
+        >
+          ${folderSvg}
+        </span>
+        <div class="flex-grow overflow-hidden min-w-0">
+          <div
+            data-testid="folder-row-name"
+            class="font-medium text-[#181715] dark:text-[#f3f1ea] text-sm truncate min-w-0"
+          >
+            ${folder.name}
+          </div>
+          <div class="text-xs text-[#55514a] dark:text-[#aba59b] truncate">
+            ${countLabel}
+          </div>
+        </div>
+        <span class="inline-flex items-center gap-2 shrink-0">
+          ${hasUnread
+            ? html`
+              <span
+                data-testid="folder-row-unread-dot"
+                aria-label="${unreadInFolder === 1
+                  ? "1 unread chat"
+                  : `${unreadInFolder} unread chats`}"
+                class="w-2.5 h-2.5 rounded-full bg-[#2563eb] dark:bg-[#60a5fa] shrink-0"
+              ></span>
+            `
+            : nothing}
+          <span class="text-[#8c867c] dark:text-[#6e6a62]">
+            ${chevronRightSvg}
+          </span>
+        </span>
+      </button>
+    </li>
+  `;
+};
+
+const allViewFoldersSection = (hasConversationsBelow: boolean) =>
+  html`
+    <ul
+      data-testid="all-view-folders-list"
+      class="flex flex-col min-w-0 w-full"
+    >
+      ${chatFolders.map(folderListItem)}
+    </ul>
+    ${hasConversationsBelow
+      ? html`
+        <div
+          role="separator"
+          aria-hidden="true"
+          class="${pinnedSectionDividerClass}"
+        ></div>
+      `
+      : nothing}
+  `;
+
 const openChats = (sq?: string, onNewChat?: () => void) => {
   if (conversations === null) {
     return html`
@@ -3703,10 +3808,15 @@ const openChats = (sq?: string, onNewChat?: () => void) => {
   const showPinnedDivider = pinnedCount > 0 && pinnedCount < displayList.length;
   const entries = openChatsEntries(displayList, pinnedCount, showPinnedDivider);
   const currentFolder = showArchived ? null : activeFolder();
+  const showAllViewFolders = !showArchived && !currentFolder && !sq?.trim() &&
+    chatFolders.length > 0;
 
   return html`
     <div
       style="display:flex;flex-direction:column;flex-grow:1;min-width:0;width:100%">
+      ${showAllViewFolders
+        ? allViewFoldersSection(displayList.length > 0)
+        : nothing}
       ${displayList.length === 0
         ? emptyChatsView(sq, onNewChat, currentFolder)
         : html`
