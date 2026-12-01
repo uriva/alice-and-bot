@@ -315,37 +315,59 @@ const spinnerEl = (isDark: boolean, color?: string) =>
     ></div>
   `;
 
-const syncingPillWrapStyle =
-  "display:flex;justify-content:center;padding:8px 0 4px";
+const syncingBarKeyframes =
+  `@keyframes syncingSweep{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}`;
+
+const messageAreaWrapperStyle =
+  "position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden";
+
+const syncingOverlayStyle =
+  "position:absolute;top:0;left:0;right:0;z-index:9;pointer-events:none;display:flex;flex-direction:column;align-items:center";
+
+const syncingTrackStyle = (isDark: boolean) =>
+  `width:100%;height:2px;overflow:hidden;background:${
+    isDark ? "rgba(255,255,255,0.06)" : "rgba(24,23,21,0.05)"
+  }`;
+
+const syncingTrackBarStyle = (isDark: boolean, color?: string) =>
+  `height:100%;width:32%;border-radius:9999px;background:${
+    color ?? (isDark ? "rgba(147,197,253,0.75)" : "rgba(57,88,127,0.65)")
+  };animation:syncingSweep 1.3s ease-in-out infinite`;
 
 const syncingPillStyle = (isDark: boolean, textColor?: string) =>
-  `display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:9999px;font-size:12px;font-weight:500;background:${
-    isDark ? "rgba(255,255,255,0.07)" : "rgba(24,23,21,0.06)"
-  };color:${textColor ?? (isDark ? "#d6d3cb" : "#4b4842")};border:1px solid ${
-    isDark ? "rgba(255,255,255,0.1)" : "rgba(24,23,21,0.09)"
+  `margin-top:8px;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;font-size:11px;font-weight:500;letter-spacing:0.01em;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);background:${
+    isDark ? "rgba(24,24,22,0.78)" : "rgba(250,249,245,0.84)"
+  };color:${textColor ?? (isDark ? "#b8b3a8" : "#625e56")};border:1px solid ${
+    isDark ? "rgba(255,255,255,0.08)" : "rgba(24,23,21,0.08)"
+  };box-shadow:0 2px 8px ${
+    isDark ? "rgba(0,0,0,0.28)" : "rgba(24,23,21,0.06)"
   }`;
 
 const syncingSpinnerStyle = (isDark: boolean, color?: string) =>
-  `width:13px;height:13px;border:2px solid ${
+  `width:10px;height:10px;border:1.5px solid ${
     isDark ? "rgba(255,255,255,0.16)" : "rgba(24,23,21,0.14)"
-  };border-top:2px solid ${
-    color ?? (isDark ? "#93c5fd" : "#2563eb")
+  };border-top:1.5px solid ${
+    color ?? (isDark ? "#93c5fd" : "#39587f")
   };border-radius:50%;animation:spin 0.85s linear infinite;flex-shrink:0`;
 
 const syncingIndicator = (isDark: boolean, color?: string) =>
   html`
-    <div style="${syncingPillWrapStyle}">
+    <div
+      data-testid="messages-syncing-indicator"
+      role="status"
+      aria-live="polite"
+      style="${syncingOverlayStyle}"
+    >
       <style>
       ${spinnerKeyframes}
+      ${syncingBarKeyframes}
       </style>
-      <div
-        data-testid="messages-syncing-indicator"
-        role="status"
-        aria-live="polite"
-        style="${syncingPillStyle(isDark, color)}"
-      >
+      <div style="${syncingTrackStyle(isDark)}">
+        <div style="${syncingTrackBarStyle(isDark, color)}"></div>
+      </div>
+      <div style="${syncingPillStyle(isDark, color)}">
         <span style="${syncingSpinnerStyle(isDark, color)}"></span>
-        <span>Syncing latest messages…</span>
+        <span>Syncing…</span>
       </div>
     </div>
   `;
@@ -2603,11 +2625,15 @@ export class ChatBox extends LitElement {
 
         <audio data-remote-audio autoplay style="display:none"></audio>
 
-        <div
-          data-testid="message-list"
-          data-scrollable
-          style="${messageContainerStyle(isDark, customColors)}"
-        >
+        <div style="${messageAreaWrapperStyle}">
+          ${this.isSyncing && !this.isLoading
+            ? syncingIndicator(isDark, customColors?.text)
+            : nothing}
+          <div
+            data-testid="message-list"
+            data-scrollable
+            style="${messageContainerStyle(isDark, customColors)}"
+          >
           <div
             data-content-inner
             style="display:flex;flex-direction:column;gap:8px;padding:12px 12px ${this
@@ -2708,10 +2734,9 @@ export class ChatBox extends LitElement {
                     customColors?.primary ?? defaultPrimary(isDark),
                     isDark,
                   )
-                  : nothing} ${this.isSyncing
-                  ? syncingIndicator(isDark, customColors?.text)
                   : nothing}
               `}
+          </div>
           </div>
         </div>
 

@@ -34,6 +34,15 @@ export const filterConversationsByFolder = <T extends { id: string }>(
   return convs.filter((c) => ids.has(c.id));
 };
 
+export const filterUnfolderedConversations = <T extends { id: string }>(
+  convs: readonly T[],
+  folders: readonly ChatFolder[],
+): T[] => {
+  if (folders.length === 0) return [...convs];
+  const inAnyFolder = new Set(folders.flatMap((f) => f.conversationIds));
+  return convs.filter((c) => !inAnyFolder.has(c.id));
+};
+
 export const foldersContainingConversation = (
   folders: readonly ChatFolder[],
   conversationId: string,

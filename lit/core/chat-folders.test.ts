@@ -6,6 +6,7 @@ import {
   countUnreadInFolder,
   diffConversationIds,
   filterConversationsByFolder,
+  filterUnfolderedConversations,
   foldersContainingConversation,
   normalizeFolderName,
   sortChatFolders,
@@ -44,6 +45,19 @@ Deno.test("filterConversationsByFolder returns all when folder is null and filte
   assertEquals(
     filterConversationsByFolder(convs, work).map((c) => c.id),
     ["c1", "c3"],
+  );
+});
+
+Deno.test("filterUnfolderedConversations excludes conversations belonging to any folder", () => {
+  const convs = [{ id: "c1" }, { id: "c2" }, { id: "c3" }];
+  assertEquals(filterUnfolderedConversations(convs, []), convs);
+  const folders = [
+    makeFolder({ id: "f1", conversationIds: ["c1"] }),
+    makeFolder({ id: "f2", conversationIds: ["c3"] }),
+  ];
+  assertEquals(
+    filterUnfolderedConversations(convs, folders).map((c) => c.id),
+    ["c2"],
   );
 });
 

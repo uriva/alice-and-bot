@@ -1801,10 +1801,15 @@ test.describe("Messenger (landing /chat)", () => {
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
       .toHaveCount(0);
 
-    // Switch back to All -> folder appears as a row in All view, and incoming unread shows unread notification dot on it
+    // Switch back to All -> folder appears as a row, chats inside the folder are NOT duplicated in All view, and incoming unread shows unread dot on the folder
     await page.getByTestId("folder-tab-all").click();
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
       .toBeVisible();
+    await expect(
+      page.locator(`[data-conversation-id="${data.conversationId}"]`),
+    ).toHaveCount(0);
+    await expect(page.locator(`[data-conversation-id="${workId}"]`))
+      .toHaveCount(0);
     const folderRow = page.getByTestId("folder-list-item").first();
     await expect(folderRow).toBeVisible();
     await expect(folderRow.getByTestId("folder-row-name")).toHaveText("Work");
@@ -1828,12 +1833,13 @@ test.describe("Messenger (landing /chat)", () => {
     await expect(folderRow).toHaveAttribute("data-unread", "true");
     await expect(folderRow.getByTestId("folder-row-unread-dot")).toBeVisible();
 
-    // Add Weekend Plans into Work folder from the desktop chat action menu
+    // Add Weekend Plans into Work folder from the desktop chat action menu -> leaves All view loose list
     const personalRow = page.locator(`[data-conversation-id="${personalId}"]`);
     await personalRow.hover();
     await personalRow.getByTestId("chat-actions-menu-button").click();
     await page.getByTestId("menu-folder-toggle").first().click();
     await page.keyboard.press("Escape");
+    await expect(personalRow).toHaveCount(0);
 
     // Reload preserves folder and all three memberships via InstantDB; clicking folder row in All view opens it
     await page.reload();
@@ -1842,13 +1848,15 @@ test.describe("Messenger (landing /chat)", () => {
       "Work",
       { timeout: 15_000 },
     );
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toHaveCount(0);
     await reloadedFolderRow.click();
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
       .toBeVisible();
     await expect(page.locator(`[data-conversation-id="${workId}"]`))
       .toBeVisible();
 
-    // Edit folder: rename to Projects and remove Weekend Plans
+    // Edit folder: rename to Projects and remove Weekend Plans -> Weekend Plans reappears in All view
     await page.getByTestId("edit-active-folder-button").click();
     await expect(page.getByTestId("folder-modal")).toBeVisible();
     await page.getByTestId("folder-name-input").fill("Projects");
@@ -1864,12 +1872,20 @@ test.describe("Messenger (landing /chat)", () => {
     );
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
       .toHaveCount(0);
+    await page.getByTestId("folder-tab-all").click();
+    await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toBeVisible();
+    await expect(page.locator(`[data-conversation-id="${workId}"]`))
+      .toHaveCount(0);
 
-    // Delete folder returns to All and keeps all chats intact
+    // Delete folder returns all chats to All view
+    await page.getByTestId("folder-tab").first().click();
     await page.getByTestId("edit-active-folder-button").click();
     await page.getByTestId("delete-folder-button").click();
     await expect(page.getByTestId("folder-tab")).toHaveCount(0);
     await expect(page.locator(`[data-conversation-id="${personalId}"]`))
+      .toBeVisible();
+    await expect(page.locator(`[data-conversation-id="${workId}"]`))
       .toBeVisible();
   });
 
@@ -1933,14 +1949,18 @@ test.describe("Messenger (landing /chat)", () => {
     await expect(
       page.getByTestId("message-list").getByText(pushedText),
     ).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId("messages-syncing-indicator")).toBeVisible({
-      timeout: 5_000,
+    const syncing = page.getByTestId("messages-syncing-indicator");
+    await expect(syncing).toBeVisible({ timeout: 5_000 });
+    const syncingPosition = await syncing.evaluate((el) => ({
+      position: getComputedStyle(el).position,
+      pointerEvents: getComputedStyle(el).pointerEvents,
+    }));
+    expect(syncingPosition).toEqual({
+      position: "absolute",
+      pointerEvents: "none",
     });
 
     releaseGetMessages!();
-    await expect(page.getByTestId("messages-syncing-indicator")).toHaveCount(
-      0,
-      { timeout: 10_000 },
-    );
+    await expect(syncing).toHaveCount(0, { timeout: 10_000 });
   });
 });

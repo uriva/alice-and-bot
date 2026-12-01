@@ -154,6 +154,7 @@ import {
   deleteChatFolderInDb,
   diffConversationIds,
   filterConversationsByFolder,
+  filterUnfolderedConversations,
   generateFolderId,
   isConversationInFolder,
   maxFolderNameLength,
@@ -2939,7 +2940,11 @@ const visibleConversations = (sq?: string) => {
   );
   if (showArchived) return scoped;
   const folder = activeFolder();
-  return sortConversations(filterConversationsByFolder(scoped, folder));
+  if (folder) {
+    return sortConversations(filterConversationsByFolder(scoped, folder));
+  }
+  if (query) return sortConversations(scoped);
+  return sortConversations(filterUnfolderedConversations(scoped, chatFolders));
 };
 
 const syncPreviewTargets = () => {
@@ -3818,7 +3823,9 @@ const openChats = (sq?: string, onNewChat?: () => void) => {
         ? allViewFoldersSection(displayList.length > 0)
         : nothing}
       ${displayList.length === 0
-        ? emptyChatsView(sq, onNewChat, currentFolder)
+        ? showAllViewFolders
+          ? nothing
+          : emptyChatsView(sq, onNewChat, currentFolder)
         : html`
           <ul class="flex flex-col min-w-0 w-full">
             ${repeat(entries, openChatsEntryKey, renderOpenChatsEntry)}
