@@ -50,13 +50,13 @@ import {
 } from "../../protocol/src/pushClient.ts";
 import {
   clearPushKeyStore,
-  defaultPushKeyStore,
   loadNotificationPreferences,
   normalizeNotificationPreferences,
   type NotificationPreferences,
   saveNotificationPreferences,
   savePushCredentials,
 } from "../../protocol/src/pushKeyStore.ts";
+import { planRemoteNotificationDismiss } from "./notificationAck.ts";
 import {
   isValidCredentials,
   shouldOverwriteCredentials,
@@ -735,6 +735,9 @@ const toggleUnreadForSelectedChats = () => {
   if (allUnread) {
     selected.forEach((c) => {
       markConversationAsRead(c.id);
+      if (credentials) {
+        dismissConversationNotifications(credentials, c.id).catch(() => {});
+      }
       if (openChatUnreadBanner?.conversationId === c.id) {
         openChatUnreadBanner = null;
       }
@@ -2342,6 +2345,11 @@ const chatActionMenuTemplate = () => {
           closeChatActionMenu();
           if (unread.isUnread) {
             markConversationAsRead(conv.id);
+            if (credentials) {
+              dismissConversationNotifications(credentials, conv.id).catch(
+                () => {},
+              );
+            }
             if (openChatUnreadBanner?.conversationId === conv.id) {
               openChatUnreadBanner = null;
             }
@@ -5841,11 +5849,14 @@ const handleDesktopSearchKeydown = (e: KeyboardEvent) => {
   }
 };
 
+const desktopChatsPanelStyle =
+  "display:flex;flex:0 0 clamp(320px, 24vw, 460px);flex-direction:column;overflow:hidden";
+
 const desktopChatsView = () => {
   const searchHint = isMacPlatform() ? "⌘K" : "Ctrl K";
   return html`
     <div
-      style="display:flex;flex:0 0 320px;flex-direction:column;overflow:hidden"
+      style="${desktopChatsPanelStyle}"
       class="border-r border-[#e5e1d6] dark:border-[#24231f] bg-[#faf9f5] dark:bg-[#141412]"
     >
       ${isInSelectionMode() ? chatSelectionHeader() : html`
@@ -6049,20 +6060,25 @@ const chatTemplate = (): TemplateResult =>
     </div>
   `;
 
-const notificationAckState = { lastRemoteAckKey: "" };
-
-const hasRegisteredPushSubscription = async (): Promise<boolean> => {
-  if (globalThis.Notification?.permission !== "granted") return false;
-  if (await defaultPushKeyStore.getPushEndpoint().catch(() => null)) {
-    return true;
-  }
-  if (!("serviceWorker" in navigator)) return false;
-  const reg = await navigator.serviceWorker.getRegistration().catch(() => null);
-  const sub = await reg?.pushManager?.getSubscription().catch(() => null);
-  return Boolean(sub?.endpoint);
+const notificationAckState: {
+  lastRemoteAckKey: string;
+  timer: ReturnType<typeof setTimeout> | null;
+} = {
+  lastRemoteAckKey: "",
+  timer: null,
 };
 
-const acknowledgeActiveConversation = (forceClearManual = false) => {
+const clearRemoteDismissTimer = () => {
+  if (notificationAckState.timer !== null) {
+    clearTimeout(notificationAckState.timer);
+    notificationAckState.timer = null;
+  }
+};
+
+const acknowledgeActiveConversation = (
+  forceClearManual = false,
+  forceRemote = false,
+) => {
   if (!credentials || view !== "chats" || !selectedConversation) return;
   if (globalThis.document?.visibilityState === "hidden") return;
   const creds = credentials;
@@ -6071,24 +6087,35 @@ const acknowledgeActiveConversation = (forceClearManual = false) => {
     markConversationAsRead(convId);
   }
   closeLocalNotificationsForConversation(convId).catch(() => {});
-  if (globalThis.Notification?.permission !== "granted") return;
-  const convUpdatedAt = conversations?.find((c) => c.id === convId)
-    ?.updatedAt ?? 0;
-  const ackKey = `${convId}:${convUpdatedAt}`;
-  if (notificationAckState.lastRemoteAckKey === ackKey) return;
-  hasRegisteredPushSubscription()
-    .then((hasPush) => {
-      if (!hasPush) return;
-      if (
-        selectedConversation !== convId ||
-        notificationAckState.lastRemoteAckKey === ackKey
-      ) {
-        return;
-      }
-      notificationAckState.lastRemoteAckKey = ackKey;
-      return dismissConversationNotifications(creds, convId);
-    })
-    .catch(() => {});
+  const conv = conversations?.find((c) => c.id === convId);
+  const preview = conversationPreviews[convId];
+  const latestTimestamp = latestKnownConversationTimestamp(conv, preview);
+  const plan = planRemoteNotificationDismiss({
+    conversationId: convId,
+    latestTimestamp,
+    now: Date.now(),
+    lastRemoteAckKey: notificationAckState.lastRemoteAckKey,
+    forceRemote,
+  });
+  if (!plan.shouldDismiss) return;
+  notificationAckState.lastRemoteAckKey = plan.ackKey;
+  clearRemoteDismissTimer();
+  const runDismiss = () => {
+    notificationAckState.timer = null;
+    if (
+      credentials?.publicSignKey !== creds.publicSignKey ||
+      selectedConversation !== convId ||
+      globalThis.document?.visibilityState === "hidden"
+    ) {
+      return;
+    }
+    dismissConversationNotifications(creds, convId).catch(() => {});
+  };
+  if (plan.delayMs > 0) {
+    notificationAckState.timer = setTimeout(runDismiss, plan.delayMs);
+    return;
+  }
+  runDismiss();
 };
 
 const onWindowFocusOrVisible = () => {
@@ -6096,7 +6123,7 @@ const onWindowFocusOrVisible = () => {
     blurActiveInputOnMobile();
     return;
   }
-  acknowledgeActiveConversation(true);
+  acknowledgeActiveConversation(true, true);
   rerenderChat();
 };
 
@@ -6375,6 +6402,7 @@ const cleanup = () => {
   nameUnsubs.clear();
   nameCache.clear();
   notificationAckState.lastRemoteAckKey = "";
+  clearRemoteDismissTimer();
   globalThis.removeEventListener("popstate", onPopstate);
   globalThis.removeEventListener("keydown", onMessengerKeydown);
   globalThis.removeEventListener("focus", onWindowFocusOrVisible);

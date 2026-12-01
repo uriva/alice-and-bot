@@ -14,6 +14,7 @@ import {
   cacheIdentity,
   getCachedConversation,
   getCachedPushSubscriptionsForIdentities,
+  invalidatePushSubscriptions,
   peekCachedIdentityByPublicSignKey,
   peekCachedPushSubscriptions,
   setCachedPushSubscriptions,
@@ -413,15 +414,23 @@ const fetchPushSubscriptionsForDismiss = async ({
 }: {
   publicSignKey: string;
   identityId?: string;
-}): Promise<StoredPushRow[]> => {
-  if (identityId) {
-    const cached = peekCachedPushSubscriptions(identityId);
-    if (cached.hit) return cached.value;
-    return getCachedPushSubscriptionsForIdentities([identityId]);
-  }
-  const cachedIdentity = peekCachedIdentityByPublicSignKey(publicSignKey);
-  if (cachedIdentity) {
-    return getCachedPushSubscriptionsForIdentities([cachedIdentity.id]);
+}): Promise<{
+  rows: StoredPushRow[];
+  ownerId?: string;
+  fromCache: boolean;
+}> => {
+  const resolvedId = identityId ??
+    peekCachedIdentityByPublicSignKey(publicSignKey)?.id;
+  if (resolvedId) {
+    const cached = peekCachedPushSubscriptions(resolvedId);
+    if (cached.hit) {
+      return { rows: cached.value, ownerId: resolvedId, fromCache: true };
+    }
+    return {
+      rows: await getCachedPushSubscriptionsForIdentities([resolvedId]),
+      ownerId: resolvedId,
+      fromCache: false,
+    };
   }
   const { identities } = await query({
     identities: {
@@ -429,7 +438,7 @@ const fetchPushSubscriptionsForDismiss = async ({
       $: { where: { publicSignKey } },
     },
   });
-  if (empty(identities)) return [];
+  if (empty(identities)) return { rows: [], fromCache: false };
   const rawIdentity = identities[0];
   cacheIdentity({
     id: rawIdentity.id,
@@ -459,8 +468,19 @@ const fetchPushSubscriptionsForDismiss = async ({
     ...(row.conversation ? { conversation: { id: row.conversation.id } } : {}),
   }));
   setCachedPushSubscriptions(rawIdentity.id, normalizedRows);
-  return normalizedRows;
+  return { rows: normalizedRows, ownerId: rawIdentity.id, fromCache: false };
 };
+
+const filterActiveDismissSubscriptions = (
+  rows: StoredPushRow[],
+  conversationId: string,
+  excludeEndpoint?: string,
+) =>
+  rows.filter(
+    (s) =>
+      s.subscription.endpoint !== excludeEndpoint &&
+      (s.subscription.notifiedConversations ?? []).includes(conversationId),
+  );
 
 export const dismissPushForParticipant = async ({
   conversationId,
@@ -473,16 +493,33 @@ export const dismissPushForParticipant = async ({
   identityId?: string;
   excludeEndpoint?: string;
 }) => {
-  const pushSubscriptions = await fetchPushSubscriptionsForDismiss({
+  const initial = await fetchPushSubscriptionsForDismiss({
     publicSignKey,
     identityId,
   });
-  const activeSubs = pushSubscriptions.filter(
-    (s) =>
-      s.subscription.endpoint !== excludeEndpoint &&
-      (s.subscription.notifiedConversations ?? []).includes(conversationId),
+  const initialActive = filterActiveDismissSubscriptions(
+    initial.rows,
+    conversationId,
+    excludeEndpoint,
   );
-  if (empty(activeSubs)) return {};
+  const activeSubs = empty(initialActive) &&
+      initial.fromCache &&
+      initial.ownerId &&
+      !empty(initial.rows)
+    ? (() => {
+      invalidatePushSubscriptions(initial.ownerId);
+      return getCachedPushSubscriptionsForIdentities([initial.ownerId]).then(
+        (freshRows) =>
+          filterActiveDismissSubscriptions(
+            freshRows,
+            conversationId,
+            excludeEndpoint,
+          ),
+      );
+    })()
+    : initialActive;
+  const resolvedActiveSubs = await activeSubs;
+  if (empty(resolvedActiveSubs)) return {};
   ensureVapidConfigured();
   const payloadJson = JSON.stringify({
     type: "dismiss",
@@ -490,7 +527,7 @@ export const dismissPushForParticipant = async ({
     timestamp: Date.now(),
   });
   const outcomes = await Promise.all(
-    activeSubs.map(deliverPushSubscription(payloadJson)),
+    resolvedActiveSubs.map(deliverPushSubscription(payloadJson)),
   );
   await commitPushDeliveryOutcomes(
     outcomes,

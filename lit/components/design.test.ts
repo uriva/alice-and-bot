@@ -15,6 +15,8 @@ import {
   inputSurfaceIsLight,
   inputTextColor,
   isLightColor,
+  messageBubbleRadius,
+  messageWrapMaxWidth,
   primaryHue,
   quoteBarColor,
   suggestedMessageButtonStyle,
@@ -246,4 +248,63 @@ Deno.test("dark input surface lifts clearly above dark background and adapts tex
   assertStringIncludes(inputBorderColor(true), "rgba(255,255,255,");
   assertStringIncludes(inputFocusBorderColor(true), "rgba(255,255,255,");
   assertStringIncludes(inputBorderColor(true, whiteOverride), "rgba(24,23,21,");
+});
+
+Deno.test("chat bubbles cap width on wide screens and use crisp 12px corners", () => {
+  assertEquals(messageWrapMaxWidth(false), "min(80%, 600px)");
+  assertEquals(messageWrapMaxWidth(true), "100%");
+  assertEquals(
+    messageBubbleRadius({
+      noBubble: false,
+      isOwn: true,
+      isStartOfSequence: true,
+    }),
+    "12px 4px 12px 12px",
+  );
+  assertEquals(
+    messageBubbleRadius({
+      noBubble: false,
+      isOwn: false,
+      isStartOfSequence: true,
+    }),
+    "4px 12px 12px 12px",
+  );
+  assertEquals(
+    messageBubbleRadius({
+      noBubble: false,
+      isOwn: false,
+      isStartOfSequence: false,
+    }),
+    "12px",
+  );
+  assertEquals(
+    messageBubbleRadius({
+      noBubble: true,
+      isOwn: false,
+      isStartOfSequence: true,
+    }),
+    "0",
+  );
+});
+
+Deno.test("chat background provides a subtle multi-motif wallpaper in both light and dark mode", () => {
+  const lightBg = decodeURIComponent(widgetColors(false).background);
+  const darkBg = decodeURIComponent(widgetColors(true).background);
+  assertStringIncludes(lightBg, "data:image/svg+xml");
+  assertStringIncludes(darkBg, "data:image/svg+xml");
+  assertStringIncludes(lightBg, "<path");
+  assertStringIncludes(darkBg, "<path");
+  assertStringIncludes(lightBg, "#f6f4ee");
+  assertStringIncludes(darkBg, "#0c0c0b");
+  assertFalse(lightBg === darkBg);
+});
+
+Deno.test("desktop chats panel scales wider on wide screens via clamp", async () => {
+  const chatCode = await Deno.readTextFile(
+    new URL("../../landing/src/chat.ts", import.meta.url),
+  );
+  assertMatch(
+    chatCode,
+    /desktopChatsPanelStyle[\s\S]*?clamp\(320px,\s*24vw,\s*460px\)/,
+  );
 });

@@ -362,8 +362,8 @@ export class ChatAttachment extends LitElement {
           <img
             src="${this._decryptedUrl}"
             alt="${attachment.name}"
-            style="max-width:100%;border-radius:8px;cursor:pointer;transition:transform .15s,box-shadow .15s${isSelected
-              ? ";transform:scale(1.02);box-shadow:0 0 16px rgba(100,100,255,0.4)"
+            style="max-width:100%;border-radius:8px;cursor:pointer;transition:box-shadow .15s${isSelected
+              ? ";box-shadow:0 0 0 3px rgba(57,88,127,0.35),0 6px 18px rgba(57,88,127,0.22)"
               : ""}${this.longPressActive && isSelected
               ? ";animation:msg-highlight .3s ease forwards"
               : ""}"

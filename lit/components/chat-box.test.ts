@@ -318,3 +318,18 @@ Deno.test(
     );
   },
 );
+
+Deno.test(
+  "chat-box does not snap to bottom while user is touching the message list and guards deferred rAF scroll",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    assertStringIncludes(chatBoxCode, "_userTouchingMessages");
+    assertStringIncludes(chatBoxCode, "isNearBottom(");
+    assertMatch(
+      chatBoxCode,
+      /requestAnimationFrame\(\(\)\s*=>\s*\{[\s\S]*?if\s*\(\s*!this\._userTouchingMessages[\s\S]*?this\._scrollToBottom\(\)/,
+    );
+  },
+);

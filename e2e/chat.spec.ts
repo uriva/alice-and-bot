@@ -130,6 +130,118 @@ test.describe("Chat (full encryption pipeline)", () => {
     expect(pageHasHorizontalOverflow).toBe(false);
   });
 
+  test("mobile: touching a tall chat bubble does not displace it or bounce scroll to the bottom", async ({ page }) => {
+    const { makeEncryptedMessage } = await import("./mocks/test-data.ts");
+    const tallText = Array.from(
+      { length: 60 },
+      (_, i) =>
+        `Paragraph ${
+          i + 1
+        }: Detailed mobile message content to create a very tall chat bubble.`,
+    ).join("\n\n");
+    const payload = await makeEncryptedMessage(
+      data.conversationKey,
+      data.bob,
+      tallText,
+    );
+    const tallMessage = {
+      ...data.messages[0],
+      id: crypto.randomUUID(),
+      payload,
+      text: tallText,
+      timestamp: Date.now(),
+      senderPublicSignKey: data.bob.publicSignKey,
+    };
+    await page.setViewportSize({ width: 375, height: 667 });
+    await setupChatMocks(page, data, {
+      dataOverride: { messages: [...data.messages, tallMessage] },
+    });
+    await page.goto("/");
+    await waitForChat(page);
+
+    const list = page.locator(tid("message-list"));
+    const tallBubble = page.locator(".msg-bubble").last();
+    await expect(tallBubble).toBeVisible({ timeout: 15_000 });
+
+    const maxScroll = await list.evaluate((el) =>
+      el.scrollHeight - el.clientHeight
+    );
+    expect(maxScroll).toBeGreaterThan(800);
+
+    // Scroll near the top of the tall bubble and touch it: geometry & scroll must stay steady.
+    await list.evaluate((el) => {
+      el.scrollTop = 100;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+
+    const beforeTouch = await list.evaluate((el) => {
+      const bubble = el.querySelectorAll(".msg-bubble");
+      const last = bubble[bubble.length - 1] as HTMLElement;
+      return {
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        bubbleTop: last.getBoundingClientRect().top,
+      };
+    });
+
+    await tallBubble.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const touch = new Touch({
+        identifier: 1,
+        target: el,
+        clientX: rect.left + 40,
+        clientY: Math.max(rect.top + 40, 200),
+      });
+      el.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [touch],
+          changedTouches: [touch],
+        }),
+      );
+    });
+    await page.waitForTimeout(350);
+
+    const duringTouch = await list.evaluate((el) => {
+      const bubble = el.querySelectorAll(".msg-bubble");
+      const last = bubble[bubble.length - 1] as HTMLElement;
+      return {
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        bubbleTop: last.getBoundingClientRect().top,
+      };
+    });
+
+    expect(Math.abs(duringTouch.bubbleTop - beforeTouch.bubbleTop))
+      .toBeLessThan(
+        2,
+      );
+    expect(Math.abs(duringTouch.scrollTop - beforeTouch.scrollTop))
+      .toBeLessThan(
+        2,
+      );
+
+    // Also scroll up 80px from the bottom, trigger a ChatBox re-render while touching,
+    // and confirm scroll does not bounce back to the bottom.
+    const nearBottomOffset = maxScroll - 80;
+    await list.evaluate((el, y) => {
+      el.scrollTop = y;
+      el.dispatchEvent(new Event("scroll"));
+    }, nearBottomOffset);
+    await page.waitForTimeout(50);
+    await page.evaluate(() => {
+      const box = document.querySelector("chat-box") as
+        | { requestUpdate: () => void }
+        | null;
+      box?.requestUpdate();
+    });
+    await page.waitForTimeout(100);
+    const afterUpdateScroll = await list.evaluate((el) => el.scrollTop);
+    expect(Math.abs(afterUpdateScroll - nearBottomOffset)).toBeLessThan(5);
+  });
+
   test("chat-container renders with data-testid", async ({ page }) => {
     await setupChatMocks(page, data);
     await page.goto("/");

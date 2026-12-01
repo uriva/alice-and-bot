@@ -560,7 +560,7 @@ const chatSwitcherContainerStyle =
   "display:flex;flex-direction:row;width:100%;height:100%;min-height:0;min-width:0;overflow:hidden;position:relative";
 
 const sidebarContainerStyle = (isDark: boolean, customColors?: CustomColors) =>
-  `width:280px;min-width:240px;max-width:320px;flex-shrink:0;display:flex;flex-direction:column;height:100%;min-height:0;background:${
+  `width:clamp(280px, 24vw, 420px);min-width:240px;max-width:420px;flex-shrink:0;display:flex;flex-direction:column;height:100%;min-height:0;background:${
     customColors?.background ?? (isDark ? "#111110" : "#f6f4ee")
   };border-right:1px solid ${
     isDark ? "#252420" : "#e7e4dc"

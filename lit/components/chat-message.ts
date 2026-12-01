@@ -5,7 +5,9 @@ import {
   attachmentPrimaryColor,
   isLightColor,
   messageBubbleColor,
+  messageBubbleRadius,
   messageParticipantColor,
+  messageWrapMaxWidth,
   quoteBarColor,
   shouldShowAvatar,
   shouldShowName,
@@ -136,7 +138,11 @@ const keyboardHintKeyStyle = (isDark: boolean) =>
   };color:${isDark ? "#f3f1ea" : "#181715"}`;
 
 const longPressHighlightCss =
-  `@keyframes msg-highlight{0%{transform:scale(1);box-shadow:none}100%{transform:scale(1.02);box-shadow:0 0 16px rgba(57,88,127,0.22)}}`;
+  `@keyframes msg-highlight{0%{box-shadow:0 0 0 0 rgba(57,88,127,0)}100%{box-shadow:0 0 0 3px rgba(57,88,127,0.32),0 6px 20px rgba(57,88,127,0.18)}}`;
+
+const longPressHighlightDelayMs = 150;
+const longPressTriggerDelayMs = 500;
+const longPressMoveSlopPx = 8;
 
 const msgEntranceCss =
   `@keyframes msg-enter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`;
@@ -517,6 +523,7 @@ export class ChatMessage extends LitElement {
   private _menuEl: HTMLDivElement | null = null;
   private _outsideClickHandler: ((e: MouseEvent) => void) | null = null;
   private _longPressTimer = 0;
+  private _longPressHighlightTimer = 0;
 
   constructor() {
     super();
@@ -569,6 +576,7 @@ export class ChatMessage extends LitElement {
     clearInterval(this._timeInterval);
     clearTimeout(this._streamTimer);
     clearTimeout(this._longPressTimer);
+    clearTimeout(this._longPressHighlightTimer);
     document.removeEventListener("mousedown", this._dismissQuickEmojis);
     this._removeOutsideClick();
     this.removeEventListener("click", this._handleCopyCode);
@@ -814,21 +822,40 @@ export class ChatMessage extends LitElement {
     ) {
       return;
     }
-    // Removed e.preventDefault() so that normal browser scrolling isn't blocked.
-    this._longPressActive = true;
+    clearTimeout(this._longPressTimer);
+    clearTimeout(this._longPressHighlightTimer);
     this._touchY = e.touches[0]?.clientY ?? 0;
     this._touchX = e.touches[0]?.clientX ?? 0;
     this._selectedMedia = resolveTargetMedia(target, this.msg, this);
+
+    this._longPressHighlightTimer = globalThis.setTimeout(() => {
+      this._longPressActive = true;
+    }, longPressHighlightDelayMs) as unknown as number;
 
     this._longPressTimer = globalThis.setTimeout(() => {
       this._longPressActive = false;
       this._showMobileContext = true;
       clearSelection();
-    }, 500) as unknown as number;
+    }, longPressTriggerDelayMs) as unknown as number;
+  };
+
+  private _longPressMove = (e: TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) {
+      this._longPressEnd();
+      return;
+    }
+    if (
+      Math.hypot(touch.clientX - this._touchX, touch.clientY - this._touchY) >
+        longPressMoveSlopPx
+    ) {
+      this._longPressEnd();
+    }
   };
 
   private _longPressEnd = () => {
     clearTimeout(this._longPressTimer);
+    clearTimeout(this._longPressHighlightTimer);
     this._longPressActive = false;
     if (this._showMobileContext) {
       clearSelection();
@@ -895,7 +922,7 @@ export class ChatMessage extends LitElement {
       customColors,
       authorId,
     });
-    const noBubble = !isOwn && customColors?.hideOtherBubble;
+    const noBubble = Boolean(!isOwn && customColors?.hideOtherBubble);
     const showAvatar = shouldShowAvatar({
       isStartOfSequence,
       isOwn,
@@ -979,9 +1006,9 @@ export class ChatMessage extends LitElement {
           class="msg-wrap"
           style="display:flex;flex-direction:column;min-width:0;align-items:${isOwn
             ? "flex-end"
-            : "flex-start"};position:relative;max-width:${noBubble
-            ? "100%"
-            : "80%"}${noBubble ? ";width:100%" : ""}${this.isMobile
+            : "flex-start"};position:relative;max-width:${messageWrapMaxWidth(
+              noBubble,
+            )}${noBubble ? ";width:100%" : ""}${this.isMobile
             ? ";user-select:none;-webkit-user-select:none;-webkit-touch-callout:none"
             : ""}"
           @contextmenu="${(e: Event) => {
@@ -989,7 +1016,7 @@ export class ChatMessage extends LitElement {
           }}"
           @touchstart="${this._longPressStart}"
           @touchend="${this._longPressEnd}"
-          @touchmove="${this._longPressEnd}"
+          @touchmove="${this._longPressMove}"
           @touchcancel="${this._longPressEnd}"
         >
           <div
@@ -1003,11 +1030,11 @@ export class ChatMessage extends LitElement {
               ? "transparent"
               : baseColor};color:${textColor};align-self:${isOwn
               ? "flex-end"
-              : "flex-start"};border-radius:${noBubble
-              ? "0"
-              : "18px"};padding:${noBubble
-              ? "2px 0"
-              : "7px 13px"};margin-left:${isOwn
+              : "flex-start"};border-radius:${messageBubbleRadius({
+                noBubble,
+                isOwn,
+                isStartOfSequence,
+              })};padding:${noBubble ? "2px 0" : "8px 13px"};margin-left:${isOwn
               ? "0"
               : showAvatar
               ? "0"
@@ -1075,7 +1102,11 @@ export class ChatMessage extends LitElement {
                   dir="${textDirection(displayedText)}"
                   style="${callDetails
                     ? "display:flex;align-items:center;gap:8px;"
-                    : "display:inline;"}user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;word-break:break-word;min-width:0"
+                    : "display:inline;"}user-select:${this.isMobile
+                    ? "none"
+                    : "text"};-webkit-user-select:${this.isMobile
+                    ? "none"
+                    : "text"};overflow-wrap:anywhere;word-break:break-word;min-width:0"
                 >${callDetails ? faPhoneAlt : nothing}${unsafeHTML(
                   (this.streamActive || isRevealing) && displayedText.trim()
                     ? injectCursorAtEnd(markdownHtml, liveCursorHtml(isDark))

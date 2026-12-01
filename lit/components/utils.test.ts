@@ -13,6 +13,7 @@ import {
   getActiveSpinnerIds,
   getAutocompleteState,
   insertMention,
+  isNearBottom,
   isStale,
   maxTextareaHeight,
   mediaFileName,
@@ -124,6 +125,12 @@ Deno.test("isStale returns true for timestamps older than 1 hour", () => {
 Deno.test("isStale returns false for timestamps newer than 1 hour", () => {
   const fiftyNineMinutesAgo = Date.now() - (59 * 60 * 1000);
   assertEquals(isStale(fiftyNineMinutesAgo), false);
+});
+
+Deno.test("isNearBottom returns false once user scrolls up past the near-bottom threshold", () => {
+  assertEquals(isNearBottom(1000, 500, 500), true);
+  assertEquals(isNearBottom(1000, 470, 500), true);
+  assertEquals(isNearBottom(1000, 440, 500), false);
 });
 
 Deno.test("shouldShowScrollDownButton returns true if user has scrolled up a bunch (more than 400px from bottom)", () => {

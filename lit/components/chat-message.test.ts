@@ -439,3 +439,24 @@ Deno.test(
     assertMatch(code, /_showMobileContext\s*=\s*true[\s\S]*clearSelection/);
   },
 );
+
+Deno.test(
+  "chat-message long-press highlight avoids transform scaling and delays activation past initial touch",
+  () => {
+    const code = Deno.readTextFileSync(
+      new URL("./chat-message.ts", import.meta.url).pathname,
+    );
+    const keyframeMatch = code.match(/longPressHighlightCss\s*=\s*`([^`]+)`/);
+    const keyframeCss = keyframeMatch?.[1] ?? "";
+    assertFalse(
+      keyframeCss.includes("transform:scale"),
+      "long-press highlight must not scale tall bubbles vertically on touch",
+    );
+    assertStringIncludes(code, "_longPressHighlightTimer");
+    assertStringIncludes(code, "longPressMoveSlopPx");
+    assertMatch(
+      code,
+      /data-testid="message-text"[\s\S]*?user-select:\$\{this\.isMobile\s*\?\s*"none"\s*:\s*"text"\}/,
+    );
+  },
+);

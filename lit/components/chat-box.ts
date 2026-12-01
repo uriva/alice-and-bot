@@ -89,6 +89,7 @@ import {
   getActiveSpinnerIds,
   getAutocompleteState,
   insertMention,
+  isNearBottom,
   isStale,
   maxTextareaHeight,
   mergeOptimisticMessages,
@@ -955,6 +956,7 @@ export class ChatBox extends LitElement {
   private _prevMessageCount = 0;
   private _pendingEditLastOwn = false;
   private _stuckToBottom = true;
+  private _userTouchingMessages = false;
   private _loadingMore = false;
   private _prevScrollHeight = 0;
   private _resizeObserver: ResizeObserver | null = null;
@@ -1454,11 +1456,22 @@ export class ChatBox extends LitElement {
     this._showScrollDownButton = false;
   }
 
+  private _onMessagesTouchStart = () => {
+    this._userTouchingMessages = true;
+  };
+
+  private _onMessagesTouchEnd = () => {
+    this._userTouchingMessages = false;
+  };
+
   private _handleScroll = () => {
     const el = this._messagesContainerEl;
     if (!el) return;
-    this._stuckToBottom =
-      el.scrollHeight - el.scrollTop - el.clientHeight < 150;
+    this._stuckToBottom = isNearBottom(
+      el.scrollHeight,
+      el.scrollTop,
+      el.clientHeight,
+    );
     this._showScrollDownButton = shouldShowScrollDownButton(
       el.scrollHeight,
       el.scrollTop,
@@ -2095,7 +2108,9 @@ export class ChatBox extends LitElement {
 
     if (this._contentEl && !this._resizeObserver) {
       this._resizeObserver = new ResizeObserver(() => {
-        if (this._stuckToBottom) this._scrollToBottom();
+        if (this._stuckToBottom && !this._userTouchingMessages) {
+          this._scrollToBottom();
+        }
       });
       this._resizeObserver.observe(this._contentEl);
     }
@@ -2103,7 +2118,9 @@ export class ChatBox extends LitElement {
     if (this._inputAreaEl && this._contentEl && !this._inputResizeObserver) {
       this._inputResizeObserver = new ResizeObserver(([entry]) => {
         this._inputAreaHeight = entry.contentRect.height + 8;
-        if (this._stuckToBottom) this._scrollToBottom();
+        if (this._stuckToBottom && !this._userTouchingMessages) {
+          this._scrollToBottom();
+        }
       });
       this._inputResizeObserver.observe(this._inputAreaEl);
     }
@@ -2186,9 +2203,19 @@ export class ChatBox extends LitElement {
         this._messagesContainerEl.scrollHeight - this._prevScrollHeight;
       this._loadingMore = false;
       if (this._fetchingMore) this._fetchingMore = false;
-    } else if (this._stuckToBottom || this._initialLoad) {
+    } else if (
+      (this._stuckToBottom || this._initialLoad) && !this._userTouchingMessages
+    ) {
+      const wasInitialLoad = this._initialLoad;
       this._scrollToBottom();
-      requestAnimationFrame(() => this._scrollToBottom());
+      requestAnimationFrame(() => {
+        if (
+          !this._userTouchingMessages &&
+          (this._stuckToBottom || wasInitialLoad)
+        ) {
+          this._scrollToBottom();
+        }
+      });
       if (this.messages.length > 0 && !this.isLoading) {
         this._initialLoad = false;
       }
@@ -2632,6 +2659,9 @@ export class ChatBox extends LitElement {
           <div
             data-testid="message-list"
             data-scrollable
+            @touchstart="${this._onMessagesTouchStart}"
+            @touchend="${this._onMessagesTouchEnd}"
+            @touchcancel="${this._onMessagesTouchEnd}"
             style="${messageContainerStyle(isDark, customColors)}"
           >
           <div

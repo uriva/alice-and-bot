@@ -1,11 +1,58 @@
 import type { CustomColors } from "./types.ts";
 
+const chatWallpaperSvg = (isDarkMode: boolean) => {
+  const bg = isDarkMode ? "#0c0c0b" : "#f6f4ee";
+  const stroke = isDarkMode ? "#ded8cc" : "#8d8270";
+  const opacity = isDarkMode ? "0.068" : "0.145";
+  const dotOpacity = isDarkMode ? "0.09" : "0.18";
+  const svg =
+    `<svg width="280" height="280" viewBox="0 0 280 280" xmlns="http://www.w3.org/2000/svg">` +
+    `<rect width="280" height="280" fill="${bg}"/>` +
+    `<g fill="none" stroke="${stroke}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}">` +
+    `<g transform="translate(36 38) rotate(-11)"><path d="M-12 -9h20a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-11l-6 5v-5h-3a5 5 0 0 1-5-5v-8a5 5 0 0 1 5-5z"/></g>` +
+    `<g transform="translate(198 42) rotate(14)"><path d="M-11 -6l22 7-9 4-4 9-9-20zM-2 5l13-4"/></g>` +
+    `<g transform="translate(118 28) rotate(8)"><path d="M0 -8l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></g>` +
+    `<g transform="translate(46 138) rotate(9)"><rect x="-8" y="-3" width="16" height="13" rx="3"/><path d="M-4 -3v-4a4 4 0 0 1 8 0v4"/></g>` +
+    `<g transform="translate(148 118) rotate(-13)"><path d="M-10 -8h18a5 5 0 0 1 5 5v7a5 5 0 0 1-5 5h-3v4l-5-4h-10a5 5 0 0 1-5-5v-7a5 5 0 0 1 5-5z"/></g>` +
+    `<g transform="translate(242 132) rotate(-7)"><path d="M-10 -5v10M-5 -8v16M0 -4v8M5 -7v14M10 -3v6"/></g>` +
+    `<g transform="translate(82 224) rotate(-10)"><rect x="-9" y="-6" width="18" height="14" rx="4"/><path d="M0 -11v5M-4 1h.01M4 1h.01"/></g>` +
+    `<g transform="translate(208 218) rotate(16)"><circle cx="-7" cy="0" r="4.5"/><path d="M-2.5 0h13M6.5 0v4M10 0v3"/></g>` +
+    `<g transform="translate(152 246) rotate(-15)"><path d="M0 -6.5l1.6 4.9 4.9 1.6-4.9 1.6-1.6 4.9-1.6-4.9-4.9-1.6 4.9-1.6z"/></g>` +
+    `<g transform="translate(256 264) rotate(12)"><path d="M-3 0h6M0 -3v6"/></g>` +
+    `<path d="M96 82h6M99 79v6M248 76h6M251 73v6M186 172h6M189 169v6M20 202h6M23 199v6"/>` +
+    `</g>` +
+    `<g fill="${stroke}" opacity="${dotOpacity}">` +
+    `<circle cx="158" cy="64" r="1.35"/>` +
+    `<circle cx="76" cy="108" r="1.35"/>` +
+    `<circle cx="204" cy="104" r="1.25"/>` +
+    `<circle cx="108" cy="176" r="1.35"/>` +
+    `<circle cx="256" cy="186" r="1.25"/>` +
+    `<circle cx="34" cy="256" r="1.35"/>` +
+    `<circle cx="132" cy="196" r="1.2"/>` +
+    `<circle cx="18" cy="92" r="1.25"/>` +
+    `</g>` +
+    `</svg>`;
+  return `url('data:image/svg+xml,${encodeURIComponent(svg)}')`;
+};
+
 const chatBackgroundPattern = (isDarkMode: boolean) =>
-  `url("data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3Cpattern id='p' x='0' y='0' width='36' height='36' patternUnits='userSpaceOnUse'%3E%3Ccircle cx='18' cy='18' r='1' fill='${
-    isDarkMode ? "%231f1e1b" : "%23e2ded3"
-  }'/%3E%3C/pattern%3E%3C/defs%3E%3Crect width='180' height='180' fill='${
-    isDarkMode ? "%230c0c0b" : "%23f6f4ee"
-  }'/%3E%3Crect width='180' height='180' fill='url(%23p)'/%3E%3C/svg%3E")`;
+  chatWallpaperSvg(isDarkMode);
+
+export const messageWrapMaxWidth = (noBubble: boolean) =>
+  noBubble ? "100%" : "min(80%, 600px)";
+
+export const messageBubbleRadius = (
+  { noBubble, isOwn, isStartOfSequence }: {
+    noBubble: boolean;
+    isOwn: boolean;
+    isStartOfSequence: boolean;
+  },
+) =>
+  noBubble
+    ? "0"
+    : isStartOfSequence
+    ? (isOwn ? "12px 4px 12px 12px" : "4px 12px 12px 12px")
+    : "12px";
 
 export const widgetColors = (isDarkMode: boolean, custom?: CustomColors) => ({
   background: custom?.background ?? chatBackgroundPattern(isDarkMode),

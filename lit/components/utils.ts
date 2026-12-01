@@ -503,6 +503,14 @@ export const computeTextareaResize = (scrollHeight: number) => ({
   overflow: scrollHeight > maxTextareaHeight ? "auto" : "hidden",
 });
 
+export const nearBottomThresholdPx = 40;
+
+export const isNearBottom = (
+  scrollHeight: number,
+  scrollTop: number,
+  clientHeight: number,
+) => scrollHeight - scrollTop - clientHeight < nearBottomThresholdPx;
+
 export const shouldShowScrollDownButton = (
   scrollHeight: number,
   scrollTop: number,
