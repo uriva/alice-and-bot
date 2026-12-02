@@ -33,6 +33,7 @@ import {
   createTypingNotifier,
   isConversationPinned,
   nextConversationKey,
+  sortConversations,
   subscribeConversationKey,
   subscribeConversationMessagesStream,
   subscribeConversations,
@@ -50,6 +51,7 @@ import {
   formatConversationTime,
   formatConversationTypingLabel,
   notifyConversationMessages,
+  notifyOptimisticConversationPreview,
   subscribeAllTypingStates,
 } from "../core/conversation-previews.ts";
 import {
@@ -110,6 +112,7 @@ import {
   standaloneProgressEntries,
   standaloneSpinnerEntries,
 } from "./transient-elements.ts";
+import { createLocalAttachment } from "./optimistic.ts";
 
 type TextOrEditMessage = DecipheredMessage & { type: "text" | "edit" };
 
@@ -1502,13 +1505,41 @@ export class ConnectedChat extends LitElement {
     });
   }
 
+  private _bumpConversationUpdatedAt(
+    conversationId: string,
+    timestamp: number,
+  ) {
+    if (!this._conversations) return;
+    this._conversations = sortConversations(
+      this._conversations.map((c) =>
+        c.id === conversationId
+          ? { ...c, updatedAt: Math.max(c.updatedAt ?? 0, timestamp) }
+          : c
+      ),
+    );
+    this.requestUpdate();
+  }
+
   private _handleSend = (text: string, replyTo?: string) => {
     const targetId = this._activeConversationId || this.conversationId;
     if (!this.credentials || !targetId) return;
+    const now = Date.now();
     this._internalUnreadDividerAfterTimestamp = undefined;
     this._markConversationReadIfNeeded(targetId);
+    this._bumpConversationUpdatedAt(targetId, now);
+    notifyOptimisticConversationPreview(targetId, {
+      id: `optimistic-${now}`,
+      type: "text",
+      text,
+      publicSignKey: this.credentials.publicSignKey,
+      timestamp: now,
+    });
     this.dispatchEvent(
-      new CustomEvent("message-sent", { bubbles: true, composed: true }),
+      new CustomEvent("message-sent", {
+        bubbles: true,
+        composed: true,
+        detail: { conversationId: targetId, timestamp: now },
+      }),
     );
     const message: InternalMessage = { type: "text", text, replyTo };
     const sendPromise = this._conversationKey
@@ -1523,14 +1554,17 @@ export class ConnectedChat extends LitElement {
         conversation: targetId,
         message,
       });
-    sendPromise
+    this._typingNotifier?.onBlurOrSend();
+    return sendPromise
       .then(() => {
         if ((this._activeConversationId || this.conversationId) === targetId) {
           this._messagesStream?.reconcileAfterSend?.();
         }
       })
-      .catch((err) => console.error("Failed to send message", err));
-    this._typingNotifier?.onBlurOrSend();
+      .catch((err) => {
+        console.error("Failed to send message", err);
+        throw err;
+      });
   };
 
   private _handleSendWithAttachments = async (
@@ -1541,40 +1575,74 @@ export class ConnectedChat extends LitElement {
   ) => {
     const targetId = this._activeConversationId || this.conversationId;
     if (!this._conversationKey || !this.credentials || !targetId) return;
-    try {
-      const attachments: Attachment[] = [];
-      for (const file of files) {
-        const result = await uploadAttachment({
-          credentials: this.credentials,
+    const now = Date.now();
+    this._internalUnreadDividerAfterTimestamp = undefined;
+    this._markConversationReadIfNeeded(targetId);
+    this._bumpConversationUpdatedAt(targetId, now);
+    notifyOptimisticConversationPreview(targetId, {
+      id: `optimistic-${now}`,
+      type: "text",
+      text,
+      attachments: files.map((f) => createLocalAttachment(f, audioDuration)),
+      publicSignKey: this.credentials.publicSignKey,
+      timestamp: now,
+    });
+    this.dispatchEvent(
+      new CustomEvent("message-sent", {
+        bubbles: true,
+        composed: true,
+        detail: { conversationId: targetId, timestamp: now },
+      }),
+    );
+    const uploaded = await Promise.all(
+      files.map((file) =>
+        uploadAttachment({
+          credentials: this.credentials!,
           conversationId: targetId,
-          conversationKey: this._conversationKey,
+          conversationKey: this._conversationKey!,
           file,
           durationOverride: audioDuration,
-        });
-        if ("error" in result) {
-          alert(`Failed to upload ${file.name || "file"}: ${result.error}`);
-          return;
-        }
-        attachments.push(result);
-      }
-      await sendMessageWithKey({
-        conversationKey: this._conversationKey,
-        credentials: this.credentials,
-        message: { type: "text", text, attachments, replyTo },
-        conversation: targetId,
-      });
-      if ((this._activeConversationId || this.conversationId) === targetId) {
-        this._messagesStream?.reconcileAfterSend?.();
-      }
-      this._typingNotifier?.onBlurOrSend();
-    } catch (err) {
+        })
+      ),
+    ).catch((err) => {
+      console.error("Failed to upload attachments", err);
+      alert(
+        `Failed to send message: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      throw err;
+    });
+    const failed = uploaded.find((res): res is { error: string } =>
+      "error" in res
+    );
+    if (failed) {
+      const failedIdx = uploaded.indexOf(failed);
+      const fileName = files[failedIdx]?.name || "file";
+      alert(`Failed to upload ${fileName}: ${failed.error}`);
+      throw new Error(failed.error);
+    }
+    const attachments = uploaded.filter(
+      (res): res is Attachment => !("error" in res),
+    );
+    await sendMessageWithKey({
+      conversationKey: this._conversationKey,
+      credentials: this.credentials,
+      message: { type: "text", text, attachments, replyTo },
+      conversation: targetId,
+    }).catch((err) => {
       console.error("Failed to send message with attachments", err);
       alert(
         `Failed to send message: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
+      throw err;
+    });
+    if ((this._activeConversationId || this.conversationId) === targetId) {
+      this._messagesStream?.reconcileAfterSend?.();
     }
+    this._typingNotifier?.onBlurOrSend();
   };
 
   private _handleDecryptAttachment = async (url: string) => {
@@ -1586,19 +1654,36 @@ export class ConnectedChat extends LitElement {
     return URL.createObjectURL(new Blob([arrayBuffer]));
   };
 
-  private _handleEdit = async (messageId: string, newText: string) => {
+  private _handleEdit = (messageId: string, newText: string) => {
     const targetId = this._activeConversationId || this.conversationId;
     if (!this._conversationKey || !this.credentials || !targetId) return;
-    try {
-      await sendMessageWithKey({
-        conversationKey: this._conversationKey,
-        credentials: this.credentials,
-        message: { type: "edit", editOf: messageId, text: newText },
-        conversation: targetId,
+    const now = Date.now();
+    const latestTextMsg = (this._messages ?? []).find((m) => m.type === "text");
+    if (latestTextMsg && latestTextMsg.id === messageId) {
+      notifyOptimisticConversationPreview(targetId, {
+        id: `optimistic-edit-${now}`,
+        type: "edit",
+        editOf: messageId,
+        text: newText,
+        publicSignKey: this.credentials.publicSignKey,
+        timestamp: now,
       });
-    } catch (err) {
-      console.error("Failed to edit message", err);
     }
+    return sendMessageWithKey({
+      conversationKey: this._conversationKey,
+      credentials: this.credentials,
+      message: { type: "edit", editOf: messageId, text: newText },
+      conversation: targetId,
+    })
+      .then(() => {
+        if ((this._activeConversationId || this.conversationId) === targetId) {
+          this._messagesStream?.reconcileAfterSend?.();
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to edit message", err);
+        throw err;
+      });
   };
 
   private _handleReact = (
@@ -1608,12 +1693,33 @@ export class ConnectedChat extends LitElement {
   ) => {
     const targetId = this._activeConversationId || this.conversationId;
     if (!this._conversationKey || !this.credentials || !targetId) return;
-    sendMessageWithKey({
+    if (!remove) {
+      const now = Date.now();
+      notifyOptimisticConversationPreview(targetId, {
+        id: `optimistic-react-${now}`,
+        type: "reaction",
+        reactTo: messageId,
+        emoji,
+        text: "",
+        publicSignKey: this.credentials.publicSignKey,
+        timestamp: now,
+      });
+    }
+    return sendMessageWithKey({
       conversationKey: this._conversationKey,
       credentials: this.credentials,
       message: { type: "reaction", reactTo: messageId, emoji, remove },
       conversation: targetId,
-    }).catch((err) => console.error("Failed to send reaction", err));
+    })
+      .then(() => {
+        if ((this._activeConversationId || this.conversationId) === targetId) {
+          this._messagesStream?.reconcileAfterSend?.();
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to send reaction", err);
+        throw err;
+      });
   };
 
   private _handleSendLocation = (
@@ -1623,7 +1729,26 @@ export class ConnectedChat extends LitElement {
   ) => {
     const targetId = this._activeConversationId || this.conversationId;
     if (!this._conversationKey || !this.credentials || !targetId) return;
-    sendMessageWithKey({
+    const now = Date.now();
+    this._internalUnreadDividerAfterTimestamp = undefined;
+    this._markConversationReadIfNeeded(targetId);
+    this._bumpConversationUpdatedAt(targetId, now);
+    notifyOptimisticConversationPreview(targetId, {
+      id: `optimistic-loc-${now}`,
+      type: "text",
+      text: "",
+      attachments: [{ type: "location", latitude, longitude, label }],
+      publicSignKey: this.credentials.publicSignKey,
+      timestamp: now,
+    });
+    this.dispatchEvent(
+      new CustomEvent("message-sent", {
+        bubbles: true,
+        composed: true,
+        detail: { conversationId: targetId, timestamp: now },
+      }),
+    );
+    return sendMessageWithKey({
       conversationKey: this._conversationKey,
       credentials: this.credentials,
       message: {
@@ -1632,7 +1757,16 @@ export class ConnectedChat extends LitElement {
         attachments: [{ type: "location", latitude, longitude, label }],
       },
       conversation: targetId,
-    }).catch((err) => console.error("Failed to send location", err));
+    })
+      .then(() => {
+        if ((this._activeConversationId || this.conversationId) === targetId) {
+          this._messagesStream?.reconcileAfterSend?.();
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to send location", err);
+        throw err;
+      });
   };
 
   private _handleInputActivity = () => {
@@ -1759,8 +1893,8 @@ export class ConnectedChat extends LitElement {
   private _submitRename = async (convId: string, trimmed: string) => {
     if (!trimmed || !this.credentials || !convId || this._renaming) return;
     this._renaming = true;
-    this.requestUpdate();
     const prevTitle = this._conversationTitle;
+    const prevConversations = this._conversations;
     const activeId = this._activeConversationId || this.conversationId;
     if (convId === activeId) {
       this._conversationTitle = trimmed;
@@ -1770,6 +1904,25 @@ export class ConnectedChat extends LitElement {
         c.id === convId ? { ...c, title: trimmed } : c
       );
     }
+    this.requestUpdate();
+    this.dispatchEvent(
+      new CustomEvent("conversation-renamed", {
+        bubbles: true,
+        composed: true,
+        detail: { conversationId: convId, title: trimmed },
+      }),
+    );
+    const rollback = () => {
+      if (convId === activeId) this._conversationTitle = prevTitle;
+      this._conversations = prevConversations;
+      this.dispatchEvent(
+        new CustomEvent("conversation-renamed", {
+          bubbles: true,
+          composed: true,
+          detail: { conversationId: convId, title: prevTitle },
+        }),
+      );
+    };
     try {
       const res = await renameConversation({
         conversationId: convId,
@@ -1777,19 +1930,11 @@ export class ConnectedChat extends LitElement {
         credentials: this.credentials,
       });
       if (!res.success) {
-        if (convId === activeId) this._conversationTitle = prevTitle;
+        rollback();
         console.error("Failed to rename conversation", res.error);
-      } else {
-        this.dispatchEvent(
-          new CustomEvent("conversation-renamed", {
-            bubbles: true,
-            composed: true,
-            detail: { conversationId: convId, title: trimmed },
-          }),
-        );
       }
     } catch (err) {
-      if (convId === activeId) this._conversationTitle = prevTitle;
+      rollback();
       console.error("Failed to rename conversation", err);
     } finally {
       this._renaming = false;

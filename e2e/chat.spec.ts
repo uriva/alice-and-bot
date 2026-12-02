@@ -959,4 +959,66 @@ test.describe("Chat (full encryption pipeline)", () => {
       expect(Math.abs(after.avatarX - before.avatarX)).toBeLessThanOrEqual(0.5);
     });
   });
+
+  test("optimistic UI: thumbs-up reaction, toggle-off, message edit, and reply quote appear immediately before network round-trip", async ({ page }) => {
+    const { apiMock } = await setupChatMocks(page, data);
+    await page.goto("/");
+    await waitForChat(page);
+
+    const lastMsg = page.locator(tid("message")).last();
+    await expect(lastMsg).toBeVisible({ timeout: 15_000 });
+
+    // 1. Thumbs-up reaction appears immediately before sendMessage completes
+    await lastMsg.hover();
+    await lastMsg.locator(".msg-smiley-trigger").click();
+    const quickBar = lastMsg.locator(tid("quick-emoji-bar"));
+    await expect(quickBar).toBeVisible();
+    await quickBar.locator("button.msg-emoji-btn", { hasText: "👍" }).click();
+
+    const thumbPill = lastMsg.locator("button", { hasText: "👍" });
+    await expect(thumbPill).toBeVisible({ timeout: 300 });
+    await expect(thumbPill).toContainText("1");
+
+    // Toggle thumbs-up off immediately
+    await thumbPill.click();
+    await expect(thumbPill).toHaveCount(0, { timeout: 300 });
+
+    // 2. Edit own message appears immediately with "edited" badge
+    const ownMsgId = await page.locator(tid("message")).filter({
+      hasText: "Just building some E2E tests.",
+    }).getAttribute("data-message-id");
+    const ownMsg = page.locator(
+      `${tid("message")}[data-message-id="${ownMsgId}"]`,
+    );
+    await ownMsg.hover();
+    await ownMsg.locator(".msg-kebab").click();
+    await ownMsg.getByRole("button", { name: "Edit" }).click();
+    const editInput = ownMsg.locator(tid("edit-message-input"));
+    await expect(editInput).toBeVisible();
+    await editInput.fill("Edited instantly with optimistic UI");
+    await editInput.press("Enter");
+    await expect(
+      ownMsg.getByText("Edited instantly with optimistic UI"),
+    ).toBeVisible({ timeout: 300 });
+    await expect(ownMsg.getByText("edited", { exact: true })).toBeVisible({
+      timeout: 300,
+    });
+
+    // 3. Reply quote appears immediately on optimistic sent message
+    const targetMsg = page.locator(tid("message")).first();
+    await targetMsg.hover();
+    await targetMsg.locator(".msg-reply-trigger").click();
+    const input = page.locator(tid("message-input"));
+    await input.fill("Optimistic reply with quote");
+    await input.press("Enter");
+    const sentBubble = page.locator(tid("message")).filter({
+      hasText: "Optimistic reply with quote",
+    });
+    await expect(sentBubble).toBeVisible({ timeout: 300 });
+    await expect(sentBubble).toContainText(data.messages[0].text, {
+      timeout: 300,
+    });
+
+    await pollSentMessages(apiMock, 4);
+  });
 });

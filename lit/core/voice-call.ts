@@ -355,6 +355,7 @@ export const makeCreateVoiceCall =
     const acceptCall = async () => {
       const callId = activeCallId;
       if (!params.getConversationKey() || !callId) return;
+      setState("connecting");
       try {
         localStream = await deps.getUserAudioStream();
         pc = await buildPc();
@@ -371,7 +372,6 @@ export const makeCreateVoiceCall =
         await currentPc.setLocalDescription(answer);
         await awaitIceGathering(currentPc);
         await sendCall("answer", callId, currentPc.localDescription?.sdp);
-        setState("connecting");
         startDurationTimer();
       } catch (e) {
         console.error(e);

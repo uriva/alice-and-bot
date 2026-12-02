@@ -509,3 +509,32 @@ Deno.test("connected-chat sidebar bottom row reserves 19px height so unread badg
   );
   assertEquals(Boolean(bottomRowMatch?.[0].includes("min-height:19px")), true);
 });
+
+Deno.test("connected-chat dispatches optimistic rename before network and reconciles edits, reactions, and locations", async () => {
+  const code = await Deno.readTextFile("./lit/components/connected-chat.ts");
+  const submitRenameMatch = code.match(
+    /private _submitRename = async[\s\S]*?\n {2}\};/,
+  );
+  const submitRenameBody = submitRenameMatch?.[0] ?? "";
+  const dispatchIdx = submitRenameBody.indexOf("conversation-renamed");
+  const awaitIdx = submitRenameBody.indexOf("await renameConversation");
+  assertEquals(dispatchIdx > 0 && dispatchIdx < awaitIdx, true);
+
+  const handleReactMatch = code.match(
+    /private _handleReact =[\s\S]*?\n {2}\};/,
+  );
+  assertEquals(
+    Boolean(handleReactMatch?.[0].includes("reconcileAfterSend")),
+    true,
+  );
+
+  const handleEditMatch = code.match(
+    /private _handleEdit =[\s\S]*?\n {2}\};/,
+  );
+  assertEquals(
+    Boolean(handleEditMatch?.[0].includes("reconcileAfterSend")),
+    true,
+  );
+
+  assertEquals(code.includes("notifyOptimisticConversationPreview("), true);
+});

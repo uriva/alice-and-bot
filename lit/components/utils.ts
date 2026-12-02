@@ -1,8 +1,12 @@
 import { empty, sortKey, unique } from "@uri/gamla";
-import type { DecipheredMessage } from "../../protocol/src/clientApi.ts";
+import type {
+  Attachment,
+  DecipheredMessage,
+} from "../../protocol/src/clientApi.ts";
 import type { Conversation } from "../core/subscriptions.ts";
 import { compactPublicKey } from "../core/subscriptions.ts";
 import type { EphemeralStreamEvent } from "../core/room.ts";
+import { attachmentsMatch } from "./optimistic.ts";
 import type {
   AbstracChatMessage,
   ActiveProgress,
@@ -10,6 +14,7 @@ import type {
   ActiveStream,
   DiffPart,
   EditHistoryEntry,
+  ReplyQuote,
   SuggestedMessage,
   TimelineEntry,
 } from "./types.ts";
@@ -892,6 +897,8 @@ export const createPendingOptimisticMessage = ({
   id,
   userId,
   text,
+  replyTo,
+  attachments,
   messages,
   streams,
   optimistic,
@@ -900,6 +907,8 @@ export const createPendingOptimisticMessage = ({
   id: string;
   userId: string;
   text: string;
+  replyTo?: ReplyQuote;
+  attachments?: Attachment[];
   messages: AbstracChatMessage[];
   streams: ActiveStream[];
   optimistic: PendingOptimisticMessage[];
@@ -911,10 +920,17 @@ export const createPendingOptimisticMessage = ({
     authorName: "",
     text,
     timestamp: nextOptimisticTimestamp(messages, streams, optimistic, now),
+    ...(replyTo ? { replyTo } : {}),
+    ...(attachments && !empty(attachments) ? { attachments } : {}),
   },
   knownRealIds: new Set(
     messages
-      .filter((m) => m.authorId === userId && m.text === text)
+      .filter(
+        (m) =>
+          m.authorId === userId &&
+          m.text === text &&
+          attachmentsMatch(attachments, m.attachments),
+      )
       .map((m) => m.id),
   ),
   minTimestamp: empty(messages)
@@ -937,6 +953,7 @@ export const pruneOptimisticMessages = (
       const matched = ownReal.find(
         (m) =>
           m.text === entry.msg.text &&
+          attachmentsMatch(entry.msg.attachments, m.attachments) &&
           !entry.knownRealIds.has(m.id) &&
           !consumedIds.has(m.id) &&
           m.timestamp >= entry.minTimestamp,

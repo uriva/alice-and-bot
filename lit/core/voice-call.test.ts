@@ -215,3 +215,44 @@ Deno.test("endCall handles sendCall rejection gracefully without leaking unhandl
   await ctrl.endCall();
   assertEquals(ctrl.getState(), "idle");
 });
+
+Deno.test("acceptCall transitions to connecting immediately before audio stream and answer resolve", async () => {
+  const sent: SentCall[] = [];
+  const changes: string[] = [];
+  const resolver: { release?: () => void } = {};
+  const deps = makeDeps(sent);
+  deps.getUserAudioStream = () =>
+    new Promise((resolve) => {
+      resolver.release = () => resolve(makeFakeStream());
+    });
+  const ctrl = makeCreateVoiceCall(deps)({
+    conversationId: "conv1",
+    credentials,
+    getConversationKey: () => "convkey",
+    getMessages: () => [
+      {
+        id: "m1",
+        type: "call",
+        callId: "c1",
+        action: "offer",
+        sdp: "v=0\r\nfake-offer",
+        publicSignKey: "other",
+        timestamp: 1_000_000,
+      } as DecipheredMessage,
+    ],
+    onChange: () => changes.push(ctrl.getState()),
+  });
+
+  ctrl.handleMessages();
+  assertEquals(ctrl.getState(), "ringing");
+
+  const acceptPromise = ctrl.acceptCall();
+  assertEquals(ctrl.getState(), "connecting");
+  assert(changes.includes("connecting"));
+
+  resolver.release?.();
+  await acceptPromise;
+  assertEquals(sent.length, 1);
+  assertEquals(sent[0].action, "answer");
+  ctrl.cleanup();
+});

@@ -468,6 +468,7 @@ export class ChatMessage extends LitElement {
     prev: { attribute: false },
     isOwn: { type: Boolean },
     onDecryptAttachment: { attribute: false },
+    localAttachmentUrls: { attribute: false },
     sessionStart: { type: Number },
     onEdit: { attribute: false },
     onReact: { attribute: false },
@@ -501,6 +502,7 @@ export class ChatMessage extends LitElement {
   declare prev: AbstracChatMessage | undefined;
   declare isOwn: boolean;
   declare onDecryptAttachment: ((url: string) => Promise<string>) | undefined;
+  declare localAttachmentUrls: ReadonlyMap<Attachment, string> | undefined;
   declare sessionStart: number;
   declare onEdit: ((newText: string) => void) | undefined;
   declare onReact: ((emoji: string, remove?: boolean) => void) | undefined;
@@ -1362,6 +1364,9 @@ export class ChatMessage extends LitElement {
                           .messageTimestamp="${timestamp}"
                           .sessionStart="${this.sessionStart}"
                           .onDecrypt="${this.onDecryptAttachment}"
+                          .localPreviewUrl="${this.localAttachmentUrls?.get(
+                            att,
+                          )}"
                           .selectedImageSrc="${this._selectedMedia?.type ===
                               "image"
                             ? this._selectedMedia.src

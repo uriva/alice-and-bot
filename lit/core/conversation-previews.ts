@@ -38,6 +38,7 @@ export type ConversationPreview = {
   authorPublicSignKey: string;
   updatedAt: number;
   empty?: boolean;
+  optimistic?: boolean;
   recentMessages?: RecentMessageMeta[];
   oldestFetchedTimestamp?: number;
   fetchedFullPage?: boolean;
@@ -471,6 +472,23 @@ export const notifyConversationMessages = (
   );
 };
 
+type OptimisticPreviewListener = (
+  conversationId: string,
+  message: DecipheredMessage,
+) => void;
+
+const optimisticPreviewListeners = new Set<OptimisticPreviewListener>();
+
+export const notifyOptimisticConversationPreview = (
+  conversationId: string,
+  message: DecipheredMessage,
+) => {
+  if (!conversationId) return;
+  optimisticPreviewListeners.forEach((listener) =>
+    listener(conversationId, message)
+  );
+};
+
 export const readCachedConversationPreviews = (
   publicSignKey: string,
   nowMs = Date.now(),
@@ -638,6 +656,7 @@ const samePreview = (
   a.authorPublicSignKey === b.authorPublicSignKey &&
   a.updatedAt === b.updatedAt &&
   Boolean(a.empty) === Boolean(b.empty) &&
+  Boolean(a.optimistic) === Boolean(b.optimistic) &&
   Boolean(a.fetchedFullPage) === Boolean(b.fetchedFullPage) &&
   a.oldestFetchedTimestamp === b.oldestFetchedTimestamp &&
   sameRecentMessages(a.recentMessages, b.recentMessages);
@@ -681,19 +700,25 @@ export const makeCreateConversationPreviewsManager = ({
   const knownUpdatedAt = new Map<string, number>();
   const state = { cancelled: false };
 
-  const emit = () => {
+  const emit = (persist = true) => {
     if (state.cancelled) return;
-    writeCache(publicSignKey, previews);
+    if (persist) {
+      const confirmed = Object.fromEntries(
+        Object.entries(previews).filter(([, p]) => !p.optimistic),
+      );
+      writeCache(publicSignKey, confirmed);
+    }
     onChange({ ...previews });
   };
 
   const applyPreview = (
     conversationId: string,
     preview: ConversationPreview,
+    persist = true,
   ) => {
     if (samePreview(previews[conversationId], preview)) return;
     previews[conversationId] = preview;
-    emit();
+    emit(persist);
   };
 
   const resolveKeyFor = (conversationId: string): Promise<string | null> => {
@@ -760,7 +785,9 @@ export const makeCreateConversationPreviewsManager = ({
         (decrypted) => {
           if (state.cancelled) return;
           const prev = previews[conversationId];
-          if (prev && prev.updatedAt > current.updatedAt) return;
+          if (prev && !prev.optimistic && prev.updatedAt > current.updatedAt) {
+            return;
+          }
           applyPreview(
             conversationId,
             withRecentMetadata({
@@ -852,6 +879,7 @@ export const makeCreateConversationPreviewsManager = ({
     if (basePreview.empty && existing && !existing.empty) return;
     if (
       !basePreview.empty && existing && !existing.empty &&
+      !existing.optimistic &&
       existing.timestamp > basePreview.timestamp
     ) {
       return;
@@ -863,6 +891,28 @@ export const makeCreateConversationPreviewsManager = ({
     applyPreview(conversationId, nextPreview);
   };
   liveMessagesListeners.add(onLiveMessages);
+
+  const onOptimisticPreview: OptimisticPreviewListener = (
+    conversationId,
+    message,
+  ) => {
+    if (state.cancelled) return;
+    const basePreview = extractLatestPreview([message], message.timestamp);
+    if (basePreview.empty) return;
+    const existing = previews[conversationId];
+    applyPreview(
+      conversationId,
+      {
+        ...basePreview,
+        optimistic: true,
+        ...(existing?.recentMessages
+          ? { recentMessages: existing.recentMessages }
+          : {}),
+      },
+      false,
+    );
+  };
+  optimisticPreviewListeners.add(onOptimisticPreview);
 
   const unsubSw = listenSwMessages((data) => {
     if (state.cancelled || !isSwPushMessage(data)) return;
@@ -930,6 +980,7 @@ export const makeCreateConversationPreviewsManager = ({
       unsubKeys();
       unsubSw();
       liveMessagesListeners.delete(onLiveMessages);
+      optimisticPreviewListeners.delete(onOptimisticPreview);
       queued.clear();
       inFlight.forEach((entry) => entry.cancel());
       inFlight.clear();

@@ -374,3 +374,19 @@ Deno.test(
     assertStringIncludes(chatBoxCode, "spinnerFadeIn");
   },
 );
+
+Deno.test(
+  "chat-box applies optimistic reactions, edits, reply quotes, locations, and attachments immediately",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    assertStringIncludes(chatBoxCode, "_optimisticReactions");
+    assertStringIncludes(chatBoxCode, "_optimisticEdits");
+    assertStringIncludes(chatBoxCode, "applyOptimisticReactions(");
+    assertStringIncludes(chatBoxCode, "applyOptimisticEdits(");
+    assertStringIncludes(chatBoxCode, "createLocalAttachment(");
+    assertStringIncludes(chatBoxCode, "this._handleReact(");
+    assertStringIncludes(chatBoxCode, "this._handleEdit(");
+  },
+);

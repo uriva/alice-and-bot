@@ -307,28 +307,26 @@ const toggleConversationMute = (conversationId: string) => {
 
 const togglePushNotifications = () => {
   if (!credentials || notificationPrefsState.busy) return;
+  const creds = credentials;
   const isCurrentlyActive = notificationPrefsState.pushStatus.subscribed &&
     notificationPrefsState.prefs.enabled;
-  notificationPrefsState.busy = true;
-  rerenderChat();
   if (isCurrentlyActive) {
-    toastPromise(disablePush(credentials), {
-      loading: "Disabling notifications\u2026",
-      success: "Notifications disabled",
-      error: formatPushError,
-    })
-      .then(() => {
-        updateNotificationPrefs({ enabled: false });
+    updateNotificationPrefs({ enabled: false });
+    showToast("Notifications disabled", "success");
+    disablePush(creds)
+      .catch((err) => {
+        updateNotificationPrefs({ enabled: true });
+        showToast(formatPushError(err), "error");
       })
-      .catch(() => {})
       .finally(() => {
-        notificationPrefsState.busy = false;
         refreshPushStatus();
         rerenderChat();
       });
     return;
   }
-  toastPromise(registerPush(credentials), {
+  notificationPrefsState.busy = true;
+  rerenderChat();
+  toastPromise(registerPush(creds), {
     loading: "Enabling notifications\u2026",
     success: "Notifications enabled",
     error: formatPushError,
@@ -456,7 +454,6 @@ let showArchived = false;
 
 let renameModalConvId: string | null = null;
 let renameModalInput = "";
-let renameModalSaving = false;
 let shortcutsModalOpen = false;
 let searchHighlightIndex = 0;
 let searchInputFocused = false;
@@ -588,6 +585,8 @@ const submitFolderModal = () => {
   const name = normalizeFolderName(folderModal.name);
   if (!name) return;
   const selectedIds = Array.from(folderModal.selectedConvIds);
+  const prevFolders = chatFolders;
+  const prevActiveFolderId = activeFolderId;
   if (folderModal.mode === "create") {
     const folderId = generateFolderId();
     const createdAt = Date.now();
@@ -616,6 +615,12 @@ const submitFolderModal = () => {
       credentials: creds,
     }).catch((error) => {
       console.error("Failed to save chat folder:", error);
+      chatFolders = prevFolders;
+      activeFolderId = prevActiveFolderId;
+      persistCachedFolders();
+      syncPreviewTargets();
+      showToast("Failed to create folder", "error");
+      rerenderChat();
     });
     return;
   }
@@ -645,12 +650,19 @@ const submitFolderModal = () => {
     credentials: creds,
   }).catch((error) => {
     console.error("Failed to update chat folder:", error);
+    chatFolders = prevFolders;
+    persistCachedFolders();
+    syncPreviewTargets();
+    showToast("Failed to update folder", "error");
+    rerenderChat();
   });
 };
 
 const deleteFolder = (folderId: string) => {
   if (!credentials) return;
   const creds = credentials;
+  const prevFolders = chatFolders;
+  const prevActiveFolderId = activeFolderId;
   const target = chatFolders.find((f) => f.id === folderId);
   chatFolders = chatFolders.filter((f) => f.id !== folderId);
   if (activeFolderId === folderId) activeFolderId = null;
@@ -671,12 +683,19 @@ const deleteFolder = (folderId: string) => {
   rerenderChat();
   deleteChatFolderInDb({ folderId, credentials: creds }).catch((error) => {
     console.error("Failed to delete chat folder:", error);
+    chatFolders = prevFolders;
+    activeFolderId = prevActiveFolderId;
+    persistCachedFolders();
+    syncPreviewTargets();
+    showToast("Failed to delete folder", "error");
+    rerenderChat();
   });
 };
 
 const toggleConversationFolder = (folderId: string, conversationId: string) => {
   if (!credentials) return;
   const creds = credentials;
+  const prevFolders = chatFolders;
   const target = chatFolders.find((f) => f.id === folderId);
   if (!target) return;
   const currentlyIn = isConversationInFolder(target, conversationId);
@@ -699,12 +718,18 @@ const toggleConversationFolder = (folderId: string, conversationId: string) => {
     credentials: creds,
   }).catch((error) => {
     console.error("Failed to update folder membership:", error);
+    chatFolders = prevFolders;
+    persistCachedFolders();
+    syncPreviewTargets();
+    showToast("Failed to update folder", "error");
+    rerenderChat();
   });
 };
 
 const addSelectedChatsToFolder = (folderId: string) => {
   if (!credentials) return;
   const creds = credentials;
+  const prevFolders = chatFolders;
   const target = chatFolders.find((f) => f.id === folderId);
   const selected = selectedVisibleConversations();
   if (!target || selected.length === 0) {
@@ -731,15 +756,22 @@ const addSelectedChatsToFolder = (folderId: string) => {
     "success",
   );
   rerenderChat();
-  toAdd.forEach((conversationId) => {
-    setConversationFolderMembershipInDb({
-      folderId,
-      conversationId,
-      member: true,
-      credentials: creds,
-    }).catch((error) => {
-      console.error("Failed to add chat to folder:", error);
-    });
+  Promise.all(
+    toAdd.map((conversationId) =>
+      setConversationFolderMembershipInDb({
+        folderId,
+        conversationId,
+        member: true,
+        credentials: creds,
+      })
+    ),
+  ).catch((error) => {
+    console.error("Failed to add chat to folder:", error);
+    chatFolders = prevFolders;
+    persistCachedFolders();
+    syncPreviewTargets();
+    showToast("Failed to add to folder", "error");
+    rerenderChat();
   });
 };
 
@@ -942,6 +974,8 @@ const archiveConversation = (conversationId: string) => {
   const profileId = yourKeyProfile?.id;
   if (!profileId) return;
   const creds = credentials ?? undefined;
+  const prevConversations = conversations;
+  const prevSelected = selectedConversation;
   const conv = conversations?.find((c) => c.id === conversationId);
   const wasPinned = conv ? isPinned(conv) : false;
   if (conversations && creds) {
@@ -956,6 +990,11 @@ const archiveConversation = (conversationId: string) => {
     );
     writeCachedConversations(creds.publicSignKey, conversations);
   }
+  if (selectedConversation === conversationId) {
+    selectedConversation = null;
+  }
+  syncPreviewTargets();
+  rerenderChat();
   ensureInstantAuth(creds).then(() =>
     accessDb().transact([
       tx.identities[profileId].link({
@@ -971,18 +1010,20 @@ const archiveConversation = (conversationId: string) => {
     ])
   ).catch((error) => {
     console.error("Failed to archive conversation:", error);
+    conversations = prevConversations;
+    selectedConversation = prevSelected;
+    if (creds) writeCachedConversations(creds.publicSignKey, conversations);
+    syncPreviewTargets();
+    showToast("Failed to archive chat", "error");
+    rerenderChat();
   });
-  if (selectedConversation === conversationId) {
-    selectedConversation = null;
-  }
-  syncPreviewTargets();
-  rerenderChat();
 };
 
 const unarchiveConversation = (conversationId: string) => {
   const profileId = yourKeyProfile?.id;
   if (!profileId) return;
   const creds = credentials ?? undefined;
+  const prevConversations = conversations;
   if (conversations && creds) {
     conversations = sortConversations(
       conversations.map((c) =>
@@ -991,6 +1032,8 @@ const unarchiveConversation = (conversationId: string) => {
     );
     writeCachedConversations(creds.publicSignKey, conversations);
   }
+  syncPreviewTargets();
+  rerenderChat();
   ensureInstantAuth(creds).then(() =>
     accessDb().transact(
       tx.identities[profileId].unlink({
@@ -999,9 +1042,12 @@ const unarchiveConversation = (conversationId: string) => {
     )
   ).catch((error) => {
     console.error("Failed to unarchive conversation:", error);
+    conversations = prevConversations;
+    if (creds) writeCachedConversations(creds.publicSignKey, conversations);
+    syncPreviewTargets();
+    showToast("Failed to unarchive chat", "error");
+    rerenderChat();
   });
-  syncPreviewTargets();
-  rerenderChat();
 };
 
 const pinConversation = (conversationId: string) => {
@@ -1094,14 +1140,11 @@ let yourKeyProfile: {
 let yourKeyProfileUnsub: (() => void) | null = null;
 let yourKeyNameInput = "";
 let yourKeyAliasInput = "";
-let yourKeySavingName = false;
-let yourKeySavingAlias = false;
 let yourKeyNameStatus: { type: "success" | "error"; message: string } | null =
   null;
 let yourKeyAliasStatus: { type: "success" | "error"; message: string } | null =
   null;
 let yourKeyPriceTagInput = "0";
-let yourKeySavingPrice = false;
 let yourKeyPriceStatus: { type: "success" | "error"; message: string } | null =
   null;
 let yourKeyBalanceData: {
@@ -2337,7 +2380,6 @@ const closeSmallSvg = html`
 const openRenameModal = (convId: string, currentTitle: string) => {
   renameModalConvId = convId;
   renameModalInput = currentTitle;
-  renameModalSaving = false;
   rerenderChat();
   const input = document.getElementById("landing-rename-input");
   if (input instanceof HTMLInputElement) {
@@ -2348,46 +2390,43 @@ const openRenameModal = (convId: string, currentTitle: string) => {
 
 const closeRenameModal = () => {
   renameModalConvId = null;
-  renameModalSaving = false;
   rerenderChat();
 };
 
-const submitRenameModal = async () => {
+const submitRenameModal = () => {
   const trimmed = renameModalInput.trim();
   const convId = renameModalConvId;
-  if (!trimmed || !convId || !credentials || renameModalSaving) return;
-  renameModalSaving = true;
-  rerenderChat();
+  const creds = credentials;
+  if (!trimmed || !convId || !creds) return;
   const prevConversations = conversations;
   if (conversations) {
     conversations = conversations.map((c) =>
       c.id === convId ? { ...c, title: trimmed } : c
     );
+    writeCachedConversations(creds.publicSignKey, conversations);
   }
-  try {
-    await toastPromise(
-      (async () => {
-        const res = await renameConversation({
-          conversationId: convId,
-          title: trimmed,
-          credentials: credentials!,
-        });
-        if (!res.success) throw new Error(res.error);
-        return res;
-      })(),
-      {
-        loading: "Renaming chat\u2026",
-        success: "Chat renamed",
-        error: "Failed to rename chat",
-      },
-    );
-    renameModalConvId = null;
-  } catch (_e) {
-    conversations = prevConversations;
-  } finally {
-    renameModalSaving = false;
-    rerenderChat();
-  }
+  renameModalConvId = null;
+  showToast("Chat renamed", "success");
+  rerenderChat();
+  renameConversation({
+    conversationId: convId,
+    title: trimmed,
+    credentials: creds,
+  })
+    .then((res) => {
+      if (res.success) return;
+      conversations = prevConversations;
+      writeCachedConversations(creds.publicSignKey, conversations);
+      showToast("Failed to rename chat", "error");
+      rerenderChat();
+    })
+    .catch((err) => {
+      console.error("Failed to rename chat:", err);
+      conversations = prevConversations;
+      writeCachedConversations(creds.publicSignKey, conversations);
+      showToast("Failed to rename chat", "error");
+      rerenderChat();
+    });
 };
 
 const closeShortcutsModal = () => {
@@ -3906,10 +3945,10 @@ const renameModalTemplate = () =>
             <button
               type="button"
               class="${buttonClass("default", "default", "flex-1")}"
-              ?disabled="${renameModalSaving || !renameModalInput.trim()}"
+              ?disabled="${!renameModalInput.trim()}"
               @click="${submitRenameModal}"
             >
-              ${renameModalSaving ? "Saving..." : "Save"}
+              Save
             </button>
           </div>
         </div>
@@ -5480,107 +5519,140 @@ const yourKey = () => {
   }
   const publicSignKey = credentials.publicSignKey;
 
-  const onSaveName = async () => {
+  const onSaveName = () => {
     const trimmed = yourKeyNameInput.trim();
+    const creds = credentials;
+    if (!creds) return;
     if (!trimmed) {
       yourKeyNameStatus = { type: "error", message: "Name can't be empty" };
       rerenderChat();
       return;
     }
-    yourKeySavingName = true;
-    yourKeyNameStatus = null;
+    const prevProfile = yourKeyProfile;
+    const prevCachedName = nameCache.get(publicSignKey);
+    yourKeyProfile = yourKeyProfile
+      ? { ...yourKeyProfile, name: trimmed }
+      : { name: trimmed };
+    nameCache.set(publicSignKey, trimmed.split("@")[0]);
+    yourKeyNameStatus = { type: "success", message: "Name saved" };
     rerenderChat();
-    try {
-      const res = await setName({ name: trimmed, credentials: credentials! });
-      yourKeySavingName = false;
-      if (res.success) {
-        yourKeyNameStatus = { type: "success", message: "Name saved" };
-        setTimeout(() => {
-          yourKeyNameStatus = null;
-          rerenderChat();
-        }, 2000);
-      } else {
+    setTimeout(() => {
+      if (yourKeyNameStatus?.type === "success") {
+        yourKeyNameStatus = null;
+        rerenderChat();
+      }
+    }, 2000);
+    setName({ name: trimmed, credentials: creds })
+      .then((res) => {
+        if (res.success) return;
+        yourKeyProfile = prevProfile;
+        if (prevCachedName !== undefined) {
+          nameCache.set(publicSignKey, prevCachedName);
+        }
         const message = res.error === "invalid-name"
           ? "Invalid name (max 50 characters)"
           : res.error === "not-found"
           ? "Identity not found"
           : "Authentication failed";
         yourKeyNameStatus = { type: "error", message };
-      }
-    } catch (_e) {
-      yourKeySavingName = false;
-      yourKeyNameStatus = { type: "error", message: "Failed to save name" };
-    }
-    rerenderChat();
+        rerenderChat();
+      })
+      .catch(() => {
+        yourKeyProfile = prevProfile;
+        if (prevCachedName !== undefined) {
+          nameCache.set(publicSignKey, prevCachedName);
+        }
+        yourKeyNameStatus = { type: "error", message: "Failed to save name" };
+        rerenderChat();
+      });
   };
 
-  const onSaveAlias = async () => {
+  const onSaveAlias = () => {
     const trimmed = yourKeyAliasInput.trim();
+    const creds = credentials;
+    if (!creds) return;
     if (!trimmed) {
       yourKeyAliasStatus = { type: "error", message: "Alias can't be empty" };
       rerenderChat();
       return;
     }
-    yourKeySavingAlias = true;
-    yourKeyAliasStatus = null;
+    const normalized = trimmed.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(
+      0,
+      15,
+    );
+    const prevProfile = yourKeyProfile;
+    yourKeyProfile = yourKeyProfile
+      ? { ...yourKeyProfile, alias: normalized }
+      : { alias: normalized };
+    yourKeyAliasInput = normalized;
+    yourKeyAliasStatus = { type: "success", message: "Alias saved" };
     rerenderChat();
-    try {
-      const res = await setAlias({ alias: trimmed, credentials: credentials! });
-      yourKeySavingAlias = false;
-      if (res.success) {
-        yourKeyAliasStatus = { type: "success", message: "Alias saved" };
-        yourKeyAliasInput = trimmed.toLowerCase().replace(/[^a-z0-9_]/g, "")
-          .slice(0, 15);
-        setTimeout(() => {
-          yourKeyAliasStatus = null;
-          rerenderChat();
-        }, 2000);
-      } else {
-        let message = "Failed to set alias";
-        if (res.error === "alias-taken") message = "Alias already taken";
-        if (res.error === "invalid-alias") message = "Invalid alias";
-        if (res.error === "not-found") message = "Identity not found";
-        if (res.error === "invalid-auth") message = "Authentication failed";
-        yourKeyAliasStatus = { type: "error", message };
+    setTimeout(() => {
+      if (yourKeyAliasStatus?.type === "success") {
+        yourKeyAliasStatus = null;
+        rerenderChat();
       }
-    } catch (_e) {
-      yourKeySavingAlias = false;
-      yourKeyAliasStatus = { type: "error", message: "Failed to set alias" };
-    }
-    rerenderChat();
+    }, 2000);
+    setAlias({ alias: trimmed, credentials: creds })
+      .then((res) => {
+        if (res.success) return;
+        yourKeyProfile = prevProfile;
+        const message = res.error === "alias-taken"
+          ? "Alias already taken"
+          : res.error === "invalid-alias"
+          ? "Invalid alias"
+          : res.error === "not-found"
+          ? "Identity not found"
+          : res.error === "invalid-auth"
+          ? "Authentication failed"
+          : "Failed to set alias";
+        yourKeyAliasStatus = { type: "error", message };
+        rerenderChat();
+      })
+      .catch(() => {
+        yourKeyProfile = prevProfile;
+        yourKeyAliasStatus = { type: "error", message: "Failed to set alias" };
+        rerenderChat();
+      });
   };
 
-  const onSavePrice = async () => {
+  const onSavePrice = () => {
+    const creds = credentials;
+    if (!creds) return;
     const val = parseFloat(yourKeyPriceTagInput);
     if (isNaN(val) || val < 0) {
       yourKeyPriceStatus = { type: "error", message: "Invalid price" };
       rerenderChat();
       return;
     }
-    yourKeySavingPrice = true;
-    yourKeyPriceStatus = null;
-    rerenderChat();
     const priceTagCents = Math.round(val * 100);
-    try {
-      const res = await setPriceTagSigned({
-        priceTag: priceTagCents,
-        credentials: credentials!,
-      });
-      yourKeySavingPrice = false;
-      if (res.success) {
-        yourKeyPriceStatus = { type: "success", message: "Price saved" };
-        setTimeout(() => {
-          yourKeyPriceStatus = null;
-          rerenderChat();
-        }, 2000);
-      } else {
-        yourKeyPriceStatus = { type: "error", message: "Failed to save price" };
-      }
-    } catch (_e) {
-      yourKeySavingPrice = false;
-      yourKeyPriceStatus = { type: "error", message: "Failed to save price" };
-    }
+    const prevProfile = yourKeyProfile;
+    yourKeyProfile = yourKeyProfile
+      ? { ...yourKeyProfile, priceTag: priceTagCents }
+      : { priceTag: priceTagCents };
+    yourKeyPriceStatus = { type: "success", message: "Price saved" };
     rerenderChat();
+    setTimeout(() => {
+      if (yourKeyPriceStatus?.type === "success") {
+        yourKeyPriceStatus = null;
+        rerenderChat();
+      }
+    }, 2000);
+    setPriceTagSigned({
+      priceTag: priceTagCents,
+      credentials: creds,
+    })
+      .then((res) => {
+        if (res.success) return;
+        yourKeyProfile = prevProfile;
+        yourKeyPriceStatus = { type: "error", message: "Failed to save price" };
+        rerenderChat();
+      })
+      .catch(() => {
+        yourKeyProfile = prevProfile;
+        yourKeyPriceStatus = { type: "error", message: "Failed to save price" };
+        rerenderChat();
+      });
   };
 
   const onDeposit = async () => {
@@ -5704,15 +5776,13 @@ const yourKey = () => {
                     onSaveName();
                   }
                 }}"
-                ?disabled="${yourKeySavingName}"
               />
               <button
                 type="button"
                 class="${buttonClass("secondary", "sm", "px-4 shrink-0")}"
-                ?disabled="${yourKeySavingName}"
                 @click="${onSaveName}"
               >
-                ${yourKeySavingName ? "Saving..." : "Save"}
+                Save
               </button>
             </div>
             ${statusBadge(yourKeyNameStatus)}
@@ -5740,20 +5810,14 @@ const yourKey = () => {
                       onSaveAlias();
                     }
                   }}"
-                  ?disabled="${yourKeySavingAlias}"
                 />
               </div>
               <button
                 type="button"
                 class="${buttonClass("secondary", "sm", "px-4 shrink-0")}"
-                ?disabled="${yourKeySavingAlias}"
                 @click="${onSaveAlias}"
               >
-                ${yourKeySavingAlias
-                  ? "Saving..."
-                  : yourKeyProfile?.alias
-                  ? "Update"
-                  : "Set"}
+                ${yourKeyProfile?.alias ? "Update" : "Set"}
               </button>
             </div>
             ${statusBadge(yourKeyAliasStatus)}
@@ -5834,10 +5898,9 @@ const yourKey = () => {
                   <button
                     type="button"
                     class="${buttonClass("secondary", "sm", "px-4 shrink-0")}"
-                    ?disabled="${yourKeySavingPrice}"
                     @click="${onSavePrice}"
                   >
-                    ${yourKeySavingPrice ? "Saving..." : "Save"}
+                    Save
                   </button>
                 </div>
                 ${statusBadge(yourKeyPriceStatus)}
@@ -6672,10 +6735,26 @@ const chatPanelTemplate = () => {
         ? openChatUnreadBanner.readAtBeforeOpen
         : undefined}"
       .otherUnreadCount="${otherUnreadCount}"
-      @message-sent="${() => {
-        if (selectedConversation) {
-          markConversationAsRead(selectedConversation);
-          if (openChatUnreadBanner?.conversationId === selectedConversation) {
+      @message-sent="${(e: Event) => {
+        const detail = e instanceof CustomEvent ? e.detail : undefined;
+        const sentConvId = typeof detail?.conversationId === "string"
+          ? detail.conversationId
+          : selectedConversation;
+        const sentTs = typeof detail?.timestamp === "number"
+          ? detail.timestamp
+          : Date.now();
+        if (sentConvId) {
+          if (conversations) {
+            conversations = sortConversations(
+              conversations.map((c) =>
+                c.id === sentConvId
+                  ? { ...c, updatedAt: Math.max(c.updatedAt ?? 0, sentTs) }
+                  : c
+              ),
+            );
+          }
+          markConversationAsRead(sentConvId, sentTs);
+          if (openChatUnreadBanner?.conversationId === sentConvId) {
             openChatUnreadBanner = null;
           }
         }
@@ -6685,13 +6764,20 @@ const chatPanelTemplate = () => {
         rerenderChat();
       }}"
       @conversation-renamed="${(e: Event) => {
-        const detail = (e as CustomEvent).detail as
-          | { conversationId?: string; title?: string }
-          | undefined;
-        if (detail?.conversationId && detail?.title && conversations) {
+        const detail = e instanceof CustomEvent ? e.detail : undefined;
+        if (
+          typeof detail?.conversationId === "string" &&
+          typeof detail?.title === "string" &&
+          conversations
+        ) {
+          const convId = detail.conversationId;
+          const nextTitle = detail.title;
           conversations = conversations.map((c) =>
-            c.id === detail.conversationId ? { ...c, title: detail.title! } : c
+            c.id === convId ? { ...c, title: nextTitle } : c
           );
+          if (credentials) {
+            writeCachedConversations(credentials.publicSignKey, conversations);
+          }
           rerenderChat();
         }
       }}"

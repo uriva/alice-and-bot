@@ -191,6 +191,7 @@ export class ChatAttachment extends LitElement {
     messageTimestamp: { type: Number },
     sessionStart: { type: Number },
     onDecrypt: { attribute: false },
+    localPreviewUrl: { attribute: false },
     selectedImageSrc: {},
     longPressActive: { type: Boolean },
     _decryptedUrl: { state: true },
@@ -207,6 +208,7 @@ export class ChatAttachment extends LitElement {
   declare messageTimestamp: number;
   declare sessionStart: number;
   declare onDecrypt: ((url: string) => Promise<string>) | undefined;
+  declare localPreviewUrl: string | undefined;
   declare selectedImageSrc: string | undefined;
   declare longPressActive: boolean;
   declare private _decryptedUrl: string | null;
@@ -222,6 +224,7 @@ export class ChatAttachment extends LitElement {
     this.isOwn = false;
     this.messageTimestamp = 0;
     this.sessionStart = 0;
+    this.localPreviewUrl = undefined;
     this.selectedImageSrc = undefined;
     this.longPressActive = false;
     this._decryptedUrl = null;
@@ -275,9 +278,16 @@ export class ChatAttachment extends LitElement {
     }
   }
 
+  private get _mediaUrl(): string | null {
+    return this._decryptedUrl ??
+      (this.localPreviewUrl && isSafeDecryptedMediaUrl(this.localPreviewUrl)
+        ? this.localPreviewUrl
+        : null);
+  }
+
   private _maybeAutoDecrypt() {
     if (
-      !this.onDecrypt || this._decryptedUrl || this._expired || this._failed
+      !this.onDecrypt || this._mediaUrl || this._expired || this._failed
     ) {
       return;
     }
@@ -310,11 +320,13 @@ export class ChatAttachment extends LitElement {
       return expiredAttachmentHtml(attachment, isDark);
     }
 
+    const mediaUrl = this._mediaUrl;
+
     if (attachment.type === "audio") {
-      return this._decryptedUrl
+      return mediaUrl
         ? html`
           <chat-audio-player
-            .src="${this._decryptedUrl}"
+            .src="${mediaUrl}"
             .isDark="${isDark}"
             .fallbackDuration="${attachment.duration ?? 0}"
             .primaryColor="${primaryColor}"
@@ -355,18 +367,18 @@ export class ChatAttachment extends LitElement {
     }
 
     if (attachment.type === "image") {
-      const isSelected = this._decryptedUrl &&
-        this._decryptedUrl === this.selectedImageSrc;
+      const isSelected = mediaUrl &&
+        mediaUrl === this.selectedImageSrc;
       const highlightAnim = isDark
         ? "msg-highlight-dark"
         : "msg-highlight-light";
       const selectedShadow = isDark
         ? "0 0 0 1px rgba(255,255,255,0.18),0 14px 36px rgba(0,0,0,0.62)"
         : "0 0 0 1px rgba(24,23,21,0.08),0 12px 32px rgba(24,23,21,0.22)";
-      return this._decryptedUrl
+      return mediaUrl
         ? html`
           <img
-            src="${this._decryptedUrl}"
+            src="${mediaUrl}"
             alt="${attachment.name}"
             style="max-width:100%;border-radius:8px;cursor:pointer;transition:box-shadow .22s ease,filter .22s ease${isSelected
               ? `;box-shadow:${selectedShadow}`
@@ -385,10 +397,10 @@ export class ChatAttachment extends LitElement {
     }
 
     if (attachment.type === "video") {
-      return this._decryptedUrl
+      return mediaUrl
         ? html`
           <chat-video-player
-            .src="${this._decryptedUrl}"
+            .src="${mediaUrl}"
             .isDark="${isDark}"
             .name="${attachment.name}"
           ></chat-video-player>
@@ -404,9 +416,9 @@ export class ChatAttachment extends LitElement {
 
     return html`
       <a
-        href="${this._decryptedUrl ?? "#"}"
+        href="${mediaUrl ?? "#"}"
         @click="${async (e: Event) => {
-          if (!this._decryptedUrl && this.onDecrypt) {
+          if (!mediaUrl && this.onDecrypt) {
             e.preventDefault();
             await this._handleDecrypt();
           }

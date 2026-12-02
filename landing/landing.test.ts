@@ -62,3 +62,44 @@ Deno.test("index.html does not include render-blocking @tailwindcss/browser CDN 
   const indexHtml = await Deno.readTextFile(indexUrl);
   assertFalse(indexHtml.includes("@tailwindcss/browser"));
 });
+
+Deno.test("messenger chat performs optimistic rename modal and settings saves with rollback on error", async () => {
+  const chatTs = await Deno.readTextFile(chatTsUrl);
+  const renameModalMatch = chatTs.match(
+    /const submitRenameModal =[\s\S]*?\n\};/,
+  );
+  const renameBody = renameModalMatch?.[0] ?? "";
+  const closeIdx = renameBody.indexOf("renameModalConvId = null");
+  const callIdx = renameBody.indexOf("renameConversation(");
+  assertEquals(closeIdx > 0 && closeIdx < callIdx, true);
+
+  const saveNameMatch = chatTs.match(
+    /const onSaveName =[\s\S]*?\n {2}\};/,
+  );
+  const saveNameBody = saveNameMatch?.[0] ?? "";
+  const nameOptimisticIdx = saveNameBody.indexOf("yourKeyProfile =");
+  const nameCallIdx = saveNameBody.indexOf("setName(");
+  assertEquals(nameOptimisticIdx > 0 && nameOptimisticIdx < nameCallIdx, true);
+
+  const saveAliasMatch = chatTs.match(
+    /const onSaveAlias =[\s\S]*?\n {2}\};/,
+  );
+  const saveAliasBody = saveAliasMatch?.[0] ?? "";
+  const aliasOptimisticIdx = saveAliasBody.indexOf("yourKeyProfile =");
+  const aliasCallIdx = saveAliasBody.indexOf("setAlias(");
+  assertEquals(
+    aliasOptimisticIdx > 0 && aliasOptimisticIdx < aliasCallIdx,
+    true,
+  );
+
+  const savePriceMatch = chatTs.match(
+    /const onSavePrice =[\s\S]*?\n {2}\};/,
+  );
+  const savePriceBody = savePriceMatch?.[0] ?? "";
+  const priceOptimisticIdx = savePriceBody.indexOf("yourKeyProfile =");
+  const priceCallIdx = savePriceBody.indexOf("setPriceTagSigned(");
+  assertEquals(
+    priceOptimisticIdx > 0 && priceOptimisticIdx < priceCallIdx,
+    true,
+  );
+});

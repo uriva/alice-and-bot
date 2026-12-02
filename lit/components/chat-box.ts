@@ -1,6 +1,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { empty, map, nonempty } from "@uri/gamla";
+import type { Attachment } from "../../protocol/src/clientApi.ts";
 import { maxTextLength } from "../../protocol/src/attachmentLimits.ts";
 import { findUnreadDividerInfo } from "../core/unread-state.ts";
 import {
@@ -71,9 +72,25 @@ import type {
   ActiveSpinner,
   ActiveStream,
   CustomColors,
+  ReplyQuote,
   SuggestedMessage,
   TimelineEntry,
 } from "./types.ts";
+import {
+  applyOptimisticEdits,
+  applyOptimisticReactions,
+  createLocalAttachment,
+  enqueueOptimisticEdit,
+  enqueueOptimisticReaction,
+  type PendingOptimisticEdit,
+  type PendingOptimisticReaction,
+  pruneOptimisticEdits,
+  pruneOptimisticReactions,
+  rollbackOptimisticEditForMessage,
+  rollbackOptimisticReactionForTarget,
+  settleOptimisticEdit,
+  settleOptimisticReaction,
+} from "./optimistic.ts";
 import {
   buildTimeline,
   charCountThreshold,
@@ -759,6 +776,8 @@ export class ChatBox extends LitElement {
     _isRecordingLocked: { state: true },
     _swipeOffset: { state: true },
     _optimisticMessages: { state: true },
+    _optimisticReactions: { state: true },
+    _optimisticEdits: { state: true },
     _isSending: { state: true },
     _sendingType: { state: true },
     _fetchingMore: { state: true },
@@ -782,7 +801,7 @@ export class ChatBox extends LitElement {
   declare canLoadMore: boolean;
   declare loadMore: () => void;
   declare userId: string;
-  declare onSend: (input: string, replyTo?: string) => void;
+  declare onSend: (input: string, replyTo?: string) => void | Promise<unknown>;
   declare onSendWithAttachments:
     | ((
       input: string,
@@ -822,14 +841,22 @@ export class ChatBox extends LitElement {
   declare onEndCall: (() => void) | undefined;
   declare onToggleMute: (() => void) | undefined;
   declare onEdit:
-    | ((messageId: string, newText: string) => void)
+    | ((messageId: string, newText: string) => void | Promise<unknown>)
     | undefined;
   declare onReact:
-    | ((messageId: string, emoji: string, remove?: boolean) => void)
+    | ((
+      messageId: string,
+      emoji: string,
+      remove?: boolean,
+    ) => void | Promise<unknown>)
     | undefined;
   declare onAvatarClick: ((authorId: string) => void) | undefined;
   declare onSendLocation:
-    | ((lat: number, lng: number, label?: string) => void)
+    | ((
+      lat: number,
+      lng: number,
+      label?: string,
+    ) => void | Promise<unknown>)
     | undefined;
   declare activeSpinners: ActiveSpinner[];
   declare activeProgress: ActiveProgress[];
@@ -853,6 +880,8 @@ export class ChatBox extends LitElement {
   declare private _isRecordingLocked: boolean;
   declare private _swipeOffset: { x: number; y: number };
   declare private _optimisticMessages: PendingOptimisticMessage[];
+  declare private _optimisticReactions: PendingOptimisticReaction[];
+  declare private _optimisticEdits: PendingOptimisticEdit[];
   declare private _isSending: boolean;
   declare private _sendingType: "audio" | "image" | "file" | null;
   declare private _fetchingMore: boolean;
@@ -906,6 +935,8 @@ export class ChatBox extends LitElement {
     this._isRecordingLocked = false;
     this._swipeOffset = { x: 0, y: 0 };
     this._optimisticMessages = [];
+    this._optimisticReactions = [];
+    this._optimisticEdits = [];
     this._isSending = false;
     this._sendingType = null;
     this._fetchingMore = false;
@@ -923,6 +954,7 @@ export class ChatBox extends LitElement {
   private _messagesContainerEl: HTMLDivElement | null = null;
   private _appliedInitialInput = "";
   private _optimisticSeq = 0;
+  private _localAttachmentUrls = new Map<Attachment, string>();
   private _consumedQuickReplyEntryIds = new Set<string>();
   private _contentEl: HTMLDivElement | null = null;
   private _inputEl: HTMLTextAreaElement | null = null;
@@ -1017,6 +1049,49 @@ export class ChatBox extends LitElement {
     }
     this._removeAttachOutside();
     if (this._recordingInterval) clearInterval(this._recordingInterval);
+    this._revokeAllLocalAttachmentUrls();
+  }
+
+  private _revokeAttachments(attachments?: readonly Attachment[]) {
+    (attachments ?? []).forEach((att) => {
+      const url = this._localAttachmentUrls.get(att);
+      if (url) {
+        URL.revokeObjectURL(url);
+        this._localAttachmentUrls.delete(att);
+      }
+    });
+  }
+
+  private _revokeAllLocalAttachmentUrls() {
+    this._localAttachmentUrls.forEach((url) => URL.revokeObjectURL(url));
+    this._localAttachmentUrls.clear();
+  }
+
+  private _clearOptimisticState() {
+    this._revokeAllLocalAttachmentUrls();
+    if (!empty(this._optimisticMessages)) this._optimisticMessages = [];
+    if (!empty(this._optimisticReactions)) this._optimisticReactions = [];
+    if (!empty(this._optimisticEdits)) this._optimisticEdits = [];
+  }
+
+  private _ownDisplayName(): string {
+    return this.participants.find((p) => p.publicSignKey === this.userId)
+      ?.name ?? "";
+  }
+
+  private _effectiveMessages(): AbstracChatMessage[] {
+    const edited = applyOptimisticEdits(this.messages, this._optimisticEdits);
+    const reacted = applyOptimisticReactions(
+      edited,
+      this._optimisticReactions,
+      this.userId,
+      this._ownDisplayName(),
+    );
+    return mergeOptimisticMessages(
+      reacted,
+      this._optimisticMessages,
+      this.userId,
+    );
   }
 
   private _messageComponents(): ChatMessage[] {
@@ -1571,9 +1646,7 @@ export class ChatBox extends LitElement {
           this._recordingDuration = 0;
           if (this.onSendWithAttachments) {
             this._pendingAudioMessageCount = this.messages.length;
-            this._sendingType = "audio";
-            this._isSending = true;
-            await this.onSendWithAttachments(
+            await this._sendOptimisticAttachments(
               "",
               [file],
               capturedDuration > 0 ? capturedDuration : 1,
@@ -1581,9 +1654,6 @@ export class ChatBox extends LitElement {
           }
         } catch (err) {
           console.error("Failed to send audio recording", err);
-        } finally {
-          this._isSending = false;
-          this._sendingType = null;
         }
       };
       recorder.start(100);
@@ -1606,27 +1676,143 @@ export class ChatBox extends LitElement {
     this._textareaOverflow = overflow;
   }
 
-  private _enqueueOptimisticMessage = (text: string) => {
+  private _enqueueOptimisticMessage = (
+    text: string,
+    options?: { replyTo?: ReplyQuote; attachments?: Attachment[] },
+  ): string => {
     this._optimisticSeq += 1;
+    const id = `optimistic-${Date.now()}-${this._optimisticSeq}`;
     this._optimisticMessages = [
       ...this._optimisticMessages,
       createPendingOptimisticMessage({
-        id: `optimistic-${Date.now()}-${this._optimisticSeq}`,
+        id,
         userId: this.userId,
         text,
+        replyTo: options?.replyTo,
+        attachments: options?.attachments,
         messages: this.messages,
         streams: this.activeStreams,
         optimistic: this._optimisticMessages,
       }),
     ];
+    return id;
   };
 
-  private _sendOptimisticMessage = async (text: string) => {
-    this._enqueueOptimisticMessage(text);
+  private _removeOptimisticMessage = (id: string) => {
+    const removed = this._optimisticMessages.find((o) => o.msg.id === id);
+    if (!removed) return;
+    this._revokeAttachments(removed.msg.attachments);
+    this._optimisticMessages = this._optimisticMessages.filter(
+      (o) => o.msg.id !== id,
+    );
+  };
+
+  private _handleReact = (
+    messageId: string,
+    emoji: string,
+    remove?: boolean,
+  ) => {
+    if (!this.onReact || messageId.startsWith("optimistic-")) return;
+    this._optimisticSeq += 1;
+    const id = `opt-react-${Date.now()}-${this._optimisticSeq}`;
+    this._optimisticReactions = enqueueOptimisticReaction(
+      this._optimisticReactions,
+      { id, messageId, emoji, remove: Boolean(remove) },
+    );
+    Promise.resolve()
+      .then(() => this.onReact?.(messageId, emoji, remove))
+      .then(() => {
+        this._optimisticReactions = pruneOptimisticReactions(
+          this.messages,
+          settleOptimisticReaction(this._optimisticReactions, messageId, emoji),
+          this.userId,
+        );
+      })
+      .catch(() => {
+        this._optimisticReactions = rollbackOptimisticReactionForTarget(
+          this._optimisticReactions,
+          id,
+          messageId,
+          emoji,
+        );
+      });
+  };
+
+  private _handleEdit = (messageId: string, newText: string) => {
+    if (!this.onEdit || messageId.startsWith("optimistic-")) return;
+    const serverMsg = this.messages.find((m) => m.id === messageId);
+    this._optimisticSeq += 1;
+    const id = `opt-edit-${Date.now()}-${this._optimisticSeq}`;
+    this._optimisticEdits = enqueueOptimisticEdit(this._optimisticEdits, {
+      id,
+      messageId,
+      text: newText,
+      timestamp: Date.now(),
+      previousText: serverMsg?.text ?? "",
+      previousEditCount: serverMsg?.editHistory?.length ?? 0,
+    });
+    Promise.resolve()
+      .then(() => this.onEdit?.(messageId, newText))
+      .then(() => {
+        this._optimisticEdits = pruneOptimisticEdits(
+          this.messages,
+          settleOptimisticEdit(this._optimisticEdits, messageId),
+        );
+      })
+      .catch(() => {
+        this._optimisticEdits = rollbackOptimisticEditForMessage(
+          this._optimisticEdits,
+          id,
+          messageId,
+        );
+      });
+  };
+
+  private _sendOptimisticAttachments = async (
+    text: string,
+    files: File[],
+    audioDuration?: number,
+    replyTo?: ReplyQuote,
+  ) => {
+    if (!this.onSendWithAttachments) return;
+    const localAttachments = files.map((file) => {
+      const att = createLocalAttachment(file, audioDuration);
+      if (
+        typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+      ) {
+        this._localAttachmentUrls.set(att, URL.createObjectURL(file));
+      }
+      return att;
+    });
+    const optId = this._enqueueOptimisticMessage(text, {
+      replyTo,
+      attachments: localAttachments,
+    });
+    this._stuckToBottom = true;
+    this._showScrollDownButton = false;
     this._scrollToBottom();
     await this.updateComplete;
     await nextFrame();
-    this.onSend(text);
+    this._scrollToBottom();
+    Promise.resolve()
+      .then(() =>
+        this.onSendWithAttachments?.(text, files, audioDuration, replyTo?.id)
+      )
+      .catch(() => {
+        this._removeOptimisticMessage(optId);
+      });
+  };
+
+  private _sendOptimisticMessage = async (text: string) => {
+    const optId = this._enqueueOptimisticMessage(text);
+    this._scrollToBottom();
+    await this.updateComplete;
+    await nextFrame();
+    Promise.resolve()
+      .then(() => this.onSend(text))
+      .catch(() => {
+        this._removeOptimisticMessage(optId);
+      });
     this._scrollToBottom();
     requestAnimationFrame(() => this._scrollToBottom());
   };
@@ -1668,7 +1854,7 @@ export class ChatBox extends LitElement {
         this._textareaOverflow = "hidden";
         this._replyingTo = null;
         this._autocompleteState = null;
-        this.onReact(
+        this._handleReact(
           target.id,
           reactionCmd.emoji,
           reactionCmd.remove || undefined,
@@ -1687,7 +1873,19 @@ export class ChatBox extends LitElement {
     if (files.length === 0 && estimateSerializedLength(text) > maxTextLength) {
       return;
     }
-    const replyTo = this._replyingTo?.id;
+    const replying = this._replyingTo;
+    const replyTo = replying?.id;
+    const replyTarget = replying
+      ? this._effectiveMessages().find((m) => m.id === replying.id)
+      : undefined;
+    const replyQuote: ReplyQuote | undefined = replying
+      ? {
+        id: replying.id,
+        authorId: replyTarget?.authorId ?? "",
+        authorName: replying.authorName,
+        text: replying.text,
+      }
+      : undefined;
     this._input = "";
     this._textareaHeight = minTextareaHeight;
     this._textareaOverflow = "hidden";
@@ -1700,24 +1898,18 @@ export class ChatBox extends LitElement {
     this._showScrollDownButton = false;
 
     if (files.length > 0 && this.onSendWithAttachments) {
-      this._sendingType = files.some((f) =>
-          !f.type || f.type.startsWith("image/") ||
-          /\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(f.name)
-        )
-        ? "image"
-        : "file";
-      this._isSending = true;
-      try {
-        await this.onSendWithAttachments(text, files, undefined, replyTo);
-      } finally {
-        this._isSending = false;
-        this._sendingType = null;
-      }
+      await this._sendOptimisticAttachments(text, files, undefined, replyQuote);
     } else if (text) {
-      this._enqueueOptimisticMessage(text);
+      const optId = this._enqueueOptimisticMessage(text, {
+        replyTo: replyQuote,
+      });
       await this.updateComplete;
       await nextFrame();
-      this.onSend(text, replyTo);
+      Promise.resolve()
+        .then(() => this.onSend(text, replyTo))
+        .catch(() => {
+          this._removeOptimisticMessage(optId);
+        });
     }
 
     setTimeout(() => {
@@ -1739,7 +1931,7 @@ export class ChatBox extends LitElement {
   }
 
   private _handleReply = (msgId: string) => {
-    const msg = this.messages.find((m) => m.id === msgId);
+    const msg = this._effectiveMessages().find((m) => m.id === msgId);
     if (!msg) return;
     this._replyingTo = {
       id: msg.id,
@@ -2053,7 +2245,23 @@ export class ChatBox extends LitElement {
     this._showAttachMenu = false;
     this._removeAttachOutside();
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => this.onSendLocation?.(coords.latitude, coords.longitude),
+      ({ coords }) => {
+        const optId = this._enqueueOptimisticMessage("", {
+          attachments: [{
+            type: "location",
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+          }],
+        });
+        this._stuckToBottom = true;
+        this._showScrollDownButton = false;
+        this._scrollToBottom();
+        Promise.resolve()
+          .then(() => this.onSendLocation?.(coords.latitude, coords.longitude))
+          .catch(() => {
+            this._removeOptimisticMessage(optId);
+          });
+      },
       () => alert("Could not get your location."),
       { enableHighAccuracy: true, timeout: 10000 },
     );
@@ -2107,9 +2315,7 @@ export class ChatBox extends LitElement {
       this._selectedMessageId = null;
       this._pendingEditLastOwn = false;
       this._replyingTo = null;
-      if (!empty(this._optimisticMessages)) {
-        this._optimisticMessages = [];
-      }
+      this._clearOptimisticState();
       this._consumedQuickReplyEntryIds.clear();
     }
     if (
@@ -2215,13 +2421,12 @@ export class ChatBox extends LitElement {
       this._selectedMessageId = null;
     }
     if (
+      !this.conversationId &&
       changed.has("title") &&
       prevTitle !== undefined &&
       prevTitle !== "Chat"
     ) {
-      if (!empty(this._optimisticMessages)) {
-        this._optimisticMessages = [];
-      }
+      this._clearOptimisticState();
       this._consumedQuickReplyEntryIds.clear();
     }
 
@@ -2236,7 +2441,26 @@ export class ChatBox extends LitElement {
       this.userId,
     );
     if (pruned !== this._optimisticMessages) {
+      const keptIds = new Set(pruned.map((o) => o.msg.id));
+      this._optimisticMessages
+        .filter((o) => !keptIds.has(o.msg.id))
+        .forEach((o) => this._revokeAttachments(o.msg.attachments));
       this._optimisticMessages = pruned;
+    }
+    const prunedReactions = pruneOptimisticReactions(
+      this.messages,
+      this._optimisticReactions,
+      this.userId,
+    );
+    if (prunedReactions !== this._optimisticReactions) {
+      this._optimisticReactions = prunedReactions;
+    }
+    const prunedEdits = pruneOptimisticEdits(
+      this.messages,
+      this._optimisticEdits,
+    );
+    if (prunedEdits !== this._optimisticEdits) {
+      this._optimisticEdits = prunedEdits;
     }
     if (this._pendingEditLastOwn && empty(pruned)) {
       this._pendingEditLastOwn = false;
@@ -2331,11 +2555,7 @@ export class ChatBox extends LitElement {
   override render(): TemplateResult {
     const isDark = this._effectiveDark;
     const { customColors } = this;
-    const allMsgs = mergeOptimisticMessages(
-      this.messages,
-      this._optimisticMessages,
-      this.userId,
-    );
+    const allMsgs = this._effectiveMessages();
     const timeline = timelineWithTransientEvents(
       allMsgs,
       this.activeSpinners,
@@ -3323,13 +3543,14 @@ export class ChatBox extends LitElement {
         .isOwn="${entry.msg.authorId === this.userId}"
         .hideQuickReplies="${entry.msg.id !== quickReplyEntryId}"
         .onDecryptAttachment="${this.onDecryptAttachment}"
+        .localAttachmentUrls="${this._localAttachmentUrls}"
         .sessionStart="${this._sessionStart}"
-        .onEdit="${this.onEdit
-          ? (newText: string) => this.onEdit!(entry.msg.id, newText)
+        .onEdit="${this.onEdit && !entry.msg.id.startsWith("optimistic-")
+          ? (newText: string) => this._handleEdit(entry.msg.id, newText)
           : undefined}"
-        .onReact="${this.onReact
+        .onReact="${this.onReact && !entry.msg.id.startsWith("optimistic-")
           ? (emoji: string, remove?: boolean) =>
-            this.onReact!(entry.msg.id, emoji, remove)
+            this._handleReact(entry.msg.id, emoji, remove)
           : undefined}"
         .onReply="${() => this._handleReply(entry.msg.id)}"
         .userId="${this.userId}"

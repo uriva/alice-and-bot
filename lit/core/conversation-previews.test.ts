@@ -575,3 +575,48 @@ Deno.test("readCachedConversationPreviews drops previews older than 30-day reten
     emptyConv: emptyPreview,
   });
 });
+
+Deno.test("notifyOptimisticConversationPreview updates preview immediately and allows slightly older server message to replace it", async () => {
+  const alice = await makeTestIdentity();
+  const emitted: ConversationPreviewMap[] = [];
+  const { notifyOptimisticConversationPreview } = await import(
+    "./conversation-previews.ts"
+  );
+  const manager = makeCreateConversationPreviewsManager({
+    subscribeKeys: () => () => {},
+    fetchLatestMessages: () => ({
+      promise: Promise.resolve([]),
+      cancel: () => {},
+    }),
+    keyStore: createMemoryPushKeyStore(),
+    readCache: () => ({}),
+    writeCache: () => {},
+  })(alice.credentials, (map) => emitted.push(map));
+
+  notifyOptimisticConversationPreview("conv1", {
+    id: "opt-1",
+    type: "text",
+    text: "Instant preview",
+    publicSignKey: alice.credentials.publicSignKey,
+    timestamp: 5000,
+  });
+  assertEquals(emitted.at(-1)?.conv1?.text, "Instant preview");
+  assertEquals(emitted.at(-1)?.conv1?.optimistic, true);
+
+  // Server delivers real message with 200ms earlier server clock -> must replace optimistic preview
+  notifyConversationMessages(
+    "conv1",
+    [{
+      id: "real-1",
+      type: "text",
+      text: "Instant preview",
+      publicSignKey: alice.credentials.publicSignKey,
+      timestamp: 4800,
+    }],
+    4800,
+  );
+  assertEquals(emitted.at(-1)?.conv1?.timestamp, 4800);
+  assertEquals(emitted.at(-1)?.conv1?.optimistic, undefined);
+
+  manager.unsubscribe();
+});
