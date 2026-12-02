@@ -871,11 +871,18 @@ export const handleServiceWorkerPush = async ({
   });
 
   if (data.type === "dismiss") {
+    const dismissedAt = data.timestamp ?? now();
+    if (data.conversationId) {
+      await keyStore.setConversationDismissedAt(
+        data.conversationId,
+        dismissedAt,
+      );
+    }
     await suppressPushSilently({ registration, tag, windowClients });
     notifyChatWindowsMarkRead(
       windowClients,
       data.conversationId,
-      data.timestamp ?? now(),
+      dismissedAt,
     );
     await syncAppBadgeFromNotifications({
       registration,
@@ -895,9 +902,12 @@ export const handleServiceWorkerPush = async ({
     return;
   }
 
-  const [credentials, prefs] = await Promise.all([
+  const [credentials, prefs, initialDismissedAt] = await Promise.all([
     keyStore.getCredentials(),
     keyStore.getNotificationPreferences(),
+    data.conversationId
+      ? keyStore.getConversationDismissedAt(data.conversationId)
+      : Promise.resolve(0),
   ]);
   const decrypted = await decryptPushPayloadMessage({
     data,
@@ -906,6 +916,20 @@ export const handleServiceWorkerPush = async ({
     windowClients,
     fetchLatestCiphertext,
   });
+
+  if (
+    data.conversationId &&
+    typeof data.timestamp === "number" &&
+    initialDismissedAt >= data.timestamp
+  ) {
+    await suppressPushSilently({ registration, tag, windowClients });
+    await syncAppBadgeFromNotifications({
+      registration,
+      setAppBadge,
+      clearAppBadge,
+    });
+    return;
+  }
 
   const isConversationMuted = Boolean(
     data.conversationId &&
@@ -939,6 +963,41 @@ export const handleServiceWorkerPush = async ({
     fetchFn,
   }).catch(() => defaultNotificationIconPath);
 
+  const [latestWindowClients, latestDismissedAt] = await Promise.all([
+    clients.matchAll({ type: "window", includeUncontrolled: true }),
+    data.conversationId
+      ? keyStore.getConversationDismissedAt(data.conversationId)
+      : Promise.resolve(0),
+  ]);
+  if (
+    await resolveIsConversationFocused(latestWindowClients, data.conversationId)
+  ) {
+    await closeMatchingNotifications(registration, tag);
+    await syncAppBadgeFromNotifications({
+      registration,
+      setAppBadge,
+      clearAppBadge,
+    });
+    return;
+  }
+  if (
+    data.conversationId &&
+    typeof data.timestamp === "number" &&
+    latestDismissedAt >= data.timestamp
+  ) {
+    await suppressPushSilently({
+      registration,
+      tag,
+      windowClients: latestWindowClients,
+    });
+    await syncAppBadgeFromNotifications({
+      registration,
+      setAppBadge,
+      clearAppBadge,
+    });
+    return;
+  }
+
   const currentNow = now();
   const allExisting = await registration.getNotifications();
   const existing = allExisting.filter((n) => n.tag === tag);
@@ -961,7 +1020,7 @@ export const handleServiceWorkerPush = async ({
   const alertDecision = decideNotificationAlert({
     messageType: decrypted?.type,
     isGroupChat: data.isGroupChat,
-    anyChatWindowVisible: isAnyChatWindowVisible(windowClients),
+    anyChatWindowVisible: isAnyChatWindowVisible(latestWindowClients),
     hasExistingConversationNotification: nonempty(existing),
     prevAlertCount,
     prevLastAlertedAt,

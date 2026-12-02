@@ -1,9 +1,18 @@
 export const recentMessageDismissWindowMs = 5_000;
+export const clockSkewToleranceMs = 60_000;
 export const recentMessageDismissDelayMs = 1_500;
+export const recentMessageDismissFollowUpMs = 4_500;
+export const recentMessageFocusFollowUpMs = 2_500;
 
 export type RemoteDismissPlan =
-  | { shouldDismiss: false; ackKey: string; delayMs: 0 }
-  | { shouldDismiss: true; ackKey: string; delayMs: number };
+  | { shouldDismiss: false; ackKey: string; delaysMs: readonly [] }
+  | { shouldDismiss: true; ackKey: string; delaysMs: readonly number[] };
+
+const isRecentMessageTimestamp = (latestTimestamp: number, now: number) => {
+  if (latestTimestamp <= 0) return false;
+  const ageMs = now - latestTimestamp;
+  return ageMs > -clockSkewToleranceMs && ageMs < recentMessageDismissWindowMs;
+};
 
 export const planRemoteNotificationDismiss = ({
   conversationId,
@@ -20,15 +29,21 @@ export const planRemoteNotificationDismiss = ({
 }): RemoteDismissPlan => {
   const ackKey = `${conversationId}:${latestTimestamp}`;
   if (!forceRemote && lastRemoteAckKey === ackKey) {
-    return { shouldDismiss: false, ackKey, delayMs: 0 };
+    return { shouldDismiss: false, ackKey, delaysMs: [] };
   }
-  const messageAgeMs = latestTimestamp > 0 ? now - latestTimestamp : Infinity;
-  const isFreshArrival = !forceRemote &&
-    messageAgeMs >= 0 &&
-    messageAgeMs < recentMessageDismissWindowMs;
+  const isFresh = isRecentMessageTimestamp(latestTimestamp, now);
+  if (forceRemote) {
+    return {
+      shouldDismiss: true,
+      ackKey,
+      delaysMs: isFresh ? [0, recentMessageFocusFollowUpMs] : [0],
+    };
+  }
   return {
     shouldDismiss: true,
     ackKey,
-    delayMs: isFreshArrival ? recentMessageDismissDelayMs : 0,
+    delaysMs: isFresh
+      ? [recentMessageDismissDelayMs, recentMessageDismissFollowUpMs]
+      : [0],
   };
 };

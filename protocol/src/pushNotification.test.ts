@@ -1321,3 +1321,139 @@ Deno.test("buildTestNotificationOptions maps sound and vibrate preferences to na
   assertEquals(silentMode.renotify, false);
   assertEquals(silentMode.vibrate, undefined);
 });
+
+Deno.test("handleServiceWorkerPush suppresses a delayed message push whose timestamp is already dismissed, while still showing newer messages", async () => {
+  const [alice, bot] = await Promise.all([
+    makeTestParticipant(),
+    makeTestParticipant(),
+  ]);
+  const symKey = await generateSymmetricKey();
+  const aliceEncryptedConvKey = await encryptAsymmetric(
+    alice.publicEncryptKey,
+    symKey,
+  );
+  const keyStore = createMemoryPushKeyStore();
+  await keyStore.setCredentials(alice.credentials);
+  const { active, registration } = createFakeRegistration();
+  const hiddenClients = {
+    matchAll: () => Promise.resolve([]),
+  };
+
+  // Cross-device dismiss arrives FIRST (out-of-order push delivery)
+  await handleServiceWorkerPush({
+    data: {
+      type: "dismiss",
+      conversationId: "conv-ooo",
+      timestamp: 20_000,
+    },
+    registration,
+    clients: hiddenClients,
+    keyStore,
+    now: () => 20_100,
+  });
+
+  // Delayed message push from BEFORE the dismiss arrives second
+  const staleCipher = await makeEncryptedSignedMessage(
+    symKey,
+    bot.credentials,
+    "conv-ooo",
+    { type: "text", text: "Stale message already read on desktop" },
+  );
+  await handleServiceWorkerPush({
+    data: {
+      type: "message",
+      messageId: "m-stale",
+      conversationId: "conv-ooo",
+      senderName: "Bot",
+      conversationKey: aliceEncryptedConvKey,
+      encryptedMessage: staleCipher,
+      timestamp: 19_500,
+    },
+    registration,
+    clients: hiddenClients,
+    keyStore,
+    now: () => 20_200,
+  });
+  assertEquals(active.has("conv-ooo"), false);
+
+  // Newer message after the dismiss timestamp still notifies
+  const freshCipher = await makeEncryptedSignedMessage(
+    symKey,
+    bot.credentials,
+    "conv-ooo",
+    { type: "text", text: "Newer message after dismiss" },
+  );
+  await handleServiceWorkerPush({
+    data: {
+      type: "message",
+      messageId: "m-fresh",
+      conversationId: "conv-ooo",
+      senderName: "Bot",
+      conversationKey: aliceEncryptedConvKey,
+      encryptedMessage: freshCipher,
+      timestamp: 21_000,
+    },
+    registration,
+    clients: hiddenClients,
+    keyStore,
+    now: () => 21_100,
+  });
+  assertEquals(active.has("conv-ooo"), true);
+  assertEquals(active.get("conv-ooo")?.body, "Newer message after dismiss");
+});
+
+Deno.test("handleServiceWorkerPush suppresses notification if user focuses the active thread while push decryption is in flight", async () => {
+  const [alice, bot] = await Promise.all([
+    makeTestParticipant(),
+    makeTestParticipant(),
+  ]);
+  const symKey = await generateSymmetricKey();
+  const aliceEncryptedConvKey = await encryptAsymmetric(
+    alice.publicEncryptKey,
+    symKey,
+  );
+  const keyStore = createMemoryPushKeyStore();
+  await keyStore.setCredentials(alice.credentials);
+  const { active, registration } = createFakeRegistration();
+  const state = { focused: false };
+  const clients = {
+    matchAll: () =>
+      Promise.resolve(
+        state.focused
+          ? [{
+            url: "https://aliceandbot.com/chat?c=conv-race",
+            focused: true,
+            visibilityState: "visible",
+          }]
+          : [],
+      ),
+  };
+
+  const cipher = await makeEncryptedSignedMessage(
+    symKey,
+    bot.credentials,
+    "conv-race",
+    { type: "text", text: "Arrived right as desktop opened thread" },
+  );
+
+  await handleServiceWorkerPush({
+    data: {
+      type: "message",
+      messageId: "m-race",
+      conversationId: "conv-race",
+      senderName: "Bot",
+      conversationKey: aliceEncryptedConvKey,
+      timestamp: 30_000,
+    },
+    registration,
+    clients,
+    keyStore,
+    fetchLatestCiphertext: () => {
+      state.focused = true;
+      return Promise.resolve(cipher);
+    },
+    now: () => 30_100,
+  });
+
+  assertEquals(active.has("conv-race"), false);
+});

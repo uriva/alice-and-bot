@@ -41,6 +41,11 @@ export type PushKeyStore = {
   setNotificationPreferences: (
     prefs: NotificationPreferences,
   ) => Promise<void>;
+  getConversationDismissedAt: (conversationId: string) => Promise<number>;
+  setConversationDismissedAt: (
+    conversationId: string,
+    timestamp: number,
+  ) => Promise<void>;
   clear: () => Promise<void>;
 };
 
@@ -51,7 +56,11 @@ const pushEndpointKey = "push_endpoint";
 const notificationPreferencesKey = "notification_preferences";
 const conversationKeyPrefix = "conv_key:";
 const conversationMessagesPrefix = "conv_msgs:";
+const conversationDismissedAtPrefix = "conv_dismissed_at:";
 const maxStoredPushMessages = 20;
+
+const parseDismissedAt = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -270,6 +279,21 @@ const buildStoreFromMap = (entries: Map<string, unknown>): PushKeyStore => ({
     );
     return Promise.resolve();
   },
+  getConversationDismissedAt: (conversationId) =>
+    Promise.resolve(
+      parseDismissedAt(
+        entries.get(`${conversationDismissedAtPrefix}${conversationId}`),
+      ),
+    ),
+  setConversationDismissedAt: (conversationId, timestamp) => {
+    const key = `${conversationDismissedAtPrefix}${conversationId}`;
+    const next = Math.max(
+      parseDismissedAt(entries.get(key)),
+      parseDismissedAt(timestamp),
+    );
+    if (next > 0) entries.set(key, next);
+    return Promise.resolve();
+  },
   clear: () => {
     entries.clear();
     return Promise.resolve();
@@ -322,6 +346,19 @@ export const createIndexedDbPushKeyStore = (
       notificationPreferencesKey,
       normalizeNotificationPreferences(prefs),
     ).catch(() => {}),
+  getConversationDismissedAt: (conversationId) =>
+    idbGet(factory, `${conversationDismissedAtPrefix}${conversationId}`)
+      .then(parseDismissedAt)
+      .catch(() => 0),
+  setConversationDismissedAt: (conversationId, timestamp) => {
+    const parsed = parseDismissedAt(timestamp);
+    if (parsed <= 0) return Promise.resolve();
+    return idbUpdate(
+      factory,
+      `${conversationDismissedAtPrefix}${conversationId}`,
+      (prev) => Math.max(parseDismissedAt(prev), parsed),
+    ).catch(() => {});
+  },
   clear: () => idbClear(factory).catch(() => {}),
 });
 
@@ -348,6 +385,10 @@ export const defaultPushKeyStore: PushKeyStore = {
     resolveActiveStore().getNotificationPreferences(),
   setNotificationPreferences: (prefs) =>
     resolveActiveStore().setNotificationPreferences(prefs),
+  getConversationDismissedAt: (id) =>
+    resolveActiveStore().getConversationDismissedAt(id),
+  setConversationDismissedAt: (id, ts) =>
+    resolveActiveStore().setConversationDismissedAt(id, ts),
   clear: () => resolveActiveStore().clear(),
 };
 

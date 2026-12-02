@@ -952,6 +952,306 @@ Deno.test(
   },
 );
 
+Deno.test(
+  "sendPushToParticipants commits notifiedConversations even when isolate cache still lists the conversation after another isolate dismissed it",
+  async () => {
+    const vapid = webpush.generateVAPIDKeys();
+    Deno.env.set("VAPID_PUBLIC_KEY", vapid.publicKey);
+    Deno.env.set("VAPID_PRIVATE_KEY", vapid.privateKey);
+    Deno.env.set("ALLOW_LOCAL_WEBHOOKS", "1");
+
+    const receivedEvents: { path: string; body: Uint8Array }[] = [];
+    const server = Deno.serve({ port: 0, onListen: () => {} }, async (req) => {
+      const { pathname } = new URL(req.url);
+      receivedEvents.push({
+        path: pathname,
+        body: new Uint8Array(await req.arrayBuffer()),
+      });
+      return new Response("", { status: 201 });
+    });
+
+    const port = server.addr.port;
+    const [aliceSign, aliceEnc, botSign, botEnc] = await Promise.all([
+      generateKeyPair("sign"),
+      generateKeyPair("encrypt"),
+      generateKeyPair("sign"),
+      generateKeyPair("encrypt"),
+    ]);
+    const phonePush = await makeRealPushSubscriptionWithKeys(
+      `http://127.0.0.1:${port}/phone`,
+    );
+
+    const aliceId = id();
+    const botId = id();
+    const convoId = id();
+    const phoneSubId = id();
+
+    await transact([
+      tx.identities[aliceId].update({
+        name: "Alice",
+        publicSignKey: aliceSign.publicKey,
+        publicEncryptKey: aliceEnc.publicKey,
+      }),
+      tx.identities[botId].update({
+        name: "Bot",
+        publicSignKey: botSign.publicKey,
+        publicEncryptKey: botEnc.publicKey,
+      }),
+      tx.conversations[convoId]
+        .update({ title: "Cross-Isolate Followup", updatedAt: Date.now() })
+        .link({ participants: [aliceId, botId] }),
+      tx.pushSubscriptions[phoneSubId]
+        .update({
+          endpoint: phonePush.subscription.endpoint,
+          subscription: phonePush.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: aliceId }),
+    ]);
+
+    const bgSend1: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgSend1.push(p));
+    const { messageId: msg1Id } = await endpoints.handlers.sendMessage(
+      await buildSignedSendMessageArgs({
+        conversation: convoId,
+        encryptedMessage: "msg-cipher-1",
+        publicSignKey: botSign.publicKey,
+        privateSignKey: botSign.privateKey,
+      }),
+    );
+    await Promise.all(bgSend1);
+
+    const bgDismiss1: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgDismiss1.push(p));
+    await endpoints.handlers.dismissNotifications(
+      await buildSignedDismissArgs({
+        conversationId: convoId,
+        publicSignKey: aliceSign.publicKey,
+        privateSignKey: aliceSign.privateKey,
+      }),
+    );
+    await Promise.all(bgDismiss1);
+
+    // Simulate Isolate A still holding stale cache with convoId in notifiedConversations
+    // even though Isolate B already dismissed it in InstantDB.
+    setCachedPushSubscriptions(aliceId, [
+      {
+        id: phoneSubId,
+        subscription: {
+          ...phonePush.subscription,
+          notifiedConversations: [convoId],
+        },
+        owner: { id: aliceId },
+      },
+    ]);
+
+    const bgSend2: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgSend2.push(p));
+    const { messageId: msg2Id } = await endpoints.handlers.sendMessage(
+      await buildSignedSendMessageArgs({
+        conversation: convoId,
+        encryptedMessage: "msg-cipher-2",
+        publicSignKey: botSign.publicKey,
+        privateSignKey: botSign.privateKey,
+      }),
+    );
+    await Promise.all(bgSend2);
+
+    // Simulate Isolate B reading stale/cleared cache when desktop dismisses msg2.
+    setCachedPushSubscriptions(aliceId, [
+      {
+        id: phoneSubId,
+        subscription: { ...phonePush.subscription, notifiedConversations: [] },
+        owner: { id: aliceId },
+      },
+    ]);
+
+    const bgDismiss2: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgDismiss2.push(p));
+    await endpoints.handlers.dismissNotifications(
+      await buildSignedDismissArgs({
+        conversationId: convoId,
+        publicSignKey: aliceSign.publicKey,
+        privateSignKey: aliceSign.privateKey,
+      }),
+    );
+    await Promise.all(bgDismiss2);
+    setRequestWaitUntil(undefined);
+
+    const phonePayloads = await Promise.all(
+      receivedEvents
+        .filter((e) => e.path === "/phone")
+        .map((e) =>
+          decryptWebPushPayload(
+            e.body,
+            phonePush.privateKey,
+            phonePush.rawPublic,
+            phonePush.authBytes,
+          )
+        ),
+    );
+
+    await transact([
+      tx.messages[msg1Id].delete(),
+      tx.messages[msg2Id].delete(),
+      tx.pushSubscriptions[phoneSubId].delete(),
+      tx.conversations[convoId].delete(),
+      tx.identities[aliceId].delete(),
+      tx.identities[botId].delete(),
+    ]);
+    await server.shutdown();
+    Deno.env.delete("ALLOW_LOCAL_WEBHOOKS");
+
+    assertEquals(phonePayloads.map((p) => p.type), [
+      "message",
+      "dismiss",
+      "message",
+      "dismiss",
+    ]);
+  },
+);
+
+Deno.test(
+  "dismissNotifications refreshes stale isolate cache when another device subscription is still cached as unnotified",
+  async () => {
+    const vapid = webpush.generateVAPIDKeys();
+    Deno.env.set("VAPID_PUBLIC_KEY", vapid.publicKey);
+    Deno.env.set("VAPID_PRIVATE_KEY", vapid.privateKey);
+    Deno.env.set("ALLOW_LOCAL_WEBHOOKS", "1");
+
+    const receivedEvents: { path: string; body: Uint8Array }[] = [];
+    const server = Deno.serve({ port: 0, onListen: () => {} }, async (req) => {
+      const { pathname } = new URL(req.url);
+      receivedEvents.push({
+        path: pathname,
+        body: new Uint8Array(await req.arrayBuffer()),
+      });
+      return new Response("", { status: 201 });
+    });
+
+    const port = server.addr.port;
+    const [aliceSign, aliceEnc, botSign, botEnc] = await Promise.all([
+      generateKeyPair("sign"),
+      generateKeyPair("encrypt"),
+      generateKeyPair("sign"),
+      generateKeyPair("encrypt"),
+    ]);
+    const oldDevicePush = await makeRealPushSubscriptionWithKeys(
+      `http://127.0.0.1:${port}/old-device`,
+    );
+    const phonePush = await makeRealPushSubscriptionWithKeys(
+      `http://127.0.0.1:${port}/phone`,
+    );
+
+    const aliceId = id();
+    const botId = id();
+    const convoId = id();
+    const oldSubId = id();
+    const phoneSubId = id();
+
+    await transact([
+      tx.identities[aliceId].update({
+        name: "Alice",
+        publicSignKey: aliceSign.publicKey,
+        publicEncryptKey: aliceEnc.publicKey,
+      }),
+      tx.identities[botId].update({
+        name: "Bot",
+        publicSignKey: botSign.publicKey,
+        publicEncryptKey: botEnc.publicKey,
+      }),
+      tx.conversations[convoId]
+        .update({ title: "Multi-Device Stale Cache", updatedAt: Date.now() })
+        .link({ participants: [aliceId, botId] }),
+      tx.pushSubscriptions[oldSubId]
+        .update({
+          endpoint: oldDevicePush.subscription.endpoint,
+          subscription: oldDevicePush.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: aliceId }),
+      tx.pushSubscriptions[phoneSubId]
+        .update({
+          endpoint: phonePush.subscription.endpoint,
+          subscription: phonePush.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: aliceId }),
+    ]);
+
+    const bgSend: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgSend.push(p));
+    const { messageId } = await endpoints.handlers.sendMessage(
+      await buildSignedSendMessageArgs({
+        conversation: convoId,
+        encryptedMessage: "msg-cipher",
+        publicSignKey: botSign.publicKey,
+        privateSignKey: botSign.privateKey,
+      }),
+    );
+    await Promise.all(bgSend);
+
+    // Isolate B has oldDevice marked notified, but phone still stale (not notified).
+    cacheIdentity({ id: aliceId, publicSignKey: aliceSign.publicKey });
+    setCachedPushSubscriptions(aliceId, [
+      {
+        id: oldSubId,
+        subscription: {
+          ...oldDevicePush.subscription,
+          notifiedConversations: [convoId],
+        },
+        owner: { id: aliceId },
+      },
+      {
+        id: phoneSubId,
+        subscription: {
+          ...phonePush.subscription,
+          notifiedConversations: [],
+        },
+        owner: { id: aliceId },
+      },
+    ]);
+
+    const bgDismiss: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgDismiss.push(p));
+    await endpoints.handlers.dismissNotifications(
+      await buildSignedDismissArgs({
+        conversationId: convoId,
+        publicSignKey: aliceSign.publicKey,
+        privateSignKey: aliceSign.privateKey,
+      }),
+    );
+    await Promise.all(bgDismiss);
+    setRequestWaitUntil(undefined);
+
+    const phonePayloads = await Promise.all(
+      receivedEvents
+        .filter((e) => e.path === "/phone")
+        .map((e) =>
+          decryptWebPushPayload(
+            e.body,
+            phonePush.privateKey,
+            phonePush.rawPublic,
+            phonePush.authBytes,
+          )
+        ),
+    );
+
+    await transact([
+      tx.messages[messageId].delete(),
+      tx.pushSubscriptions[oldSubId].delete(),
+      tx.pushSubscriptions[phoneSubId].delete(),
+      tx.conversations[convoId].delete(),
+      tx.identities[aliceId].delete(),
+      tx.identities[botId].delete(),
+    ]);
+    await server.shutdown();
+    Deno.env.delete("ALLOW_LOCAL_WEBHOOKS");
+
+    assertEquals(phonePayloads.map((p) => p.type), ["message", "dismiss"]);
+  },
+);
+
 Deno.test("resolvePushConversationTitle uses other participants' names for unnamed group chats and omits recipient", () => {
   const participants = [
     { id: "id-uri", name: "Uri" },

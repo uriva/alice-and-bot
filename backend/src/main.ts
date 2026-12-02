@@ -1246,6 +1246,7 @@ export const endpoints: BackendApiImpl = {
           conversationId: payload.conversationId,
           publicSignKey,
           excludeEndpoint: payload.excludeEndpoint,
+          forceRefresh: true,
         }).catch((e) => console.error("dismissNotifications failed", e)),
       );
       return { success: true };

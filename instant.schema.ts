@@ -10,6 +10,7 @@ export type PushSubscriptionJSON = {
   expirationTime: number | null;
   keys: { p256dh: string; auth: string };
   notifiedConversations?: string[];
+  dismissedConversations?: Record<string, number>;
 };
 
 const _schema = i.schema({

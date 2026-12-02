@@ -2218,4 +2218,168 @@ test.describe("Messenger (landing /chat)", () => {
     });
     await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
   });
+
+  test("mobile swipe right from chat view reveals chats list underneath, springs back on short drag, and navigates back on full swipe", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    await expect(page.getByPlaceholder("Search chats...")).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.getByText("Test Conversation").first().click();
+    await expect(page.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText(data.messages[0].text)).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.locator("#mobile-chats-list-layer")).toHaveAttribute(
+      "data-chat-open",
+      "true",
+    );
+
+    // Wait for open transition to settle
+    await expect(page.locator("#mobile-chat-panel")).toHaveAttribute(
+      "data-swipe-back-state",
+      "idle",
+    );
+
+    // Slow short drag (~50px over ~120ms) reveals list layer underneath, then springs back on release
+    const shortDrag = await page.evaluate(async () => {
+      const panel = document.getElementById("mobile-chat-panel")!;
+      const listLayer = document.getElementById("mobile-chats-list-layer")!;
+      const rect = panel.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 21,
+          target: panel,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      panel.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(40)],
+        }),
+      );
+      panel.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(60)],
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 80));
+      panel.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(95)],
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 80));
+      panel.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(96)],
+        }),
+      );
+      const dragState = panel.dataset.swipeBackState;
+      const listVisibility = getComputedStyle(listLayer).visibility;
+      const m = getComputedStyle(panel).transform.match(
+        /matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*([-\d.]+)/,
+      );
+      const tx = m ? Number(m[1]) : 0;
+      panel.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+      return { dragState, listVisibility, tx };
+    });
+
+    expect(shortDrag.dragState).toBe("dragging");
+    expect(shortDrag.listVisibility).toBe("visible");
+    expect(shortDrag.tx).toBeGreaterThan(35);
+
+    // Must stay in the conversation after short drag springs back
+    await expect(page.locator("#mobile-chat-panel")).toHaveAttribute(
+      "data-swipe-back-state",
+      "idle",
+    );
+    expect(new URL(page.url()).searchParams.get("c")).toBe(
+      data.conversationId,
+    );
+
+    // Full rightward swipe (~200px) commits back to chats list smoothly
+    await page.evaluate(() => {
+      const panel = document.getElementById("mobile-chat-panel")!;
+      const rect = panel.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 22,
+          target: panel,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      panel.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(30)],
+        }),
+      );
+      panel.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(70)],
+        }),
+      );
+      panel.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(230)],
+        }),
+      );
+      panel.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+    });
+
+    await expect(page.locator("#mobile-chat-panel")).toHaveCount(0, {
+      timeout: 5_000,
+    });
+    await expect(page.getByPlaceholder("Search chats...")).toBeVisible();
+    await expect(page.locator("#mobile-chats-list-layer")).toHaveAttribute(
+      "data-chat-open",
+      "false",
+    );
+    expect(new URL(page.url()).searchParams.get("c")).toBeNull();
+
+    await context.close();
+  });
 });

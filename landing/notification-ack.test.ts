@@ -2,6 +2,8 @@ import { assertEquals, assertFalse, assertMatch } from "@std/assert";
 import {
   planRemoteNotificationDismiss,
   recentMessageDismissDelayMs,
+  recentMessageDismissFollowUpMs,
+  recentMessageFocusFollowUpMs,
 } from "./src/notificationAck.ts";
 
 Deno.test(
@@ -17,13 +19,13 @@ Deno.test(
     assertEquals(plan, {
       shouldDismiss: true,
       ackKey: "conv-1:100000",
-      delayMs: 0,
+      delaysMs: [0],
     });
   },
 );
 
 Deno.test(
-  "planRemoteNotificationDismiss delays briefly for brand-new messages so backend push delivery finishes before dismiss arrives",
+  "planRemoteNotificationDismiss delays and schedules a follow-up for brand-new messages so slow backend push delivery still dismisses",
   () => {
     const plan = planRemoteNotificationDismiss({
       conversationId: "conv-1",
@@ -35,7 +37,43 @@ Deno.test(
     assertEquals(plan, {
       shouldDismiss: true,
       ackKey: "conv-1:199500",
-      delayMs: recentMessageDismissDelayMs,
+      delaysMs: [recentMessageDismissDelayMs, recentMessageDismissFollowUpMs],
+    });
+  },
+);
+
+Deno.test(
+  "planRemoteNotificationDismiss still treats slightly future server timestamps (desktop clock skew) as fresh arrivals",
+  () => {
+    const plan = planRemoteNotificationDismiss({
+      conversationId: "conv-1",
+      latestTimestamp: 200_400,
+      now: 200_000,
+      lastRemoteAckKey: "conv-1:100000",
+      forceRemote: false,
+    });
+    assertEquals(plan, {
+      shouldDismiss: true,
+      ackKey: "conv-1:200400",
+      delaysMs: [recentMessageDismissDelayMs, recentMessageDismissFollowUpMs],
+    });
+  },
+);
+
+Deno.test(
+  "planRemoteNotificationDismiss keeps a follow-up dismiss when forceRemote fires on focus right as a fresh message arrives",
+  () => {
+    const plan = planRemoteNotificationDismiss({
+      conversationId: "conv-1",
+      latestTimestamp: 199_700,
+      now: 200_000,
+      lastRemoteAckKey: "conv-1:199700",
+      forceRemote: true,
+    });
+    assertEquals(plan, {
+      shouldDismiss: true,
+      ackKey: "conv-1:199700",
+      delaysMs: [0, recentMessageFocusFollowUpMs],
     });
   },
 );
@@ -64,7 +102,7 @@ Deno.test(
       {
         shouldDismiss: true,
         ackKey: "conv-1:100000",
-        delayMs: 0,
+        delaysMs: [0],
       },
     );
   },

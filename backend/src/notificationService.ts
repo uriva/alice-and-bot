@@ -143,15 +143,27 @@ const withAddedNotifiedConversation = (
   ].slice(-maxTrackedNotifiedConversations),
 });
 
-const withRemovedNotifiedConversation = (
+const withDismissedConversation = (
   sub: PushSubscriptionJSON,
   conversationId: string,
-): PushSubscriptionJSON => ({
-  ...sub,
-  notifiedConversations: (sub.notifiedConversations ?? []).filter(
-    (c) => c !== conversationId,
-  ),
-});
+  dismissedAt: number,
+): PushSubscriptionJSON => {
+  const prev = sub.dismissedConversations ?? {};
+  const nextDismissedAt = Math.max(prev[conversationId] ?? 0, dismissedAt);
+  const prunedEntries = Object.entries({
+    ...prev,
+    [conversationId]: nextDismissedAt,
+  })
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, maxTrackedNotifiedConversations);
+  return {
+    ...sub,
+    notifiedConversations: (sub.notifiedConversations ?? []).filter(
+      (c) => c !== conversationId,
+    ),
+    dismissedConversations: Object.fromEntries(prunedEntries),
+  };
+};
 
 const buildMessagePushPayloadJson = ({
   messageId,
@@ -471,15 +483,47 @@ const fetchPushSubscriptionsForDismiss = async ({
   return { rows: normalizedRows, ownerId: rawIdentity.id, fromCache: false };
 };
 
+const fetchConversationUpdatedAt = async (
+  conversationId: string,
+): Promise<number> => {
+  const { conversations } = await query({
+    conversations: {
+      $: { where: { id: conversationId }, fields: ["updatedAt"] },
+    },
+  });
+  const updatedAt = conversations[0]?.updatedAt;
+  return typeof updatedAt === "number" && Number.isFinite(updatedAt)
+    ? updatedAt
+    : 0;
+};
+
 const filterActiveDismissSubscriptions = (
   rows: StoredPushRow[],
   conversationId: string,
   excludeEndpoint?: string,
+  conversationUpdatedAt = 0,
 ) =>
-  rows.filter(
+  rows.filter((s) => {
+    if (s.subscription.endpoint === excludeEndpoint) return false;
+    if (s.conversation && s.conversation.id !== conversationId) return false;
+    if ((s.subscription.notifiedConversations ?? []).includes(conversationId)) {
+      return true;
+    }
+    if (conversationUpdatedAt <= 0) return false;
+    const lastDismissedAt =
+      s.subscription.dismissedConversations?.[conversationId] ?? 0;
+    return conversationUpdatedAt > lastDismissedAt;
+  });
+
+const hasPotentiallyStaleCachedSub = (
+  rows: StoredPushRow[],
+  conversationId: string,
+  excludeEndpoint?: string,
+) =>
+  rows.some(
     (s) =>
       s.subscription.endpoint !== excludeEndpoint &&
-      (s.subscription.notifiedConversations ?? []).includes(conversationId),
+      !(s.subscription.notifiedConversations ?? []).includes(conversationId),
   );
 
 export const dismissPushForParticipant = async ({
@@ -487,26 +531,40 @@ export const dismissPushForParticipant = async ({
   publicSignKey,
   identityId,
   excludeEndpoint,
+  forceRefresh = false,
 }: {
   conversationId: string;
   publicSignKey: string;
   identityId?: string;
   excludeEndpoint?: string;
+  forceRefresh?: boolean;
 }) => {
-  const initial = await fetchPushSubscriptionsForDismiss({
-    publicSignKey,
-    identityId,
-  });
+  const [initial, conversationUpdatedAt] = await Promise.all([
+    fetchPushSubscriptionsForDismiss({
+      publicSignKey,
+      identityId,
+    }),
+    forceRefresh
+      ? fetchConversationUpdatedAt(conversationId)
+      : Promise.resolve(0),
+  ]);
   const initialActive = filterActiveDismissSubscriptions(
     initial.rows,
     conversationId,
     excludeEndpoint,
+    conversationUpdatedAt,
   );
-  const activeSubs = empty(initialActive) &&
-      initial.fromCache &&
-      initial.ownerId &&
-      !empty(initial.rows)
-    ? (() => {
+  const shouldRefresh = initial.fromCache &&
+    Boolean(initial.ownerId) &&
+    (forceRefresh ||
+      (empty(initialActive) && !empty(initial.rows)) ||
+      hasPotentiallyStaleCachedSub(
+        initial.rows,
+        conversationId,
+        excludeEndpoint,
+      ));
+  const resolvedActiveSubs = shouldRefresh && initial.ownerId
+    ? await (() => {
       invalidatePushSubscriptions(initial.ownerId);
       return getCachedPushSubscriptionsForIdentities([initial.ownerId]).then(
         (freshRows) =>
@@ -514,24 +572,30 @@ export const dismissPushForParticipant = async ({
             freshRows,
             conversationId,
             excludeEndpoint,
+            conversationUpdatedAt,
           ),
       );
     })()
     : initialActive;
-  const resolvedActiveSubs = await activeSubs;
   if (empty(resolvedActiveSubs)) return {};
   ensureVapidConfigured();
+  const dismissTimestamp = Math.max(Date.now(), conversationUpdatedAt);
   const payloadJson = JSON.stringify({
     type: "dismiss",
     conversationId,
-    timestamp: Date.now(),
+    timestamp: dismissTimestamp,
   });
   const outcomes = await Promise.all(
     resolvedActiveSubs.map(deliverPushSubscription(payloadJson)),
   );
   await commitPushDeliveryOutcomes(
     outcomes,
-    (sub) => withRemovedNotifiedConversation(sub.subscription, conversationId),
+    (sub) =>
+      withDismissedConversation(
+        sub.subscription,
+        conversationId,
+        dismissTimestamp,
+      ),
   );
   return {};
 };

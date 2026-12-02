@@ -10,6 +10,7 @@ import {
 import { retentionSummary } from "../../protocol/src/retention.ts";
 import { buttonClass } from "./components.ts";
 import { avatarColor, chatAvatar, spinner } from "./design-components.ts";
+import { createMobileSwipeBackController } from "./mobileSwipeBack.ts";
 import { createRowSwipeController } from "./swipe.ts";
 import {
   chatWithMeLink,
@@ -853,6 +854,53 @@ const togglePinForSelectedChats = () => {
   );
 };
 
+const mobileSwipeBackState = { skipUrlSync: false };
+
+const clearConversationFromUrl = () => {
+  if (!initializedFromQuery) return;
+  const params = new URLSearchParams(globalThis.location.search);
+  params.delete("chatWith");
+  params.delete("topic");
+  params.delete("view");
+  params.delete("c");
+  const newUrl = `${chatPath}${
+    params.toString() ? `?${params.toString()}` : ""
+  }`;
+  const currentUrl =
+    `${globalThis.location.pathname}${globalThis.location.search}`;
+  if (currentUrl !== newUrl) navigate(newUrl, true);
+};
+
+const mobileSwipeBack = createMobileSwipeBackController({
+  getElements: () => ({
+    listPanel: document.getElementById("mobile-chats-list-layer"),
+    scrim: document.getElementById("mobile-chat-scrim"),
+    chatPanel: document.getElementById("mobile-chat-panel"),
+  }),
+  isDark: () => currentDark,
+  canSwipeBack: () =>
+    currentIsMobile &&
+    view === "chats" &&
+    Boolean(selectedConversation) &&
+    !chatActionMenu &&
+    !folderModal &&
+    !renameModalConvId &&
+    !selectionFolderPickerOpen,
+  onStartClosing: () => {
+    blurActiveInputOnMobile();
+    if (!mobileSwipeBackState.skipUrlSync) {
+      clearConversationFromUrl();
+    }
+  },
+  onFinishClosing: () => {
+    mobileSwipeBackState.skipUrlSync = false;
+    view = "chats";
+    selectedConversation = null;
+    openChatUnreadBanner = null;
+    rerenderChat();
+  },
+});
+
 const rowSwipe = createRowSwipeController({
   canPin: (convId) => {
     const conv = conversations?.find((c) => c.id === convId);
@@ -1418,6 +1466,8 @@ const syncStateFromUrl = () => {
     return;
   }
   if (c) {
+    mobileSwipeBack.cancelTransitions();
+    mobileSwipeBackState.skipUrlSync = false;
     if (view !== "chats") view = "chats";
     if (selectedConversation !== c) {
       openChatUnreadBanner = null;
@@ -1427,6 +1477,13 @@ const syncStateFromUrl = () => {
   } else {
     if (view !== "chats") view = "chats";
     if (selectedConversation !== null) {
+      if (currentIsMobile && initializedFromQuery) {
+        if (!mobileSwipeBack.isClosing()) {
+          mobileSwipeBackState.skipUrlSync = true;
+          mobileSwipeBack.animateClose();
+        }
+        return;
+      }
       openChatUnreadBanner = null;
       selectedConversation = null;
     }
@@ -3825,6 +3882,10 @@ const scrollActiveChatToBottom = () => {
 
 const selectConversation = (id: string) => {
   blurActiveInputOnMobile();
+  const wasMobileListVisible = currentIsMobile &&
+    (!selectedConversation || mobileSwipeBack.isClosing());
+  mobileSwipeBack.cancelTransitions();
+  mobileSwipeBackState.skipUrlSync = false;
   const prevConv = conversations?.find((c) => c.id === id);
   const prevStatus = prevConv
     ? computeConversationUnread({
@@ -3844,6 +3905,11 @@ const selectConversation = (id: string) => {
   globalThis.history.pushState(null, "", `${chatPath}?${params.toString()}`);
   acknowledgeActiveConversation(true);
   rerenderChat();
+  if (wasMobileListVisible) {
+    mobileSwipeBack.animateOpen();
+  } else if (currentIsMobile) {
+    mobileSwipeBack.settleOpen();
+  }
   scrollActiveChatToBottom();
 };
 
@@ -6339,6 +6405,12 @@ const desktopSidebar = () => {
 
 const closeConversation = () => {
   blurActiveInputOnMobile();
+  if (currentIsMobile && selectedConversation && view === "chats") {
+    if (mobileSwipeBack.isClosing()) return;
+    mobileSwipeBackState.skipUrlSync = false;
+    mobileSwipeBack.animateClose();
+    return;
+  }
   view = "chats";
   selectedConversation = null;
   openChatUnreadBanner = null;
@@ -6552,8 +6624,10 @@ const chatPanelTemplate = () => {
 };
 
 const renderChatPanel = (container: HTMLElement) => {
-  container.style.cssText =
-    "display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0;max-width:100%;width:100%;overflow:hidden";
+  if (container.id !== "mobile-chat-panel") {
+    container.style.cssText =
+      "display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0;max-width:100%;width:100%;overflow:hidden";
+  }
   render(chatPanelTemplate(), container);
 };
 
@@ -6609,13 +6683,8 @@ const mobileBottomNav = () => {
   `;
 };
 
-const mobileChatsListView = () => {
-  const showChatsList = !selectedConversation;
-  if (!showChatsList) {
-    return html`
-    `;
-  }
-  return html`
+const mobileChatsListView = () =>
+  html`
     <div
       class="flex flex-col w-full h-full overflow-hidden bg-[#faf9f5] dark:bg-[#141412]">
       ${view === "chats"
@@ -6726,17 +6795,25 @@ const mobileChatsListView = () => {
         : nothing} ${mobileBottomNav()}
     </div>
   `;
-};
 
 const mobileChatView = () => {
   if (!selectedConversation || view !== "chats") {
-    return html`
-    `;
+    return nothing;
   }
   return html`
     <div
-      style="display:flex;flex:1 1 0%;flex-direction:column;width:100%;max-width:100%;height:100%;min-height:0;min-width:0;overflow:hidden"
+      id="mobile-chat-scrim"
+      class="mobile-chat-scrim"
+      aria-hidden="true"
+    ></div>
+    <div
       id="mobile-chat-panel"
+      class="mobile-chat-panel"
+      data-swipe-back-state="idle"
+      @touchstart="${mobileSwipeBack.onTouchStart}"
+      @touchmove="${mobileSwipeBack.onTouchMove}"
+      @touchend="${mobileSwipeBack.onTouchEnd}"
+      @touchcancel="${mobileSwipeBack.onTouchCancel}"
     ></div>
   `;
 };
@@ -6978,6 +7055,24 @@ const desktopContentArea = () => {
 
 // --- Logged-in messenger ---
 
+const mobileMessengerStack = () => {
+  const hasMobileChat = Boolean(selectedConversation) && view === "chats";
+  const listObscured = hasMobileChat && !mobileSwipeBack.isClosing();
+  return html`
+    <div class="mobile-messenger-stack">
+      <div
+        id="mobile-chats-list-layer"
+        class="mobile-chats-list-layer"
+        data-chat-open="${listObscured ? "true" : "false"}"
+        ?inert="${listObscured}"
+      >
+        ${mobileChatsListView()}
+      </div>
+      ${mobileChatView()}
+    </div>
+  `;
+};
+
 const loggedInMessenger = () =>
   html`
     <div
@@ -6985,12 +7080,8 @@ const loggedInMessenger = () =>
       style="min-height:0;min-width:0"
     >
       ${!currentIsMobile ? desktopSidebar() : html`
-      `} ${currentIsMobile
-        ? html`
-          ${mobileChatsListView()}${mobileChatView()}
-        `
-        : html`
-        `} ${!currentIsMobile
+      `} ${currentIsMobile ? mobileMessengerStack() : html`
+      `} ${!currentIsMobile
         ? html`
           <div
             style="display:flex;flex-grow:1;flex-direction:row;min-width:0;overflow:hidden"
@@ -7041,17 +7132,15 @@ const chatTemplate = (): TemplateResult =>
 
 const notificationAckState: {
   lastRemoteAckKey: string;
-  timer: ReturnType<typeof setTimeout> | null;
+  timers: ReturnType<typeof setTimeout>[];
 } = {
   lastRemoteAckKey: "",
-  timer: null,
+  timers: [],
 };
 
 const clearRemoteDismissTimer = () => {
-  if (notificationAckState.timer !== null) {
-    clearTimeout(notificationAckState.timer);
-    notificationAckState.timer = null;
-  }
+  notificationAckState.timers.forEach((timer) => clearTimeout(timer));
+  notificationAckState.timers = [];
 };
 
 const acknowledgeActiveConversation = (
@@ -7080,7 +7169,6 @@ const acknowledgeActiveConversation = (
   notificationAckState.lastRemoteAckKey = plan.ackKey;
   clearRemoteDismissTimer();
   const runDismiss = () => {
-    notificationAckState.timer = null;
     if (
       credentials?.publicSignKey !== creds.publicSignKey ||
       selectedConversation !== convId ||
@@ -7090,11 +7178,19 @@ const acknowledgeActiveConversation = (
     }
     dismissConversationNotifications(creds, convId).catch(() => {});
   };
-  if (plan.delayMs > 0) {
-    notificationAckState.timer = setTimeout(runDismiss, plan.delayMs);
-    return;
-  }
-  runDismiss();
+  plan.delaysMs.forEach((delayMs) => {
+    if (delayMs <= 0) {
+      runDismiss();
+      return;
+    }
+    const timer = setTimeout(() => {
+      notificationAckState.timers = notificationAckState.timers.filter(
+        (t) => t !== timer,
+      );
+      runDismiss();
+    }, delayMs);
+    notificationAckState.timers = [...notificationAckState.timers, timer];
+  });
 };
 
 const onWindowFocusOrVisible = () => {
@@ -7334,6 +7430,8 @@ const initLoggedInState = () => {
 
 const cleanup = () => {
   rowSwipe.reset();
+  mobileSwipeBack.reset();
+  mobileSwipeBackState.skipUrlSync = false;
   selectedChatIds.clear();
   setActiveConversationGetter(null);
   syncFaviconDot(false);
