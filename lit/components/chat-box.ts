@@ -90,6 +90,7 @@ import {
   getAutocompleteState,
   insertMention,
   isNearBottom,
+  isProgrammaticScrollEvent,
   isStale,
   maxTextareaHeight,
   mergeOptimisticMessages,
@@ -716,6 +717,7 @@ const renderUnreadMessagesDivider = (count: number, isDark: boolean) =>
 
 export class ChatBox extends LitElement {
   static override properties = {
+    conversationId: { type: String },
     messages: { attribute: false },
     credentials: { attribute: false },
     _showMenu: { type: Boolean, state: true },
@@ -787,6 +789,7 @@ export class ChatBox extends LitElement {
     _titleDraft: { state: true },
   };
 
+  declare conversationId: string;
   declare messages: AbstracChatMessage[];
   declare credentials:
     | import("../../protocol/src/clientApi.ts").Credentials
@@ -883,6 +886,7 @@ export class ChatBox extends LitElement {
 
   constructor() {
     super();
+    this.conversationId = "";
     this.credentials = null;
     this._showMenu = false;
     this.messages = [];
@@ -956,6 +960,7 @@ export class ChatBox extends LitElement {
   private _prevMessageCount = 0;
   private _pendingEditLastOwn = false;
   private _stuckToBottom = true;
+  private _lastProgrammaticScrollTop: number | null = null;
   private _userTouchingMessages = false;
   private _loadingMore = false;
   private _prevScrollHeight = 0;
@@ -976,6 +981,23 @@ export class ChatBox extends LitElement {
       return;
     }
     this.updateComplete.then(() => this._inputEl?.focus()).catch(() => {});
+  };
+
+  public scrollToBottom = (): void => {
+    this._stuckToBottom = true;
+    this._userTouchingMessages = false;
+    this._showScrollDownButton = false;
+    if (this.isLoading || this.messages.length === 0) {
+      this._initialLoad = true;
+    }
+    this.updateComplete.then(() => {
+      this._scrollToBottom();
+      requestAnimationFrame(() => {
+        if (!this._userTouchingMessages && this._stuckToBottom) {
+          this._scrollToBottom();
+        }
+      });
+    }).catch(() => {});
   };
 
   override createRenderRoot(): HTMLElement {
@@ -1452,7 +1474,12 @@ export class ChatBox extends LitElement {
   private _scrollToBottom() {
     const el = this._messagesContainerEl;
     if (!el) return;
+    const prevScrollTop = el.scrollTop;
     el.scrollTop = el.scrollHeight;
+    if (el.scrollTop !== prevScrollTop) {
+      this._lastProgrammaticScrollTop = el.scrollTop;
+    }
+    this._stuckToBottom = true;
     this._showScrollDownButton = false;
   }
 
@@ -1460,13 +1487,27 @@ export class ChatBox extends LitElement {
     this._userTouchingMessages = true;
   };
 
-  private _onMessagesTouchEnd = () => {
-    this._userTouchingMessages = false;
+  private _onMessagesTouchEnd = (e: TouchEvent) => {
+    if (e.touches.length === 0) this._userTouchingMessages = false;
   };
 
   private _handleScroll = () => {
     const el = this._messagesContainerEl;
     if (!el) return;
+    if (
+      isProgrammaticScrollEvent(el.scrollTop, this._lastProgrammaticScrollTop)
+    ) {
+      this._lastProgrammaticScrollTop = null;
+      if (
+        this._stuckToBottom &&
+        !this._userTouchingMessages &&
+        !isNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight)
+      ) {
+        this._scrollToBottom();
+      }
+      return;
+    }
+    this._lastProgrammaticScrollTop = null;
     this._stuckToBottom = isNearBottom(
       el.scrollHeight,
       el.scrollTop,
@@ -1477,7 +1518,13 @@ export class ChatBox extends LitElement {
       el.scrollTop,
       el.clientHeight,
     );
-    if (!this._loadingMore && el.scrollTop === 0 && this.canLoadMore) {
+    if (
+      !this._loadingMore &&
+      !this._initialLoad &&
+      !this.isLoading &&
+      el.scrollTop === 0 &&
+      this.canLoadMore
+    ) {
       this._loadingMore = true;
       this._prevScrollHeight = el.scrollHeight;
       this._fetchingMore = true;
@@ -1664,6 +1711,9 @@ export class ChatBox extends LitElement {
     this._replyingTo = null;
     this._autocompleteState = null;
     this.onInputActivity?.();
+
+    this._stuckToBottom = true;
+    this._showScrollDownButton = false;
 
     if (files.length > 0 && this.onSendWithAttachments) {
       this._sendingType = files.some((f) =>
@@ -2056,6 +2106,29 @@ export class ChatBox extends LitElement {
 
   override willUpdate(changed: Map<string, unknown>) {
     if (
+      changed.has("conversationId") &&
+      changed.get("conversationId") !== undefined &&
+      changed.get("conversationId") !== this.conversationId
+    ) {
+      this._initialLoad = true;
+      this._stuckToBottom = true;
+      this._showScrollDownButton = false;
+      this._loadingMore = false;
+      this._fetchingMore = false;
+      this._userTouchingMessages = false;
+      this._lastProgrammaticScrollTop = null;
+      this._prevMessageCount = 0;
+      this._prevActiveSpinnerIds = new Set();
+      this._isEditingTitle = false;
+      this._selectedMessageId = null;
+      this._pendingEditLastOwn = false;
+      this._replyingTo = null;
+      if (!empty(this._optimisticMessages)) {
+        this._optimisticMessages = [];
+      }
+      this._consumedQuickReplyEntryIds.clear();
+    }
+    if (
       changed.has("initialInput") &&
       shouldApplyInitialInput({
         initialInput: this.initialInput,
@@ -2110,9 +2183,18 @@ export class ChatBox extends LitElement {
       this._resizeObserver = new ResizeObserver(() => {
         if (this._stuckToBottom && !this._userTouchingMessages) {
           this._scrollToBottom();
+        } else if (this._messagesContainerEl) {
+          this._showScrollDownButton = shouldShowScrollDownButton(
+            this._messagesContainerEl.scrollHeight,
+            this._messagesContainerEl.scrollTop,
+            this._messagesContainerEl.clientHeight,
+          );
         }
       });
       this._resizeObserver.observe(this._contentEl);
+      if (this._messagesContainerEl) {
+        this._resizeObserver.observe(this._messagesContainerEl);
+      }
     }
 
     if (this._inputAreaEl && this._contentEl && !this._inputResizeObserver) {
@@ -2219,6 +2301,12 @@ export class ChatBox extends LitElement {
       if (this.messages.length > 0 && !this.isLoading) {
         this._initialLoad = false;
       }
+    } else if (this._messagesContainerEl) {
+      this._showScrollDownButton = shouldShowScrollDownButton(
+        this._messagesContainerEl.scrollHeight,
+        this._messagesContainerEl.scrollTop,
+        this._messagesContainerEl.clientHeight,
+      );
     }
 
     const currentActive = getActiveSpinnerIds(

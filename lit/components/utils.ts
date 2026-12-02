@@ -511,6 +511,13 @@ export const isNearBottom = (
   clientHeight: number,
 ) => scrollHeight - scrollTop - clientHeight < nearBottomThresholdPx;
 
+export const isProgrammaticScrollEvent = (
+  scrollTop: number,
+  lastProgrammaticScrollTop: number | null,
+) =>
+  lastProgrammaticScrollTop !== null &&
+  Math.abs(scrollTop - lastProgrammaticScrollTop) <= 1;
+
 export const shouldShowScrollDownButton = (
   scrollHeight: number,
   scrollTop: number,

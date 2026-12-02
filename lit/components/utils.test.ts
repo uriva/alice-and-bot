@@ -14,6 +14,7 @@ import {
   getAutocompleteState,
   insertMention,
   isNearBottom,
+  isProgrammaticScrollEvent,
   isStale,
   maxTextareaHeight,
   mediaFileName,
@@ -131,6 +132,13 @@ Deno.test("isNearBottom returns false once user scrolls up past the near-bottom 
   assertEquals(isNearBottom(1000, 500, 500), true);
   assertEquals(isNearBottom(1000, 470, 500), true);
   assertEquals(isNearBottom(1000, 440, 500), false);
+});
+
+Deno.test("isProgrammaticScrollEvent recognizes programmatic scroll echoes within 1px and rejects user scrolling", () => {
+  assertEquals(isProgrammaticScrollEvent(508, null), false);
+  assertEquals(isProgrammaticScrollEvent(508, 508), true);
+  assertEquals(isProgrammaticScrollEvent(508.5, 508), true);
+  assertEquals(isProgrammaticScrollEvent(460, 508), false);
 });
 
 Deno.test("shouldShowScrollDownButton returns true if user has scrolled up a bunch (more than 400px from bottom)", () => {

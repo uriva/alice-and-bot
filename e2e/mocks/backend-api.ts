@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test";
+import type { ExtraConversation } from "./instant-ws.ts";
 import type { TestData } from "./test-data.ts";
 import { randomUUID } from "node:crypto";
 
@@ -47,7 +48,11 @@ const instantEmailFor = async (publicSignKey: string): Promise<string> => {
   return `${hex}@identity.aliceandbot.internal`;
 };
 
-export const setupBackendApiMock = async (page: Page, data: TestData) => {
+export const setupBackendApiMock = async (
+  page: Page,
+  data: TestData,
+  extraConversations: readonly ExtraConversation[] = [],
+) => {
   const sentMessages: SentMessage[] = [];
   const defaultInstantEmail = await instantEmailFor(data.alice.publicSignKey);
   const emailByToken = new Map<string, string>([
@@ -168,15 +173,18 @@ export const setupBackendApiMock = async (page: Page, data: TestData) => {
     }
     if (endpoint === "getMessages") {
       const conversationId = str(payload.conversationId);
-      const msgs = conversationId === data.conversationId
-        ? [...data.messages]
-          .sort((a, b) => b.timestamp - a.timestamp)
-          .map(({ id, payload: p, timestamp }) => ({
-            id,
-            payload: p,
-            timestamp,
-          }))
-        : [];
+      const matchedExtra = extraConversations.find((c) =>
+        c.id === conversationId && c.messages !== undefined
+      );
+      const source = matchedExtra?.messages ??
+        (conversationId === data.conversationId ? data.messages : []);
+      const msgs = [...source]
+        .sort((a, b) => b.timestamp - a.timestamp)
+        .map(({ id, payload: p, timestamp }) => ({
+          id,
+          payload: p,
+          timestamp,
+        }));
       return route.fulfill(json({ messages: msgs, hasMore: false }));
     }
     if (

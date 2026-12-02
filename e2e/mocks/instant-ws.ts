@@ -207,6 +207,7 @@ export type ExtraConversation = {
   title: string;
   updatedAt: number;
   pinned?: boolean;
+  messages?: TestData["messages"];
   extraParticipants?: { id: string; publicSignKey: string; name: string }[];
 };
 
@@ -466,12 +467,24 @@ export const setupInstantWsMock = async (
 
           if (ns === "messages") {
             messageQueries.push({ q: msg.q });
-            const triples: Triple[] = state.currentMessages.flatMap((m) => [
+            const where = msg.q?.messages?.$?.where;
+            const requestedConvId =
+              (where?.conversation as string | undefined) ??
+                (where?.["conversation.id"] as string | undefined) ??
+                data.conversationId;
+            const matchedExtra = extraConversations.find(
+              (c) => c.id === requestedConvId && c.messages !== undefined,
+            );
+            const targetConvId = matchedExtra
+              ? matchedExtra.id
+              : data.conversationId;
+            const msgs = matchedExtra?.messages ?? state.currentMessages;
+            const triples: Triple[] = msgs.flatMap((m) => [
               ...fieldTriples(m.id, "messages", {
                 payload: m.payload,
                 timestamp: m.timestamp,
               }, tx),
-              link("messages", "conversation", m.id, data.conversationId, tx),
+              link("messages", "conversation", m.id, targetConvId, tx),
             ]);
             ws.send(queryResponse(msg.q, tid, wrapResult(ns, triples)));
             return;

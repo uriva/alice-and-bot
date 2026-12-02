@@ -2099,4 +2099,123 @@ test.describe("Messenger (landing /chat)", () => {
     releaseGetMessages!();
     await expect(syncing).toHaveCount(0, { timeout: 10_000 });
   });
+
+  test("clicking a chat, re-clicking the open chat, or clicking a notification scrolls to the bottom", async ({ page }) => {
+    const now = Date.now();
+    const secondConvId = crypto.randomUUID();
+    const makeHistory = (prefix: string) =>
+      Promise.all(
+        Array.from({ length: 24 }, async (_, i) => {
+          const text = `${prefix} message #${
+            i + 1
+          } with enough copy to fill the viewport height`;
+          return {
+            id: crypto.randomUUID(),
+            payload: await makeEncryptedMessage(
+              data.conversationKey,
+              i % 2 === 0 ? data.bob : data.alice,
+              text,
+            ),
+            text,
+            timestamp: now - (30 - i) * 1_000,
+            senderPublicSignKey: i % 2 === 0
+              ? data.bob.publicSignKey
+              : data.alice.publicSignKey,
+          };
+        }),
+      );
+
+    const chatAMessages = await makeHistory("Chat A");
+    const chatBMessages = await makeHistory("Chat B");
+    const longData: TestData = { ...data, messages: chatAMessages };
+
+    await setupMessengerMocks(page, longData, [
+      {
+        id: secondConvId,
+        title: "Second Long Chat",
+        updatedAt: now - 2_000,
+        messages: chatBMessages,
+      },
+    ]);
+    await injectMessengerCredentials(page, longData, credKey);
+    await page.goto("/chat");
+
+    const rowA = page.locator(
+      `[data-conversation-id="${longData.conversationId}"]`,
+    );
+    const rowB = page.locator(`[data-conversation-id="${secondConvId}"]`);
+    await expect(rowA).toBeVisible({ timeout: 15_000 });
+    await expect(rowB).toBeVisible({ timeout: 15_000 });
+
+    const list = page.getByTestId("message-list");
+    const distanceFromBottom = () =>
+      list.evaluate((el) =>
+        Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      );
+
+    // Open Chat A -> lands at bottom
+    await rowA.locator("button").first().click();
+    await expect(list.getByText("Chat A message #24")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // Scroll up in Chat A, then switch to Chat B -> Chat B must open at bottom
+    await list.evaluate((el) => {
+      el.scrollTop = 40;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+
+    await rowB.locator("button").first().click();
+    await expect(list.getByText("Chat B message #24")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // Scroll up in Chat B, then click Chat B again -> jumps to bottom
+    await list.evaluate((el) => {
+      el.scrollTop = 40;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+
+    await rowB.locator("button").first().click();
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // Scroll up in Chat B, then simulate notification click for Chat B -> jumps to bottom
+    await list.evaluate((el) => {
+      el.scrollTop = 40;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+
+    await page.evaluate((convId) => {
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "alice:select-conversation", conversationId: convId },
+        }),
+      );
+    }, secondConvId);
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // Scroll up in Chat B, then simulate notification click for Chat A -> opens Chat A at bottom
+    await list.evaluate((el) => {
+      el.scrollTop = 40;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+
+    await page.evaluate((convId) => {
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "alice:select-conversation", conversationId: convId },
+        }),
+      );
+    }, longData.conversationId);
+    await expect(list.getByText("Chat A message #24")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+  });
 });

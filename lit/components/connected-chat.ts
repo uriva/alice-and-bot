@@ -911,6 +911,13 @@ export class ConnectedChat extends LitElement {
     }).catch(() => {});
   };
 
+  public scrollToBottom = (): void => {
+    this.updateComplete.then(() => {
+      const box = this.querySelector("chat-box");
+      if (box instanceof ChatBox) box.scrollToBottom();
+    }).catch(() => {});
+  };
+
   override createRenderRoot(): HTMLElement {
     return this;
   }
@@ -1221,7 +1228,10 @@ export class ConnectedChat extends LitElement {
   }
 
   private _selectConversation(id: string) {
-    if (this._activeConversationId === id && !this._mobileShowList) return;
+    if (this._activeConversationId === id && !this._mobileShowList) {
+      this.scrollToBottom();
+      return;
+    }
     if (this.enableChatSwitching && this.credentials && this._unreadState) {
       const status = computeConversationUnread({
         conversationId: id,
@@ -2294,6 +2304,7 @@ export class ConnectedChat extends LitElement {
 
     return html`
       <chat-box
+        .conversationId="${targetId}"
         .messages="${chatMessages}"
         .participants="${this._participants.map((p) => ({
           publicSignKey: p.publicSignKey,

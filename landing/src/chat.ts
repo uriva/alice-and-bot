@@ -3817,6 +3817,12 @@ const setView_ = (v: View) => {
   rerenderChat();
 };
 
+const scrollActiveChatToBottom = () => {
+  document.querySelectorAll("alice-connected-chat").forEach((el) => {
+    if (el instanceof ConnectedChat) el.scrollToBottom();
+  });
+};
+
 const selectConversation = (id: string) => {
   blurActiveInputOnMobile();
   const prevConv = conversations?.find((c) => c.id === id);
@@ -3838,6 +3844,7 @@ const selectConversation = (id: string) => {
   globalThis.history.pushState(null, "", `${chatPath}?${params.toString()}`);
   acknowledgeActiveConversation(true);
   rerenderChat();
+  scrollActiveChatToBottom();
 };
 
 const goHome = () => navigate(homePath);

@@ -242,6 +242,127 @@ test.describe("Chat (full encryption pipeline)", () => {
     expect(Math.abs(afterUpdateScroll - nearBottomOffset)).toBeLessThan(5);
   });
 
+  test("auto-scrolls to bottom on consecutive new incoming messages while at bottom, stays put when scrolled up, and re-sticks after scroll-down or send", async ({ page }) => {
+    const { makeEncryptedMessage } = await import("./mocks/test-data.ts");
+    const baseTs = Date.now() - 60_000;
+    const history = await Promise.all(
+      Array.from({ length: 20 }, async (_, i) => {
+        const text = `History message ${
+          i + 1
+        }: enough text to make the list comfortably scrollable.`;
+        return {
+          id: crypto.randomUUID(),
+          payload: await makeEncryptedMessage(
+            data.conversationKey,
+            i % 2 === 0 ? data.bob : data.alice,
+            text,
+          ),
+          text,
+          timestamp: baseTs + i * 1_000,
+          senderPublicSignKey: i % 2 === 0
+            ? data.bob.publicSignKey
+            : data.alice.publicSignKey,
+        };
+      }),
+    );
+
+    const { wsMock } = await setupChatMocks(page, data, {
+      dataOverride: { messages: history },
+    });
+    await page.goto("/");
+    await waitForChat(page);
+
+    const list = page.locator(tid("message-list"));
+    await expect(page.getByText("History message 20:")).toBeVisible({
+      timeout: 15_000,
+    });
+    const distanceFromBottom = () =>
+      list.evaluate((el) =>
+        Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      );
+
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    const pushIncoming = async (text: string, offsetMs: number) => {
+      const payload = await makeEncryptedMessage(
+        data.conversationKey,
+        data.bob,
+        text,
+      );
+      wsMock.pushNewMessage({
+        id: crypto.randomUUID(),
+        payload,
+        timestamp: Date.now() + offsetMs,
+        senderPublicSignKey: data.bob.publicSignKey,
+      });
+    };
+
+    // First tall incoming message (> nearBottomThresholdPx) must auto-scroll all the way to bottom
+    const firstIncoming = [
+      "Incoming batch 1 line 1",
+      "Incoming batch 1 line 2 with extra details",
+      "Incoming batch 1 line 3 with more details",
+      "Incoming batch 1 line 4 concluding the message",
+    ].join("\n\n");
+    await pushIncoming(firstIncoming, 1_000);
+    await expect(page.getByText("Incoming batch 1 line 4")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // Second tall incoming message must ALSO auto-scroll to bottom (not broken by previous scroll event)
+    const secondIncoming = [
+      "Incoming batch 2 line 1",
+      "Incoming batch 2 line 2 with extra details",
+      "Incoming batch 2 line 3 with more details",
+      "Incoming batch 2 line 4 concluding the second message",
+    ].join("\n\n");
+    await pushIncoming(secondIncoming, 2_000);
+    await expect(page.getByText("Incoming batch 2 line 4")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // Scrolling up intentionally must prevent auto-scroll on subsequent incoming messages
+    await list.evaluate((el) => {
+      el.scrollTop = 50;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+
+    await pushIncoming("Incoming while user reads history", 3_000);
+    await expect(page.getByText("Incoming while user reads history"))
+      .toBeAttached({ timeout: 10_000 });
+    await page.waitForTimeout(150);
+    const scrollTopWhileReading = await list.evaluate((el) => el.scrollTop);
+    expect(Math.abs(scrollTopWhileReading - 50)).toBeLessThan(5);
+
+    // Clicking the floating scroll-down button jumps to bottom and re-sticks for future messages
+    const scrollDownBtn = page.locator(".scroll-down-btn");
+    await expect(scrollDownBtn).toBeVisible({ timeout: 5_000 });
+    await scrollDownBtn.click();
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    await pushIncoming("Incoming after re-sticking to bottom", 4_000);
+    await expect(page.getByText("Incoming after re-sticking to bottom"))
+      .toBeVisible({ timeout: 10_000 });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // Sending a message while scrolled up jumps to bottom and re-sticks
+    await list.evaluate((el) => {
+      el.scrollTop = 50;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+
+    const input = page.locator(tid("message-input"));
+    await input.fill("Sending from scrolled-up position");
+    await input.press("Enter");
+    await expect(page.getByText("Sending from scrolled-up position"))
+      .toBeVisible({ timeout: 5_000 });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+  });
+
   test("chat-container renders with data-testid", async ({ page }) => {
     await setupChatMocks(page, data);
     await page.goto("/");

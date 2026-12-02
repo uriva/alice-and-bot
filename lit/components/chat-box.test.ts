@@ -333,3 +333,27 @@ Deno.test(
     );
   },
 );
+
+Deno.test(
+  "chat-box resets scroll state on conversationId change, ignores programmatic scroll echoes, and connected-chat forwards conversationId and scrollToBottom",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    const connectedChatCode = Deno.readTextFileSync(
+      new URL("./connected-chat.ts", import.meta.url).pathname,
+    );
+    assertMatch(chatBoxCode, /conversationId:\s*\{\s*type:\s*String\s*\}/);
+    assertStringIncludes(chatBoxCode, "isProgrammaticScrollEvent(");
+    assertStringIncludes(chatBoxCode, "public scrollToBottom =");
+    assertMatch(
+      chatBoxCode,
+      /changed\.has\("conversationId"\)[\s\S]*?this\._initialLoad = true[\s\S]*?this\._stuckToBottom = true/,
+    );
+    assertMatch(
+      connectedChatCode,
+      /\.conversationId="\$\{targetId\}"/,
+    );
+    assertStringIncludes(connectedChatCode, "public scrollToBottom =");
+  },
+);
