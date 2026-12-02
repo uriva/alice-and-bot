@@ -56,3 +56,13 @@ Deno.test("renderMarkdown blurs a token in inline code", () => {
   const html = renderMarkdown("my key `" + fakeToken + "`", "#222", false);
   assertStringIncludes(html, 'class="secret-blur"');
 });
+
+Deno.test("renderMarkdown does not blur source file paths in inline code", () => {
+  const md = [
+    "- `src/whatsappGroups.ts` & `src/server.ts`",
+    "- `src/forwardedLinkPreview.test.ts`",
+    "- `syncAggregatedCoverageGapIssues()` (`src/sourceCoverage.ts`)",
+  ].join("\n");
+  const html = renderMarkdown(md, "#222", false);
+  assertEquals(html.includes('class="secret-blur"'), false);
+});
