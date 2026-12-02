@@ -590,7 +590,7 @@ test.describe("Messenger (landing /chat)", () => {
     );
   });
 
-  test("desktop Ctrl+K searches threads and Enter opens match, and Ctrl+/ toggles shortcuts modal", async ({ page }) => {
+  test("desktop Ctrl+K opens centered command palette to search threads, and Ctrl+/ toggles shortcuts modal", async ({ page }) => {
     const now = Date.now();
     await setupMessengerMocks(page, data, [
       { id: "conv-alpha", title: "Alpha Project", updatedAt: now - 10_000 },
@@ -603,11 +603,14 @@ test.describe("Messenger (landing /chat)", () => {
     });
 
     await page.keyboard.press("Control+k");
-    const search = page.getByTestId("chat-search-input");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette).toBeVisible();
+    const search = page.getByTestId("command-palette-input");
     await expect(search).toBeFocused();
     await search.fill("Alpha");
     await search.press("Enter");
 
+    await expect(palette).toHaveCount(0);
     await expect(page.getByTestId("title-text")).toContainText(
       "Alpha Project",
       { timeout: 10_000 },
@@ -621,6 +624,139 @@ test.describe("Messenger (landing /chat)", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("shortcuts-modal")).toHaveCount(0);
     await expect(page.getByTestId("title-text")).toContainText("Alpha Project");
+  });
+
+  test("desktop Ctrl+K command palette searches folders, drills down with Enter, backs out with Backspace, and opens chats", async ({ page }) => {
+    const now = Date.now();
+    const workId = crypto.randomUUID();
+    const personalId = crypto.randomUUID();
+    await setupMessengerMocks(page, data, [
+      { id: workId, title: "Work Sync", updatedAt: now - 10_000 },
+      { id: personalId, title: "Weekend Plans", updatedAt: now - 20_000 },
+    ]);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    await expect(page.locator(`[data-conversation-id="${workId}"]`))
+      .toBeVisible({ timeout: 15_000 });
+
+    // Create "Work" folder containing Test Conversation and Work Sync
+    await page.getByTestId("new-folder-button").click();
+    await page.getByTestId("folder-name-input").fill("Work");
+    await page
+      .locator(
+        `[data-testid="folder-chat-option"][data-conversation-id="${data.conversationId}"]`,
+      )
+      .click();
+    await page
+      .locator(
+        `[data-testid="folder-chat-option"][data-conversation-id="${workId}"]`,
+      )
+      .click();
+    await page.getByTestId("save-folder-button").click();
+    await expect(page.getByTestId("folder-modal")).toHaveCount(0);
+
+    // Create "Personal" folder containing Weekend Plans
+    await page.getByTestId("new-folder-button").click();
+    await page.getByTestId("folder-name-input").fill("Personal");
+    await page
+      .locator(
+        `[data-testid="folder-chat-option"][data-conversation-id="${personalId}"]`,
+      )
+      .click();
+    await page.getByTestId("save-folder-button").click();
+    await expect(page.getByTestId("folder-modal")).toHaveCount(0);
+
+    // Return to All view
+    await page.getByTestId("folder-tab-all").click();
+
+    // Sidebar search also finds matching folders
+    const sidebarSearch = page.getByTestId("chat-search-input");
+    await sidebarSearch.fill("Personal");
+    await expect(
+      page.getByTestId("folder-list-item").filter({ hasText: "Personal" }),
+    ).toBeVisible();
+    await sidebarSearch.fill("");
+
+    // Ctrl+K opens centered command palette
+    await page.keyboard.press("Control+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette).toBeVisible();
+    const dialogBox = (await palette.getByRole("dialog").boundingBox())!;
+    const viewport = page.viewportSize()!;
+    const dialogCenterX = dialogBox.x + dialogBox.width / 2;
+    expect(Math.abs(dialogCenterX - viewport.width / 2)).toBeLessThan(24);
+
+    // Search for "Work" -> folder is highlighted first
+    const input = page.getByTestId("command-palette-input");
+    await expect(input).toBeFocused();
+    await input.fill("Work");
+    const firstItem = palette.getByTestId("command-palette-item").first();
+    await expect(firstItem).toHaveAttribute("data-palette-kind", "folder");
+    await expect(firstItem).toHaveAttribute("data-highlighted", "true");
+    await expect(firstItem).toContainText("Work");
+
+    // Enter drills down into the Work folder's conversations
+    await input.press("Enter");
+    await expect(palette.getByTestId("command-palette-folder-chip"))
+      .toContainText("Work");
+    await expect(input).toHaveValue("");
+    await expect(
+      palette.locator(
+        `[data-testid="command-palette-item"][data-conversation-id="${workId}"]`,
+      ),
+    ).toBeVisible();
+    await expect(
+      palette.locator(
+        `[data-testid="command-palette-item"][data-conversation-id="${data.conversationId}"]`,
+      ),
+    ).toBeVisible();
+    await expect(
+      palette.locator(
+        `[data-testid="command-palette-item"][data-conversation-id="${personalId}"]`,
+      ),
+    ).toHaveCount(0);
+
+    // Filter inside drilled folder
+    await input.fill("Test");
+    await expect(palette.getByTestId("command-palette-item")).toHaveCount(1);
+    await expect(
+      palette.locator(
+        `[data-testid="command-palette-item"][data-conversation-id="${data.conversationId}"]`,
+      ),
+    ).toBeVisible();
+
+    // Clear + Backspace pops back to root with Work folder highlighted
+    await input.fill("");
+    await input.press("Backspace");
+    await expect(palette.getByTestId("command-palette-folder-chip"))
+      .toHaveCount(0);
+    await expect(
+      palette.locator(
+        `[data-testid="command-palette-item"][data-palette-kind="folder"][data-highlighted="true"]`,
+      ),
+    ).toContainText("Work");
+
+    // Enter drills back in, filter to Work Sync, Enter opens conversation and focuses composer
+    await input.press("Enter");
+    await expect(palette.getByTestId("command-palette-folder-chip"))
+      .toContainText("Work");
+    await input.fill("Sync");
+    await input.press("Enter");
+
+    await expect(palette).toHaveCount(0);
+    await expect(page.getByTestId("title-text")).toContainText("Work Sync", {
+      timeout: 10_000,
+    });
+    await expect(page.getByTestId("message-input")).toBeFocused({
+      timeout: 5_000,
+    });
+
+    // Clicking the sidebar Ctrl K button opens palette, Ctrl+K toggles it closed
+    await page.getByTestId("open-command-palette-button").click();
+    await expect(palette).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await expect(palette).toHaveCount(0);
   });
 
   test("ArrowUp edits the newest own message and Ctrl+ArrowUp selects the newest message", async ({ page }) => {

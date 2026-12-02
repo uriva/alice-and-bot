@@ -148,7 +148,7 @@ export const shortcutHelpGroups = (
       items: [
         { keys: [alt, "↑"], label: "Previous thread" },
         { keys: [alt, "↓"], label: "Next thread" },
-        { keys: [mod, "K"], label: "Search & jump to thread" },
+        { keys: [mod, "K"], label: "Quick switcher (chats & folders)" },
         { keys: [mod, "/"], label: "Toggle keyboard shortcuts" },
         { keys: ["Esc"], label: "Dismiss popup or close chat" },
       ],

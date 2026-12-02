@@ -406,6 +406,34 @@
   will-change: transform, opacity;
 }
 
+@keyframes paletteIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes paletteBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.anim-palette-in {
+  animation: paletteIn 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-palette-backdrop {
+  animation: paletteBackdropIn 120ms ease-out both;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -422,6 +450,8 @@
   .anim-float,
   .anim-pulse-dot,
   .anim-pop-in,
+  .anim-palette-in,
+  .anim-palette-backdrop,
   .typing-dots-inline span {
     animation: none;
   }

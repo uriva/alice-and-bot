@@ -167,6 +167,19 @@ import {
   updateChatFolderInDb,
   writeCachedChatFolders,
 } from "../../lit/core/chat-folders.ts";
+import {
+  buildPaletteItems,
+  clampPaletteIndex,
+  type CommandPaletteAction,
+  type CommandPaletteActionId,
+  type CommandPaletteConversationItem,
+  type CommandPaletteFolderItem,
+  type CommandPaletteItem,
+  filterFoldersByQuery,
+  highlightMatchSegments,
+  resolveFolderAfterConversationJump,
+  stepPaletteIndex,
+} from "../../lit/core/command-palette.ts";
 
 // --- Styles ---
 
@@ -439,6 +452,26 @@ let shortcutsModalOpen = false;
 let searchHighlightIndex = 0;
 let searchInputFocused = false;
 
+type CommandPaletteState = {
+  open: boolean;
+  query: string;
+  drilledFolderId: string | null;
+  highlightedIndex: number;
+  lastPointerX: number;
+  lastPointerY: number;
+};
+
+const initialCommandPaletteState = (): CommandPaletteState => ({
+  open: false,
+  query: "",
+  drilledFolderId: null,
+  highlightedIndex: 0,
+  lastPointerX: -1,
+  lastPointerY: -1,
+});
+
+let commandPalette = initialCommandPaletteState();
+
 type FolderModalState = {
   mode: "create" | "edit";
   folderId: string | null;
@@ -612,6 +645,13 @@ const deleteFolder = (folderId: string) => {
   const target = chatFolders.find((f) => f.id === folderId);
   chatFolders = chatFolders.filter((f) => f.id !== folderId);
   if (activeFolderId === folderId) activeFolderId = null;
+  if (commandPalette.drilledFolderId === folderId) {
+    commandPalette = {
+      ...commandPalette,
+      drilledFolderId: null,
+      highlightedIndex: 0,
+    };
+  }
   folderModal = null;
   persistCachedFolders();
   syncPreviewTargets();
@@ -2111,6 +2151,60 @@ const chevronRightSvg = html`
   </svg>
 `;
 
+const searchSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-[18px] h-[18px]"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="m21 21-4.35-4.35m0 0A7.5 7.5 0 1 0 6.05 6.05a7.5 7.5 0 0 0 10.6 10.6Z"
+    />
+  </svg>
+`;
+
+const arrowLeftSmallSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2.2"
+    stroke="currentColor"
+    class="w-3.5 h-3.5"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"
+    />
+  </svg>
+`;
+
+const closeSmallSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2.2"
+    stroke="currentColor"
+    class="w-3.5 h-3.5"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M6 18 18 6M6 6l12 12"
+    />
+  </svg>
+`;
+
 const openRenameModal = (convId: string, currentTitle: string) => {
   renameModalConvId = convId;
   renameModalInput = currentTitle;
@@ -2231,6 +2325,834 @@ const shortcutsModalTemplate = () => {
               </div>
             `,
         )}
+      </div>
+    </div>
+  `;
+};
+
+// --- Command Palette (Desktop Ctrl+K / ⌘K) ---
+
+const paletteBackdropClass =
+  "anim-palette-backdrop fixed inset-0 z-50 bg-[#181715]/35 dark:bg-black/60 backdrop-blur-[3px] flex items-start justify-center pt-[min(14vh,120px)] px-4";
+
+const paletteDialogClass =
+  "anim-palette-in w-full max-w-[560px] rounded-2xl overflow-hidden bg-[#faf9f5] dark:bg-[#161513] ring-1 ring-[#181715]/[0.08] dark:ring-white/[0.09] shadow-[0_24px_60px_-12px_rgba(24,23,21,0.22),0_4px_16px_-4px_rgba(24,23,21,0.08)] dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.72),0_4px_20px_-4px_rgba(0,0,0,0.45)] flex flex-col";
+
+const paletteHeaderClass =
+  "px-4 py-3.5 border-b border-[#e8e4da] dark:border-[#252420] flex items-center gap-2.5";
+
+const paletteInputClass =
+  "flex-1 min-w-0 bg-transparent text-[15px] leading-snug text-[#181715] dark:text-[#f3f1ea] placeholder-[#78736a] dark:placeholder-[#8c867c] focus:outline-none";
+
+const paletteFolderChipClass =
+  "inline-flex items-center gap-1.5 pl-2 pr-2.5 py-1 rounded-lg bg-[#ece8de] hover:bg-[#e2ddd1] dark:bg-[#252420] dark:hover:bg-[#2f2e29] text-[#181715] dark:text-[#f3f1ea] text-xs font-medium transition-colors shrink-0 max-w-[180px]";
+
+const paletteSidebarBtnClass =
+  "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#55514a] dark:text-[#aba59b] hover:bg-[#ece8de] dark:hover:bg-[#252420] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors shrink-0";
+
+const paletteSectionHeaderClass =
+  "px-3 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-[#78736a] dark:text-[#8c867c] flex items-center justify-between";
+
+const paletteRowClass = (highlighted: boolean) =>
+  `w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-3 transition-colors ${
+    highlighted
+      ? "bg-[#ebe7dc] dark:bg-[#252420] text-[#181715] dark:text-[#f3f1ea]"
+      : "text-[#181715] dark:text-[#f3f1ea] hover:bg-[#f2efe8] dark:hover:bg-[#1e1d1a]"
+  }`;
+
+const paletteIconBoxClass = (highlighted: boolean) =>
+  `w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+    highlighted
+      ? "bg-[#dfd9cc] dark:bg-[#312f2a] text-[#181715] dark:text-[#f3f1ea]"
+      : "bg-[#efede6] dark:bg-[#21201c] text-[#55514a] dark:text-[#aba59b]"
+  }`;
+
+const paletteKbdClass =
+  "inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-mono leading-none rounded bg-[#ece8de] dark:bg-[#262521] text-[#55514a] dark:text-[#aba59b] border border-[#ddd8cb] dark:border-[#34322d]";
+
+const paletteFooterClass =
+  "px-3.5 py-2 border-t border-[#e8e4da] dark:border-[#252420] bg-[#f3f0e8]/80 dark:bg-[#12110f]/90 flex items-center justify-between gap-3 text-[11px] text-[#66625b] dark:text-[#9c968c]";
+
+const paletteMatchHighlightClass =
+  "font-semibold text-[#1d4ed8] dark:text-[#7db4ff]";
+
+const paletteActions = (): CommandPaletteAction[] => {
+  const mod = isMacPlatform() ? "⌘" : "Ctrl";
+  return [
+    {
+      id: "new-chat",
+      label: "New chat",
+      keywords: ["compose", "start", "create", "message", "conversation"],
+    },
+    {
+      id: "new-folder",
+      label: "New folder",
+      keywords: ["create", "group", "organize", "directory"],
+    },
+    {
+      id: "toggle-archived",
+      label: showArchived ? "Show active chats" : "View archived chats",
+      keywords: ["archive", "archived", "inbox", "active"],
+    },
+    {
+      id: "settings",
+      label: "Open settings",
+      keywords: ["identity", "profile", "account", "key", "notifications"],
+    },
+    {
+      id: "toggle-dark",
+      label: currentDark ? "Switch to light mode" : "Switch to dark mode",
+      keywords: ["theme", "appearance", "dark", "light", "color"],
+    },
+    {
+      id: "shortcuts",
+      label: "Keyboard shortcuts",
+      keywords: ["help", "keys", "hotkeys", "commands"],
+      shortcutKeys: [mod, "/"],
+    },
+  ];
+};
+
+const paletteDrilledFolder = (): ChatFolder | null =>
+  commandPalette.drilledFolderId
+    ? chatFolders.find((f) => f.id === commandPalette.drilledFolderId) ?? null
+    : null;
+
+const currentPaletteItems = (): CommandPaletteItem[] =>
+  buildPaletteItems({
+    query: commandPalette.query,
+    drilledFolder: paletteDrilledFolder(),
+    folders: chatFolders,
+    conversations: conversations ?? [],
+    selfPublicSignKey: credentials?.publicSignKey ?? "",
+    nameCache,
+    isArchivedFn: isArchived,
+    isPinnedFn: isPinned,
+    getUnreadCountFn: (conv) => unreadStatusFor(conv).count,
+    actions: paletteActions(),
+  });
+
+const focusPaletteInput = () => {
+  const el = document.getElementById("command-palette-input");
+  if (el instanceof HTMLInputElement) el.focus();
+};
+
+const scrollPaletteItemIntoView = (index: number) => {
+  const el = document.querySelector(`[data-palette-index="${index}"]`);
+  el?.scrollIntoView({ block: "nearest" });
+};
+
+const openCommandPalette = (initialFolderId: string | null = null) => {
+  shortcutsModalOpen = false;
+  chatActionMenu = null;
+  folderModal = null;
+  selectionFolderPickerOpen = false;
+  commandPalette = {
+    open: true,
+    query: "",
+    drilledFolderId: initialFolderId,
+    highlightedIndex: 0,
+    lastPointerX: -1,
+    lastPointerY: -1,
+  };
+  rerenderChat();
+  focusPaletteInput();
+  requestAnimationFrame(focusPaletteInput);
+};
+
+const closeCommandPalette = (restoreComposerFocus = false) => {
+  if (!commandPalette.open) return;
+  commandPalette = initialCommandPaletteState();
+  rerenderChat();
+  if (restoreComposerFocus) requestAnimationFrame(focusActiveComposer);
+};
+
+const drillIntoPaletteFolder = (folderId: string) => {
+  commandPalette = {
+    ...commandPalette,
+    query: "",
+    drilledFolderId: folderId,
+    highlightedIndex: 0,
+  };
+  rerenderChat();
+  focusPaletteInput();
+  const listEl = document.getElementById("command-palette-list");
+  if (listEl) listEl.scrollTop = 0;
+};
+
+const exitPaletteFolder = () => {
+  const prevFolderId = commandPalette.drilledFolderId;
+  commandPalette = {
+    ...commandPalette,
+    query: "",
+    drilledFolderId: null,
+    highlightedIndex: 0,
+  };
+  const rootItems = currentPaletteItems();
+  const folderIdx = prevFolderId
+    ? rootItems.findIndex(
+      (item) => item.kind === "folder" && item.folder.id === prevFolderId,
+    )
+    : -1;
+  if (folderIdx >= 0) {
+    commandPalette = { ...commandPalette, highlightedIndex: folderIdx };
+  }
+  rerenderChat();
+  focusPaletteInput();
+  requestAnimationFrame(() =>
+    scrollPaletteItemIntoView(commandPalette.highlightedIndex)
+  );
+};
+
+const openFolderInSidebarFromPalette = (folderId: string) => {
+  commandPalette = initialCommandPaletteState();
+  searchQuery = "";
+  showArchived = false;
+  if (view !== "chats") {
+    view = "chats";
+    syncUrlFromState();
+  }
+  selectFolder(folderId);
+};
+
+const runPaletteAction = (actionId: CommandPaletteActionId) => {
+  commandPalette = initialCommandPaletteState();
+  if (actionId === "new-chat") {
+    setView_("new_chat");
+    return;
+  }
+  if (actionId === "new-folder") {
+    openCreateFolderModal();
+    return;
+  }
+  if (actionId === "toggle-archived") {
+    selectedChatIds.clear();
+    showArchived = !showArchived;
+    if (view !== "chats") {
+      view = "chats";
+      syncUrlFromState();
+    }
+    syncPreviewTargets();
+    rerenderChat();
+    return;
+  }
+  if (actionId === "settings") {
+    setView_("identity");
+    return;
+  }
+  if (actionId === "toggle-dark") {
+    toggleDark();
+    rerenderChat();
+    return;
+  }
+  if (actionId === "shortcuts") {
+    shortcutsModalOpen = true;
+    rerenderChat();
+  }
+};
+
+const activatePaletteItem = (
+  item: CommandPaletteItem,
+  openFolderInSidebar = false,
+) => {
+  if (item.kind === "folder") {
+    if (openFolderInSidebar) {
+      openFolderInSidebarFromPalette(item.folder.id);
+    } else {
+      drillIntoPaletteFolder(item.folder.id);
+    }
+    return;
+  }
+  if (item.kind === "action") {
+    runPaletteAction(item.action.id);
+    return;
+  }
+  const drilled = paletteDrilledFolder();
+  const nextSidebarScope = drilled
+    ? { showArchived: false, activeFolderId: drilled.id }
+    : resolveFolderAfterConversationJump({
+      conversationId: item.conversation.id,
+      isArchived: item.archived,
+      currentActiveFolderId: activeFolderId,
+      folders: chatFolders,
+    });
+  commandPalette = initialCommandPaletteState();
+  searchQuery = "";
+  searchHighlightIndex = 0;
+  searchInputFocused = false;
+  showArchived = nextSidebarScope.showArchived;
+  activeFolderId = nextSidebarScope.activeFolderId;
+  if (view !== "chats") view = "chats";
+  syncPreviewTargets();
+  selectConversation(item.conversation.id);
+  requestAnimationFrame(() => {
+    scrollConversationItemIntoView(item.conversation.id);
+    focusActiveComposer();
+  });
+};
+
+const handlePaletteKeydown = (e: KeyboardEvent) => {
+  const items = currentPaletteItems();
+  const drilled = paletteDrilledFolder();
+  const clampedIdx = clampPaletteIndex(
+    commandPalette.highlightedIndex,
+    items.length,
+  );
+  const keyLower = e.key.toLowerCase();
+  const isNext = e.key === "ArrowDown" ||
+    (e.ctrlKey && !e.metaKey && !e.altKey && keyLower === "n");
+  const isPrev = e.key === "ArrowUp" ||
+    (e.ctrlKey && !e.metaKey && !e.altKey && keyLower === "p");
+
+  if (isNext) {
+    if (items.length > 0) {
+      e.preventDefault();
+      const next = stepPaletteIndex(clampedIdx, 1, items.length);
+      commandPalette = { ...commandPalette, highlightedIndex: next };
+      rerenderChat();
+      scrollPaletteItemIntoView(next);
+    }
+    return;
+  }
+  if (isPrev) {
+    if (items.length > 0) {
+      e.preventDefault();
+      const next = stepPaletteIndex(clampedIdx, -1, items.length);
+      commandPalette = { ...commandPalette, highlightedIndex: next };
+      rerenderChat();
+      scrollPaletteItemIntoView(next);
+    }
+    return;
+  }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (e.shiftKey && drilled) {
+      openFolderInSidebarFromPalette(drilled.id);
+      return;
+    }
+    const target = items[clampedIdx] ?? items[0];
+    if (target) activatePaletteItem(target, e.shiftKey);
+    return;
+  }
+  if (e.key === "Backspace" && commandPalette.query === "" && drilled) {
+    e.preventDefault();
+    exitPaletteFolder();
+    return;
+  }
+  if (e.key === "ArrowLeft" && commandPalette.query === "" && drilled) {
+    e.preventDefault();
+    exitPaletteFolder();
+    return;
+  }
+  if (e.key === "ArrowRight" && commandPalette.query === "" && !drilled) {
+    const target = items[clampedIdx];
+    if (target?.kind === "folder") {
+      e.preventDefault();
+      drillIntoPaletteFolder(target.folder.id);
+    }
+    return;
+  }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    if (drilled) {
+      exitPaletteFolder();
+    } else {
+      closeCommandPalette(true);
+    }
+  }
+};
+
+const renderHighlightedText = (text: string, query: string) =>
+  highlightMatchSegments(text, query).map((seg) =>
+    seg.matched
+      ? html`<span class="${paletteMatchHighlightClass}">${seg.text}</span>`
+      : seg.text
+  );
+
+const paletteActionIcon = (actionId: CommandPaletteActionId) =>
+  actionId === "new-chat"
+    ? newChatIcon
+    : actionId === "new-folder"
+    ? folderPlusSvg
+    : actionId === "toggle-archived"
+    ? archiveSvg
+    : actionId === "settings"
+    ? settingsIcon
+    : actionId === "toggle-dark"
+    ? currentDark ? sunSvg : moonSvg
+    : keyboardSvg;
+
+const handlePaletteRowPointerMove = (index: number, e: MouseEvent) => {
+  if (
+    e.clientX === commandPalette.lastPointerX &&
+    e.clientY === commandPalette.lastPointerY
+  ) {
+    return;
+  }
+  commandPalette = {
+    ...commandPalette,
+    lastPointerX: e.clientX,
+    lastPointerY: e.clientY,
+    highlightedIndex: index,
+  };
+  rerenderChat();
+};
+
+const paletteFolderRow = (
+  item: CommandPaletteFolderItem,
+  index: number,
+  highlighted: boolean,
+) => {
+  const countLabel = item.chatCount === 0
+    ? "No chats"
+    : item.chatCount === 1
+    ? "1 chat"
+    : `${item.chatCount} chats`;
+  return html`
+    <button
+      id="${`command-palette-option-${index}`}"
+      type="button"
+      role="option"
+      aria-selected="${highlighted ? "true" : "false"}"
+      data-testid="command-palette-item"
+      data-palette-kind="folder"
+      data-folder-id="${item.folder.id}"
+      data-palette-index="${index}"
+      data-highlighted="${highlighted ? "true" : "false"}"
+      class="${paletteRowClass(highlighted)}"
+      @mousemove="${(e: MouseEvent) => handlePaletteRowPointerMove(index, e)}"
+      @click="${() => activatePaletteItem(item)}"
+    >
+      <span class="${paletteIconBoxClass(highlighted)}">
+        ${folderSvg}
+      </span>
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-medium truncate">
+          ${renderHighlightedText(item.folder.name, commandPalette.query)}
+        </div>
+        <div
+          class="text-xs text-[#66625b] dark:text-[#9c968c] truncate tabular-nums">
+          ${countLabel}${item.unreadCount > 0
+            ? ` · ${item.unreadCount} unread`
+            : ""}
+        </div>
+      </div>
+      <span class="inline-flex items-center gap-2 shrink-0">
+        ${item.unreadCount > 0
+          ? html`
+            <span
+              class="inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[10px] font-bold leading-none tabular-nums"
+            >${formatUnreadBadgeLabel(item.unreadCount)}</span>
+          `
+          : nothing}
+        ${highlighted
+          ? html`
+            <kbd class="${paletteKbdClass}">↵</kbd>
+          `
+          : nothing}
+        <span class="text-[#8c867c] dark:text-[#78736a]">
+          ${chevronRightSvg}
+        </span>
+      </span>
+    </button>
+  `;
+};
+
+const paletteConversationRow = (
+  item: CommandPaletteConversationItem,
+  index: number,
+  highlighted: boolean,
+  showFolderBadges: boolean,
+) => {
+  const conv = item.conversation;
+  const selfKey = credentials?.publicSignKey ?? "";
+  const otherParticipant = conv.participants.find(
+    (p) => p.publicSignKey !== selfKey,
+  );
+  const otherKey = otherParticipant?.publicSignKey ?? "";
+  const preview = conversationPreviews[conv.id];
+  const typingNames = activeTypingNamesForConversation(
+    typingByConversation[conv.id],
+    preview,
+  );
+  const typingLabel = formatConversationTypingLabel(
+    typingNames,
+    conv.participants.length > 2,
+  );
+  const previewLine = preview
+    ? formatConversationPreviewLine({
+      preview,
+      selfPublicSignKey: selfKey,
+      participants: conv.participants,
+      nameCache,
+    })
+    : null;
+  const timeLabel = preview?.empty
+    ? ""
+    : formatConversationTime(preview?.timestamp || conv.updatedAt);
+
+  return html`
+    <button
+      id="${`command-palette-option-${index}`}"
+      type="button"
+      role="option"
+      aria-selected="${highlighted ? "true" : "false"}"
+      data-testid="command-palette-item"
+      data-palette-kind="conversation"
+      data-conversation-id="${conv.id}"
+      data-palette-index="${index}"
+      data-highlighted="${highlighted ? "true" : "false"}"
+      class="${paletteRowClass(highlighted)}"
+      @mousemove="${(e: MouseEvent) => handlePaletteRowPointerMove(index, e)}"
+      @click="${() => activatePaletteItem(item)}"
+    >
+      <span class="shrink-0 inline-flex">
+        ${chatAvatar({
+          image: otherParticipant?.avatar,
+          name: item.displayName,
+          baseColor: avatarColor(otherKey, currentDark),
+          size: 32,
+        })}
+      </span>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-sm font-medium truncate">
+            ${renderHighlightedText(item.displayName, commandPalette.query)}
+          </span>
+          ${item.pinned && !item.archived
+            ? html`
+              <span
+                class="inline-flex items-center text-[#78736a] dark:text-[#8c867c] shrink-0"
+                title="Pinned"
+              >${pinnedIndicatorSvg}</span>
+            `
+            : nothing}
+          ${showFolderBadges && item.folderNames.length > 0
+            ? html`
+              <span
+                data-testid="command-palette-folder-tag"
+                class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#e8e4da] dark:bg-[#2a2925] text-[#55514a] dark:text-[#aba59b] truncate max-w-[110px] shrink-0"
+              >${item.folderNames[0]}</span>
+            `
+            : nothing}
+          ${item.archived
+            ? html`
+              <span
+                class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#e8e4da] dark:bg-[#2a2925] text-[#55514a] dark:text-[#aba59b] shrink-0"
+              >Archived</span>
+            `
+            : nothing}
+        </div>
+        <div class="text-xs text-[#66625b] dark:text-[#9c968c] truncate mt-0.5">
+          ${typingLabel
+            ? html`
+              <span class="font-medium text-[#1d4ed8] dark:text-[#60a5fa]">${typingLabel}</span>
+            `
+            : previewLine
+            ? previewLine
+            : "No messages yet"}
+        </div>
+      </div>
+      <span class="inline-flex items-center gap-2 shrink-0">
+        ${item.unreadCount > 0
+          ? html`
+            <span
+              class="inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[10px] font-bold leading-none tabular-nums"
+            >${formatUnreadBadgeLabel(item.unreadCount)}</span>
+          `
+          : nothing}
+        ${timeLabel
+          ? html`
+            <span class="text-[11px] tabular-nums text-[#78736a] dark:text-[#8c867c]"
+            >${timeLabel}</span>
+          `
+          : nothing}
+        ${highlighted
+          ? html`
+            <kbd class="${paletteKbdClass}">↵</kbd>
+          `
+          : nothing}
+      </span>
+    </button>
+  `;
+};
+
+const paletteActionRow = (
+  item: Extract<CommandPaletteItem, { kind: "action" }>,
+  index: number,
+  highlighted: boolean,
+) =>
+  html`
+    <button
+      id="${`command-palette-option-${index}`}"
+      type="button"
+      role="option"
+      aria-selected="${highlighted ? "true" : "false"}"
+      data-testid="command-palette-item"
+      data-palette-kind="action"
+      data-action-id="${item.action.id}"
+      data-palette-index="${index}"
+      data-highlighted="${highlighted ? "true" : "false"}"
+      class="${paletteRowClass(highlighted)}"
+      @mousemove="${(e: MouseEvent) => handlePaletteRowPointerMove(index, e)}"
+      @click="${() => activatePaletteItem(item)}"
+    >
+      <span class="${paletteIconBoxClass(highlighted)}">
+        ${paletteActionIcon(item.action.id)}
+      </span>
+      <span class="flex-1 min-w-0 text-sm font-medium truncate">
+        ${renderHighlightedText(item.action.label, commandPalette.query)}
+      </span>
+      ${item.action.shortcutKeys
+        ? html`
+          <span class="inline-flex items-center gap-1 shrink-0">
+            ${item.action.shortcutKeys.map((k) =>
+              html`
+                <kbd class="${paletteKbdClass}">${k}</kbd>
+              `
+            )}
+          </span>
+        `
+        : highlighted
+        ? html`
+          <kbd class="${paletteKbdClass}">↵</kbd>
+        `
+        : nothing}
+    </button>
+  `;
+
+const paletteSectionLabel = (
+  item: CommandPaletteItem,
+  drilled: ChatFolder | null,
+): string =>
+  drilled
+    ? "Chats"
+    : item.kind === "folder"
+    ? "Folders"
+    : item.kind === "action"
+    ? "Actions"
+    : item.archived
+    ? "Archived"
+    : "Chats";
+
+const commandPaletteTemplate = () => {
+  if (!commandPalette.open || !credentials || currentIsMobile) return nothing;
+  const drilled = paletteDrilledFolder();
+  const items = currentPaletteItems();
+  const clampedIdx = clampPaletteIndex(
+    commandPalette.highlightedIndex,
+    items.length,
+  );
+  const highlightedItem = items[clampedIdx] ?? null;
+  const enterLabel = highlightedItem?.kind === "folder"
+    ? "drill in"
+    : highlightedItem?.kind === "action"
+    ? "run"
+    : "open";
+
+  return html`
+    <div
+      data-testid="command-palette"
+      class="${paletteBackdropClass}"
+      @click="${() => closeCommandPalette(true)}"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="${drilled
+          ? `Search in ${drilled.name}`
+          : "Search chats and folders"}"
+        class="${paletteDialogClass}"
+        @click="${(e: Event) => e.stopPropagation()}"
+        @keydown="${handlePaletteKeydown}"
+      >
+        <div class="${paletteHeaderClass}">
+          ${drilled
+            ? html`
+              <button
+                type="button"
+                data-testid="command-palette-folder-chip"
+                title="Back to all folders and chats (Backspace)"
+                class="${paletteFolderChipClass}"
+                @click="${exitPaletteFolder}"
+              >
+                <span class="text-[#66625b] dark:text-[#9c968c] shrink-0">${arrowLeftSmallSvg}</span>
+                <span class="text-[#55514a] dark:text-[#aba59b] shrink-0">${folderSvg}</span>
+                <span class="truncate">${drilled.name}</span>
+              </button>
+            `
+            : html`
+              <span class="text-[#78736a] dark:text-[#8c867c] shrink-0">${searchSvg}</span>
+            `}
+          <input
+            id="command-palette-input"
+            data-testid="command-palette-input"
+            type="text"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="command-palette-list"
+            aria-activedescendant="${items.length > 0
+              ? `command-palette-option-${clampedIdx}`
+              : ""}"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="${drilled
+              ? `Search in ${drilled.name}…`
+              : "Search chats and folders…"}"
+            .value="${commandPalette.query}"
+            @input="${(e: Event) => {
+              if (!(e.target instanceof HTMLInputElement)) return;
+              commandPalette = {
+                ...commandPalette,
+                query: e.target.value,
+                highlightedIndex: 0,
+              };
+              rerenderChat();
+            }}"
+            class="${paletteInputClass}"
+          />
+          ${commandPalette.query
+            ? html`
+              <button
+                type="button"
+                aria-label="Clear search"
+                class="w-6 h-6 rounded-full flex items-center justify-center text-[#78736a] dark:text-[#8c867c] hover:bg-[#ece8de] dark:hover:bg-[#252420] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors shrink-0"
+                @click="${() => {
+                  commandPalette = {
+                    ...commandPalette,
+                    query: "",
+                    highlightedIndex: 0,
+                  };
+                  rerenderChat();
+                  focusPaletteInput();
+                }}"
+              >
+                ${closeSmallSvg}
+              </button>
+            `
+            : nothing}
+          ${drilled
+            ? html`
+              <button
+                type="button"
+                data-testid="command-palette-open-sidebar"
+                title="Open folder in sidebar (Shift+Enter)"
+                class="${paletteSidebarBtnClass}"
+                @click="${() => openFolderInSidebarFromPalette(drilled.id)}"
+              >
+                <span>Open folder</span>
+              </button>
+            `
+            : nothing}
+        </div>
+
+        <div
+          id="command-palette-list"
+          data-testid="command-palette-list"
+          role="listbox"
+          class="max-h-[min(52vh,400px)] overflow-y-auto px-2 py-2 flex flex-col gap-0.5"
+          style="${scrollbarStyle()}"
+        >
+          ${items.length === 0
+            ? html`
+              <div
+                data-testid="command-palette-empty"
+                class="py-10 px-4 text-center flex flex-col items-center gap-2"
+              >
+                <div class="text-sm font-medium text-[#55514a] dark:text-[#aba59b]">
+                  ${drilled
+                    ? commandPalette.query.trim()
+                      ? `No matching chats in "${drilled.name}"`
+                      : `No chats in "${drilled.name}" yet`
+                    : "No matching chats or folders"}
+                </div>
+                ${drilled
+                  ? html`
+                    <div class="flex items-center gap-2 mt-1">
+                      <button
+                        type="button"
+                        class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#ece8de] hover:bg-[#e2ddd1] dark:bg-[#252420] dark:hover:bg-[#2f2e29] text-[#181715] dark:text-[#f3f1ea] transition-colors"
+                        @click="${exitPaletteFolder}"
+                      >
+                        Back to all
+                      </button>
+                      <button
+                        type="button"
+                        class="px-3 py-1.5 rounded-lg text-xs font-medium text-[#55514a] dark:text-[#aba59b] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors"
+                        @click="${() => {
+                          commandPalette = initialCommandPaletteState();
+                          openEditFolderModal(drilled);
+                        }}"
+                      >
+                        Edit folder
+                      </button>
+                    </div>
+                  `
+                  : nothing}
+              </div>
+            `
+            : items.map((item, index) => {
+              const section = paletteSectionLabel(item, drilled);
+              const prevSection = index > 0
+                ? paletteSectionLabel(items[index - 1], drilled)
+                : null;
+              const showSection = section !== prevSection;
+              const isHighlighted = index === clampedIdx;
+              const row = item.kind === "folder"
+                ? paletteFolderRow(item, index, isHighlighted)
+                : item.kind === "conversation"
+                ? paletteConversationRow(item, index, isHighlighted, !drilled)
+                : paletteActionRow(item, index, isHighlighted);
+              return html`
+                ${showSection
+                  ? html`
+                    <div class="${paletteSectionHeaderClass}">
+                      <span>${section}</span>
+                      ${drilled
+                        ? html`
+                          <span class="font-normal tabular-nums">${items
+                              .length === 1
+                            ? "1 chat"
+                            : `${items.length} chats`}</span>
+                        `
+                        : nothing}
+                    </div>
+                  `
+                  : nothing}
+                ${row}
+              `;
+            })}
+        </div>
+
+        <div class="${paletteFooterClass}">
+          <div class="flex items-center flex-wrap gap-x-3 gap-y-1">
+            <span class="inline-flex items-center gap-1">
+              <kbd class="${paletteKbdClass}">↑↓</kbd>
+              <span>navigate</span>
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <kbd class="${paletteKbdClass}">↵</kbd>
+              <span>${enterLabel}</span>
+            </span>
+            ${drilled
+              ? html`
+                <span class="inline-flex items-center gap-1">
+                  <kbd class="${paletteKbdClass}">⌫</kbd>
+                  <span>back</span>
+                </span>
+                <span class="inline-flex items-center gap-1">
+                  <kbd class="${paletteKbdClass}">⇧↵</kbd>
+                  <span>sidebar</span>
+                </span>
+              `
+              : nothing}
+          </div>
+          <span class="inline-flex items-center gap-1 shrink-0">
+            <kbd class="${paletteKbdClass}">Esc</kbd>
+            <span>${drilled ? "back" : "close"}</span>
+          </span>
+        </div>
       </div>
     </div>
   `;
@@ -3713,10 +4635,19 @@ const renderOpenChatsEntry = (entry: OpenChatsEntry) =>
     `
     : conversationListItem(entry.conv, entry.index);
 
-const folderListRowButtonClass =
-  "w-full min-w-0 text-left px-3 py-2 flex items-center gap-3 rounded-xl transition-colors bg-[#faf9f5] hover:bg-[#f0ede4] dark:bg-[#141412] dark:hover:bg-[#1c1b18]";
+const visibleSidebarFolders = (sq?: string): ChatFolder[] => {
+  if (showArchived || activeFolder()) return [];
+  return sq?.trim() ? filterFoldersByQuery(chatFolders, sq) : chatFolders;
+};
 
-const folderListItem = (folder: ChatFolder) => {
+const folderListRowButtonClass = (isSearchHighlighted: boolean) =>
+  `w-full min-w-0 text-left px-3 py-2 flex items-center gap-3 rounded-xl transition-colors bg-[#faf9f5] hover:bg-[#f0ede4] dark:bg-[#141412] dark:hover:bg-[#1c1b18]${
+    isSearchHighlighted
+      ? " ring-2 ring-[#2563eb]/50 dark:ring-[#60a5fa]/50"
+      : ""
+  }`;
+
+const folderListItem = (folder: ChatFolder, index: number) => {
   const activeConvs = (conversations ?? []).filter((c) => !isArchived(c));
   const convIdSet = new Set(folder.conversationIds);
   const chatCount = activeConvs.filter((c) => convIdSet.has(c.id)).length;
@@ -3727,6 +4658,8 @@ const folderListItem = (folder: ChatFolder) => {
     (c) => unreadStatusFor(c).isUnread,
   );
   const hasUnread = unreadInFolder > 0;
+  const isSearchHighlighted = !currentIsMobile && searchInputFocused &&
+    index === searchHighlightIndex;
   const countLabel = chatCount === 0
     ? "No chats"
     : chatCount === 1
@@ -3742,8 +4675,11 @@ const folderListItem = (folder: ChatFolder) => {
     >
       <button
         type="button"
-        class="${folderListRowButtonClass}"
-        @click="${() => selectFolder(folder.id)}"
+        class="${folderListRowButtonClass(isSearchHighlighted)}"
+        @click="${() => {
+          searchQuery = "";
+          selectFolder(folder.id);
+        }}"
         @contextmenu="${(e: MouseEvent) => {
           if (isMobileOrTouch()) return;
           e.preventDefault();
@@ -3787,13 +4723,16 @@ const folderListItem = (folder: ChatFolder) => {
   `;
 };
 
-const allViewFoldersSection = (hasConversationsBelow: boolean) =>
+const allViewFoldersSection = (
+  folders: readonly ChatFolder[],
+  hasConversationsBelow: boolean,
+) =>
   html`
     <ul
       data-testid="all-view-folders-list"
       class="flex flex-col min-w-0 w-full"
     >
-      ${chatFolders.map(folderListItem)}
+      ${folders.map((folder, index) => folderListItem(folder, index))}
     </ul>
     ${hasConversationsBelow
       ? html`
@@ -3819,16 +4758,24 @@ const openChats = (sq?: string, onNewChat?: () => void) => {
   const displayList = visibleConversations(sq);
   const pinnedCount = showArchived ? 0 : displayList.filter(isPinned).length;
   const showPinnedDivider = pinnedCount > 0 && pinnedCount < displayList.length;
-  const entries = openChatsEntries(displayList, pinnedCount, showPinnedDivider);
   const currentFolder = showArchived ? null : activeFolder();
-  const showAllViewFolders = !showArchived && !currentFolder && !sq?.trim() &&
-    chatFolders.length > 0;
+  const folderList = visibleSidebarFolders(sq);
+  const showAllViewFolders = folderList.length > 0;
+  const entries = openChatsEntries(
+    displayList,
+    pinnedCount,
+    showPinnedDivider,
+  ).map((entry) =>
+    entry.kind === "conv"
+      ? { ...entry, index: entry.index + folderList.length }
+      : entry
+  );
 
   return html`
     <div
       style="display:flex;flex-direction:column;flex-grow:1;min-width:0;width:100%">
       ${showAllViewFolders
-        ? allViewFoldersSection(displayList.length > 0)
+        ? allViewFoldersSection(folderList, displayList.length > 0)
         : nothing}
       ${displayList.length === 0
         ? showAllViewFolders
@@ -5799,14 +6746,30 @@ const scrollConversationItemIntoView = (convId: string) => {
   item?.scrollIntoView({ block: "nearest" });
 };
 
+type SidebarSearchTarget =
+  | { kind: "folder"; id: string }
+  | { kind: "conv"; id: string };
+
+const scrollSidebarSearchTargetIntoView = (target: SidebarSearchTarget) => {
+  const selector = target.kind === "folder"
+    ? `[data-testid="folder-list-item"][data-folder-id="${target.id}"]`
+    : `[data-conversation-id="${target.id}"]`;
+  document.querySelector(selector)?.scrollIntoView({ block: "nearest" });
+};
+
 const handleDesktopSearchKeydown = (e: KeyboardEvent) => {
-  const list = visibleConversations(searchQuery);
+  const folderTargets: SidebarSearchTarget[] = visibleSidebarFolders(
+    searchQuery,
+  ).map((folder) => ({ kind: "folder", id: folder.id }));
+  const convTargets: SidebarSearchTarget[] = visibleConversations(searchQuery)
+    .map((conv) => ({ kind: "conv", id: conv.id }));
+  const list = [...folderTargets, ...convTargets];
   if (e.key === "ArrowDown") {
     if (list.length > 0) {
       e.preventDefault();
       searchHighlightIndex = (searchHighlightIndex + 1) % list.length;
       rerenderChat();
-      scrollConversationItemIntoView(list[searchHighlightIndex].id);
+      scrollSidebarSearchTargetIntoView(list[searchHighlightIndex]);
     }
     return;
   }
@@ -5816,7 +6779,7 @@ const handleDesktopSearchKeydown = (e: KeyboardEvent) => {
       searchHighlightIndex = (searchHighlightIndex - 1 + list.length) %
         list.length;
       rerenderChat();
-      scrollConversationItemIntoView(list[searchHighlightIndex].id);
+      scrollSidebarSearchTargetIntoView(list[searchHighlightIndex]);
     }
     return;
   }
@@ -5826,6 +6789,10 @@ const handleDesktopSearchKeydown = (e: KeyboardEvent) => {
       e.preventDefault();
       searchQuery = "";
       searchHighlightIndex = 0;
+      if (target.kind === "folder") {
+        selectFolder(target.id);
+        return;
+      }
       searchInputFocused = false;
       syncPreviewTargets();
       selectConversation(target.id);
@@ -5906,9 +6873,14 @@ const desktopChatsView = () => {
           />
           ${!searchQuery
             ? html`
-              <kbd
-                class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#e5e1d6] dark:bg-[#2a2925] text-[#55514a] dark:text-[#aba59b]"
-              >${searchHint}</kbd>
+              <button
+                type="button"
+                data-testid="open-command-palette-button"
+                title="${`Quick switcher (${searchHint})`}"
+                aria-label="${`Open quick switcher (${searchHint})`}"
+                @click="${() => openCommandPalette()}"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#e5e1d6] hover:bg-[#dad4c6] dark:bg-[#2a2925] dark:hover:bg-[#35332d] text-[#55514a] dark:text-[#aba59b] transition-colors"
+              >${searchHint}</button>
             `
             : nothing}
         </div>
@@ -6056,7 +7028,7 @@ const chatTemplate = (): TemplateResult =>
       ${!credentialsChecked ? messengerSplash() : html`
       `} ${credentialsChecked && !credentials ? messengerLogin() : html`
       `} ${credentialsChecked && credentials ? loggedInMessenger() : html`
-      `} ${renameModalTemplate()} ${shortcutsModalTemplate()} ${folderModalTemplate()} ${selectionFolderPickerTemplate()} ${chatActionMenuTemplate()}
+      `} ${renameModalTemplate()} ${shortcutsModalTemplate()} ${commandPaletteTemplate()} ${folderModalTemplate()} ${selectionFolderPickerTemplate()} ${chatActionMenuTemplate()}
     </div>
   `;
 
@@ -6139,6 +7111,15 @@ const onMessengerKeydown = (e: KeyboardEvent) => {
       closeChatActionMenu();
       return;
     }
+    if (commandPalette.open) {
+      e.preventDefault();
+      if (paletteDrilledFolder()) {
+        exitPaletteFolder();
+      } else {
+        closeCommandPalette(true);
+      }
+      return;
+    }
     if (selectionFolderPickerOpen) {
       e.preventDefault();
       closeSelectionFolderPicker();
@@ -6171,32 +7152,27 @@ const onMessengerKeydown = (e: KeyboardEvent) => {
   if (!action) return;
   if (action.type === "toggle-shortcuts-help") {
     e.preventDefault();
+    if (commandPalette.open) commandPalette = initialCommandPaletteState();
     shortcutsModalOpen = !shortcutsModalOpen;
     rerenderChat();
     return;
   }
   if (action.type === "focus-search") {
     e.preventDefault();
-    if (shortcutsModalOpen) shortcutsModalOpen = false;
-    if (chatActionMenu) chatActionMenu = null;
-    if (folderModal) folderModal = null;
-    if (view !== "chats") {
-      view = "chats";
-      syncUrlFromState();
+    if (commandPalette.open) {
+      closeCommandPalette(true);
+      return;
     }
-    searchHighlightIndex = 0;
-    rerenderChat();
-    requestAnimationFrame(() => {
-      const el = document.getElementById("desktop-chat-search");
-      if (el instanceof HTMLInputElement) {
-        el.focus();
-        el.select();
-      }
-    });
+    openCommandPalette();
     return;
   }
   if (action.type === "prev-thread" || action.type === "next-thread") {
-    if (shortcutsModalOpen || renameModalConvId || folderModal) return;
+    if (
+      commandPalette.open || shortcutsModalOpen || renameModalConvId ||
+      folderModal
+    ) {
+      return;
+    }
     if (view !== "chats") {
       view = "chats";
       syncUrlFromState();
@@ -6431,6 +7407,7 @@ export const chat = (): TemplateResult => {
   typingByConversation = {};
   searchQuery = "";
   shortcutsModalOpen = false;
+  commandPalette = initialCommandPaletteState();
   chatFolders = [];
   activeFolderId = null;
   folderModal = null;
