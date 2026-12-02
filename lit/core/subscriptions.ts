@@ -756,6 +756,7 @@ export const makeSubscribeConversationMessagesStream = ({
   waitForAuth = ensureInstantAuth,
   reconcileDelaysMs = postSendReconcileDelaysMs,
   staleHoldTimeoutMs = defaultStaleHoldTimeoutMs,
+  catchUpCooldownMs = wakeupCatchUpCooldownMs,
   subscribeConnectionStatus,
 }: {
   subscribeInfiniteQuery: (
@@ -769,6 +770,7 @@ export const makeSubscribeConversationMessagesStream = ({
   waitForAuth?: typeof ensureInstantAuth;
   reconcileDelaysMs?: readonly number[];
   staleHoldTimeoutMs?: number;
+  catchUpCooldownMs?: number;
   subscribeConnectionStatus?: (cb: (status: string) => void) => () => void;
 }) =>
 (
@@ -903,7 +905,7 @@ export const makeSubscribeConversationMessagesStream = ({
       return;
     }
     const now = Date.now();
-    if (!force && now - syncState.lastCatchUpAt < wakeupCatchUpCooldownMs) {
+    if (!force && now - syncState.lastCatchUpAt < catchUpCooldownMs) {
       return;
     }
     syncState.catchUpInFlight = true;
@@ -959,7 +961,7 @@ export const makeSubscribeConversationMessagesStream = ({
   const onVisibilityOrFocus = () => {
     if (globalThis.document?.visibilityState === "hidden") return;
     pullStoredPushMessages();
-    catchUpFromBackend();
+    catchUpFromBackend(false, true);
   };
 
   if (conversationId && typeof globalThis.addEventListener === "function") {

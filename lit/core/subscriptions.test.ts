@@ -1232,3 +1232,91 @@ Deno.test("stale cache hold releases cached messages with isSyncing still true w
 
   stream.unsubscribe();
 });
+
+Deno.test("focus catch-up syncs messages silently without flashing isSyncing", async () => {
+  const keyStore = createMemoryPushKeyStore();
+  const [signPair, encPair] = await Promise.all([
+    generateKeyPair("sign"),
+    generateKeyPair("encrypt"),
+  ]);
+  const credentials = {
+    publicSignKey: signPair.publicKey,
+    privateSignKey: signPair.privateKey,
+    privateEncryptKey: encPair.privateKey,
+  };
+  const symKey = await generateSymmetricKey();
+  const conversationId = crypto.randomUUID();
+  const makeMsg = async (id: string, text: string, timestamp: number) => {
+    const inner = {
+      type: "text" as const,
+      text,
+      conversationId,
+      sentAt: timestamp,
+    };
+    const payload = await encryptSymmetric(symKey, {
+      payload: inner,
+      publicSignKey: signPair.publicKey,
+      signature: await sign(signPair.privateKey, msgToStr(inner)),
+    });
+    return { id, payload, timestamp };
+  };
+  const msg1 = await makeMsg("m-1", "Initial message", 1000);
+  const msg2 = await makeMsg("m-2", "Arrived while unfocused", 2000);
+  const fetchCount = { count: 0 };
+  const secondGate = Promise.withResolvers<{
+    messages: Array<
+      { id: string; payload: EncryptedMessage; timestamp: number }
+    >;
+    hasMore: boolean;
+  }>();
+
+  const subscribeStream = makeSubscribeConversationMessagesStream({
+    subscribeInfiniteQuery: (_creds, _query, cb) => {
+      queueMicrotask(() =>
+        cb({ data: { messages: [msg1] }, canLoadNextPage: false })
+      );
+      return { unsubscribe: () => {}, loadNextPage: () => {} };
+    },
+    keyStore,
+    fetchMessages: () => {
+      fetchCount.count += 1;
+      if (fetchCount.count === 1) {
+        return Promise.resolve({ messages: [msg1], hasMore: false });
+      }
+      return secondGate.promise;
+    },
+    canFetchDirect: () => true,
+    waitForAuth: () => Promise.resolve(),
+    catchUpCooldownMs: 0,
+  });
+
+  const snapshots: DecryptedMessagesResult[] = [];
+  const stream = subscribeStream(
+    conversationId,
+    credentials,
+    (res) => snapshots.push(res),
+    symKey,
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  assertEquals(snapshots.at(-1)?.isSyncing, false);
+  const countBeforeFocus = snapshots.length;
+
+  globalThis.dispatchEvent(new Event("focus"));
+  await new Promise((r) => setTimeout(r, 20));
+  assertEquals(fetchCount.count, 2);
+  assertEquals(
+    snapshots.slice(countBeforeFocus).some((s) => s.isSyncing),
+    false,
+  );
+
+  secondGate.resolve({ messages: [msg2, msg1], hasMore: false });
+  await new Promise((r) => setTimeout(r, 30));
+  assertEquals(snapshots.at(-1)?.messages?.map((m) => m.text), [
+    "Arrived while unfocused",
+    "Initial message",
+  ]);
+  assertEquals(snapshots.at(-1)?.isSyncing, false);
+
+  stream.unsubscribe();
+});

@@ -205,29 +205,29 @@
     }
 
     .app-splash-track {
-      width: 72px;
-      height: 3px;
+      width: 64px;
+      height: 2px;
       border-radius: 999px;
-      background: rgba(24, 23, 21, 0.1);
+      background: rgba(24, 23, 21, 0.08);
       overflow: hidden;
       position: relative;
     }
 
     html.dark .app-splash-track {
-      background: rgba(243, 241, 234, 0.12);
+      background: rgba(243, 241, 234, 0.09);
     }
 
     .app-splash-bar {
       position: absolute;
       inset: 0 auto 0 0;
-      width: 42%;
+      width: 36%;
       border-radius: 999px;
-      background: #2563eb;
-      animation: appSplashSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      background: rgba(24, 23, 21, 0.28);
+      animation: appSplashSlide 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
     html.dark .app-splash-bar {
-      background: #60a5fa;
+      background: rgba(243, 241, 234, 0.3);
     }
 
     @keyframes appSplashSlide {
