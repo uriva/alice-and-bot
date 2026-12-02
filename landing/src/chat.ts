@@ -182,6 +182,12 @@ import {
   stepPaletteIndex,
 } from "../../lit/core/command-palette.ts";
 
+import {
+  buildChatUrl,
+  type ChatView,
+  parseChatUrlState,
+} from "./chatUrlState.ts";
+
 // --- Styles ---
 
 const textColorStyle = "text-[#181715] dark:text-[#f3f1ea]";
@@ -191,7 +197,9 @@ const labelStyle =
 const labelSmallStyle = "block text-xs text-[#66625b] dark:text-[#9c968c]";
 const inputRowStyle = "flex gap-2 mb-2";
 const inputStyle =
-  "border px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#191815] border-[#dcd8cc] dark:border-[#2e2d28] text-[#181715] dark:text-[#f3f1ea] placeholder-[#8c867c] focus:outline-none focus:ring-2 focus:ring-[#39587f]/35 focus:border-[#39587f] dark:focus:border-[#6b93c4] transition-colors max-w-md";
+  "border px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#252420] border-[#cfc9bc] dark:border-[#3e3c36] text-[#181715] dark:text-[#f3f1ea] placeholder-[#59554d] dark:placeholder-[#a8a298] focus:outline-none focus:ring-2 focus:ring-[#39587f]/35 focus:border-[#39587f] dark:focus:border-[#6b93c4] transition-colors max-w-md";
+const chatsSearchInputClass = (extra = "") =>
+  `w-full pl-10 py-2.5 rounded-full bg-[#eae6dc] dark:bg-[#282723] border border-[#d5d0c3] dark:border-[#3d3b35] text-[#181715] dark:text-[#f3f1ea] placeholder-[#59554d] dark:placeholder-[#b5afa5] focus:outline-none focus:bg-white dark:focus:bg-[#2f2e29] focus:border-[#9c968a] dark:focus:border-[#5a574f] focus:ring-2 focus:ring-[#39587f]/25 text-[15px] leading-snug transition-colors ${extra}`;
 const settingsCardClass =
   "bg-white dark:bg-[#151513] border border-[#e7e4dc] dark:border-[#252420] rounded-2xl p-5 space-y-4";
 const hintStyle = "text-xs text-[#78736a] dark:text-[#8c867c] mt-1";
@@ -363,7 +371,7 @@ subscribePwaInstall(() => {
   if (chatInitialized) rerenderChat();
 });
 
-type View = "chats" | "new_chat" | "identity";
+type View = ChatView;
 
 let credentials: Credentials | null = null;
 let credentialsChecked = false;
@@ -858,14 +866,13 @@ const mobileSwipeBackState = { skipUrlSync: false };
 
 const clearConversationFromUrl = () => {
   if (!initializedFromQuery) return;
-  const params = new URLSearchParams(globalThis.location.search);
-  params.delete("chatWith");
-  params.delete("topic");
-  params.delete("view");
-  params.delete("c");
-  const newUrl = `${chatPath}${
-    params.toString() ? `?${params.toString()}` : ""
-  }`;
+  const newUrl = buildChatUrl({
+    basePath: chatPath,
+    currentSearch: globalThis.location.search,
+    view: "chats",
+    conversationId: null,
+    showArchived,
+  });
   const currentUrl =
     `${globalThis.location.pathname}${globalThis.location.search}`;
   if (currentUrl !== newUrl) navigate(newUrl, true);
@@ -1423,41 +1430,44 @@ const generateTransferQr = async (url: string) => {
 
 // --- URL sync ---
 
-const syncUrlFromState = () => {
+const syncUrlFromState = (push = false) => {
   if (!credentials) return;
   if (!initializedFromQuery) return;
-  const params = new URLSearchParams(globalThis.location.search);
-  params.delete("chatWith");
-  params.delete("topic");
-  if (view === "identity") {
-    params.set("view", "identity");
-    params.delete("c");
-  } else if (view === "new_chat") {
-    params.set("view", "new_chat");
-    params.delete("c");
-  } else {
-    params.delete("view");
-    if (selectedConversation) params.set("c", selectedConversation);
-    else params.delete("c");
-  }
-  const newUrl = `${chatPath}${
-    params.toString() ? `?${params.toString()}` : ""
-  }`;
+  const newUrl = buildChatUrl({
+    basePath: chatPath,
+    currentSearch: globalThis.location.search,
+    view,
+    conversationId: selectedConversation,
+    showArchived,
+  });
   const currentUrl =
     `${globalThis.location.pathname}${globalThis.location.search}`;
-  if (currentUrl !== newUrl) navigate(newUrl, true);
+  if (currentUrl !== newUrl) navigate(newUrl, !push);
+};
+
+const setShowArchived = (next: boolean) => {
+  selectedChatIds.clear();
+  if (showArchived === next) return;
+  showArchived = next;
+  if (next && view !== "chats") view = "chats";
+  syncUrlFromState(next);
+  syncPreviewTargets();
+  rerenderChat();
 };
 
 const syncStateFromUrl = () => {
   if (!credentials) return;
   const q = currentQuery();
   if (q["chatWith"]) return;
-  const v = q["view"] as View | undefined;
-  const c = q["c"] as string | undefined;
-  if (v === "identity" || v === "new_chat") {
+  const parsed = parseChatUrlState(q);
+  if (parsed.view === "identity" || parsed.view === "new_chat") {
     if (selectedConversation !== null) selectedConversation = null;
-    if (view !== v) view = v;
-    if (v === "identity") {
+    if (showArchived) {
+      showArchived = false;
+      selectedChatIds.clear();
+    }
+    if (view !== parsed.view) view = parsed.view;
+    if (parsed.view === "identity") {
       if (!yourKeyBalanceData) fetchBalance();
       refreshPushStatus();
     }
@@ -1465,13 +1475,18 @@ const syncStateFromUrl = () => {
     rerenderChat();
     return;
   }
-  if (c) {
+  if (showArchived !== parsed.showArchived) {
+    showArchived = parsed.showArchived;
+    selectedChatIds.clear();
+    syncPreviewTargets();
+  }
+  if (parsed.conversationId) {
     mobileSwipeBack.cancelTransitions();
     mobileSwipeBackState.skipUrlSync = false;
     if (view !== "chats") view = "chats";
-    if (selectedConversation !== c) {
+    if (selectedConversation !== parsed.conversationId) {
       openChatUnreadBanner = null;
-      selectedConversation = c;
+      selectedConversation = parsed.conversationId;
     }
     acknowledgeActiveConversation(true);
   } else {
@@ -1764,28 +1779,45 @@ const logoTemplate = (onClick?: () => void) => {
 
 const chatIcon = html`
   <svg
-    width="22"
-    height="22"
+    width="24"
+    height="24"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
     stroke-width="2"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </svg>
+`;
+const chatIconFilled = html`
+  <svg
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
   >
     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
   </svg>
 `;
 const settingsIcon = html`
   <svg
-    width="22"
-    height="22"
+    width="24"
+    height="24"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
     stroke-width="2"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
   >
     <circle cx="12" cy="12" r="3" />
     <path
@@ -1795,14 +1827,15 @@ const settingsIcon = html`
 `;
 const newChatIcon = html`
   <svg
-    width="20"
-    height="20"
+    width="24"
+    height="24"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
     stroke-width="2"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
   >
     <path
       d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 3.8.9"
@@ -1813,14 +1846,15 @@ const newChatIcon = html`
 `;
 const sunSvg = html`
   <svg
-    width="20"
-    height="20"
+    width="24"
+    height="24"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
     stroke-width="2"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
   >
     <circle cx="12" cy="12" r="5" />
     <line x1="12" y1="1" x2="12" y2="3" />
@@ -1835,32 +1869,52 @@ const sunSvg = html`
 `;
 const moonSvg = html`
   <svg
-    width="20"
-    height="20"
+    width="24"
+    height="24"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
     stroke-width="2"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
   >
     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
   </svg>
 `;
 const keyboardSvg = html`
   <svg
-    width="20"
-    height="20"
+    width="22"
+    height="22"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
     stroke-width="2"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
   >
     <rect x="2" y="4" width="20" height="16" rx="2" ry="2" />
     <path
       d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10" />
+  </svg>
+`;
+
+const archiveRowSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-5 h-5"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"
+    />
   </svg>
 `;
 
@@ -1984,7 +2038,7 @@ const pinnedIndicatorSvg = html`
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
     fill="currentColor"
-    class="w-3.5 h-3.5"
+    class="w-4 h-4"
     aria-hidden="true"
   >
     <path
@@ -2034,7 +2088,7 @@ const mutedIndicatorSvg = html`
     viewBox="0 0 24 24"
     stroke-width="2"
     stroke="currentColor"
-    class="w-3.5 h-3.5"
+    class="w-4 h-4"
     aria-hidden="true"
   >
     <path
@@ -2103,6 +2157,24 @@ const moreHorizontalSvg = html`
     <circle cx="5" cy="12" r="1.75" />
     <circle cx="12" cy="12" r="1.75" />
     <circle cx="19" cy="12" r="1.75" />
+  </svg>
+`;
+
+const folderRowSvg = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    stroke-width="2"
+    stroke="currentColor"
+    class="w-5 h-5"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"
+    />
   </svg>
 `;
 
@@ -2564,8 +2636,9 @@ const exitPaletteFolder = () => {
 const openFolderInSidebarFromPalette = (folderId: string) => {
   commandPalette = initialCommandPaletteState();
   searchQuery = "";
+  const wasArchived = showArchived;
   showArchived = false;
-  if (view !== "chats") {
+  if (view !== "chats" || wasArchived) {
     view = "chats";
     syncUrlFromState();
   }
@@ -2583,14 +2656,7 @@ const runPaletteAction = (actionId: CommandPaletteActionId) => {
     return;
   }
   if (actionId === "toggle-archived") {
-    selectedChatIds.clear();
-    showArchived = !showArchived;
-    if (view !== "chats") {
-      view = "chats";
-      syncUrlFromState();
-    }
-    syncPreviewTargets();
-    rerenderChat();
+    setShowArchived(!showArchived);
     return;
   }
   if (actionId === "settings") {
@@ -3680,7 +3746,7 @@ const selectionFolderPickerTemplate = () => {
 };
 
 const folderTabPillClass = (isActive: boolean) =>
-  `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+  `inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
     isActive
       ? "bg-[#181715] text-[#faf9f5] dark:bg-[#f3f1ea] dark:text-[#181715]"
       : "bg-[#efede6] text-[#55514a] hover:bg-[#e5e1d6] dark:bg-[#1e1d1a] dark:text-[#aba59b] dark:hover:bg-[#282723]"
@@ -3693,7 +3759,7 @@ const folderTabsBar = () => {
   return html`
     <div
       data-testid="folder-tabs-bar"
-      class="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-shrink-0"
+      class="px-3 pb-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar flex-shrink-0"
     >
       <button
         type="button"
@@ -3706,7 +3772,7 @@ const folderTabsBar = () => {
         ${totalUnread > 0
           ? html`
             <span
-              class="${`inline-flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full text-[10px] font-bold leading-none tabular-nums ${
+              class="${`inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full text-[11px] font-bold leading-none tabular-nums ${
                 activeId === null
                   ? "bg-[#faf9f5]/20 text-[#faf9f5] dark:bg-[#181715]/15 dark:text-[#181715]"
                   : "bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526]"
@@ -3740,7 +3806,7 @@ const folderTabsBar = () => {
               data-testid="folder-tab"
               data-folder-id="${folder.id}"
               aria-pressed="${isActive ? "true" : "false"}"
-              class="inline-flex items-center gap-1.5 pl-3 pr-2.5 py-1 text-xs font-medium whitespace-nowrap"
+              class="inline-flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 text-sm font-medium whitespace-nowrap"
               @click="${() => selectFolder(folder.id)}"
             >
               <span class="max-w-[120px] truncate">${folder.name}</span>
@@ -3748,7 +3814,7 @@ const folderTabsBar = () => {
                 ? html`
                   <span
                     data-testid="folder-unread-badge"
-                    class="${`inline-flex items-center justify-center min-w-[1rem] h-4 px-1 rounded-full text-[10px] font-bold leading-none tabular-nums ${
+                    class="${`inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full text-[11px] font-bold leading-none tabular-nums ${
                       isActive
                         ? "bg-[#faf9f5]/20 text-[#faf9f5] dark:bg-[#181715]/15 dark:text-[#181715]"
                         : "bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526]"
@@ -3764,7 +3830,7 @@ const folderTabsBar = () => {
                   data-testid="edit-active-folder-button"
                   title="Edit folder"
                   aria-label="${`Edit folder ${folder.name}`}"
-                  class="pr-2.5 pl-0.5 py-1 opacity-75 hover:opacity-100 transition-opacity inline-flex items-center"
+                  class="pr-2.5 pl-0.5 py-1.5 opacity-75 hover:opacity-100 transition-opacity inline-flex items-center"
                   @click="${(e: Event) => {
                     e.stopPropagation();
                     openEditFolderModal(folder);
@@ -3782,7 +3848,7 @@ const folderTabsBar = () => {
         data-testid="new-folder-button"
         title="New folder"
         aria-label="New folder"
-        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 text-[#625e56] dark:text-[#9e988e] hover:bg-[#efede6] dark:hover:bg-[#1e1d1a] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors"
+        class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap shrink-0 text-[#625e56] dark:text-[#9e988e] hover:bg-[#efede6] dark:hover:bg-[#1e1d1a] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors"
         @click="${() => openCreateFolderModal()}"
       >
         ${plusSmallSvg}
@@ -3862,6 +3928,10 @@ const blurActiveInputOnMobile = () => {
 const setView_ = (v: View) => {
   blurActiveInputOnMobile();
   selectedChatIds.clear();
+  if (v === "chats" && showArchived) {
+    showArchived = false;
+    syncPreviewTargets();
+  }
   view = v;
   if (v === "identity") {
     if (!yourKeyBalanceData) fetchBalance();
@@ -3900,9 +3970,14 @@ const selectConversation = (id: string) => {
     ? { conversationId: id, readAtBeforeOpen: prevStatus.effectiveReadAt }
     : null;
   selectedConversation = id;
-  const params = new URLSearchParams(globalThis.location.search);
-  params.set("c", id);
-  globalThis.history.pushState(null, "", `${chatPath}?${params.toString()}`);
+  const nextUrl = buildChatUrl({
+    basePath: chatPath,
+    currentSearch: globalThis.location.search,
+    view: "chats",
+    conversationId: id,
+    showArchived,
+  });
+  globalThis.history.pushState(null, "", nextUrl);
   acknowledgeActiveConversation(true);
   rerenderChat();
   if (wasMobileListVisible) {
@@ -4087,7 +4162,7 @@ const conversationRowButtonClass = (
   isMultiSelected: boolean,
   isSearchHighlighted: boolean,
 ) =>
-  `relative overflow-hidden w-full min-w-0 text-left px-3 py-2.5 flex items-center gap-3 rounded-xl transition-colors ${
+  `relative overflow-hidden w-full min-w-0 text-left px-3 py-3 flex items-center gap-3.5 rounded-xl transition-colors ${
     isMultiSelected
       ? "bg-[#e6eefb] dark:bg-[#1c293d]"
       : isSelected
@@ -4102,7 +4177,7 @@ const conversationRowButtonClass = (
 const conversationRowTitleClass = (isSelected: boolean) =>
   `${
     isSelected ? "font-semibold" : "font-medium"
-  } text-[#181715] dark:text-[#f3f1ea] text-sm truncate min-w-0`;
+  } text-[#181715] dark:text-[#f3f1ea] text-[16px] leading-[1.35] truncate min-w-0`;
 
 const conversationRowPreviewClass =
   "block truncate font-normal text-[#55514a] dark:text-[#aba59b]";
@@ -4111,7 +4186,7 @@ const conversationRowEmptyPreviewClass =
   "block truncate italic text-[#625e56] dark:text-[#9e988e]";
 
 const conversationRowTimeClass = (hideOnHover: boolean, forceHidden = false) =>
-  `text-[11px] shrink-0 tabular-nums font-normal text-[#625e56] dark:text-[#9e988e]${
+  `text-xs shrink-0 tabular-nums font-normal text-[#625e56] dark:text-[#9e988e]${
     forceHidden
       ? " opacity-0"
       : hideOnHover
@@ -4271,14 +4346,14 @@ const conversationListItem = (conv: Conversation, index: number) => {
                 image: otherParticipant?.avatar,
                 name: displayName,
                 baseColor: avatarColor(otherKey, currentDark),
-                size: 40,
+                size: 48,
               })}
               ${isMultiSelected
                 ? html`
                   <span
                     data-testid="conversation-selected-check"
                     aria-hidden="true"
-                    class="anim-pop-in absolute -bottom-0.5 -right-0.5 w-[18px] h-[18px] rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] ring-2 ring-[#e6eefb] dark:ring-[#1c293d] inline-flex items-center justify-center"
+                    class="anim-pop-in absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] ring-2 ring-[#e6eefb] dark:ring-[#1c293d] inline-flex items-center justify-center"
                   >${selectionCheckSvg}</span>
                 `
                 : nothing}
@@ -4303,8 +4378,8 @@ const conversationListItem = (conv: Conversation, index: number) => {
                   `
                   : nothing}
               </div>
-              <div class="mt-0.5 flex items-center justify-between gap-2 min-h-[1.25rem]">
-                <div class="text-xs truncate leading-4 min-w-0 flex-1">
+              <div class="mt-0.5 flex items-center justify-between gap-2 min-h-[1.375rem]">
+                <div class="text-sm truncate leading-[1.35] min-w-0 flex-1">
                   ${typingLabel
                     ? html`
                       <span
@@ -4364,7 +4439,7 @@ const conversationListItem = (conv: Conversation, index: number) => {
                               aria-label="${unread.count === 1
                                 ? "1 unread message"
                                 : `${unreadLabel} unread messages`}"
-                              class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[11px] font-bold leading-none tabular-nums shadow-2xs shrink-0"
+                              class="inline-flex items-center justify-center min-w-[1.375rem] h-[1.375rem] px-1.5 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-xs font-bold leading-none tabular-nums shadow-2xs shrink-0"
                             >${unreadLabel}</span>
                           `
                           : html`
@@ -4714,7 +4789,7 @@ const visibleSidebarFolders = (sq?: string): ChatFolder[] => {
 };
 
 const folderListRowButtonClass = (isSearchHighlighted: boolean) =>
-  `w-full min-w-0 text-left px-3 py-2 flex items-center gap-3 rounded-xl transition-colors bg-[#faf9f5] hover:bg-[#f0ede4] dark:bg-[#141412] dark:hover:bg-[#1c1b18]${
+  `w-full min-w-0 text-left px-3 py-3 flex items-center gap-3.5 rounded-xl transition-colors bg-[#faf9f5] hover:bg-[#f0ede4] dark:bg-[#141412] dark:hover:bg-[#1c1b18]${
     isSearchHighlighted
       ? " ring-2 ring-[#2563eb]/50 dark:ring-[#60a5fa]/50"
       : ""
@@ -4760,18 +4835,19 @@ const folderListItem = (folder: ChatFolder, index: number) => {
         }}"
       >
         <span
-          class="w-10 h-10 rounded-full bg-[#efede6] dark:bg-[#22211d] text-[#55514a] dark:text-[#aba59b] flex items-center justify-center shrink-0"
+          class="w-12 h-12 rounded-full bg-[#efede6] dark:bg-[#22211d] text-[#55514a] dark:text-[#aba59b] flex items-center justify-center shrink-0"
         >
-          ${folderSvg}
+          ${folderRowSvg}
         </span>
         <div class="flex-grow overflow-hidden min-w-0">
           <div
             data-testid="folder-row-name"
-            class="font-medium text-[#181715] dark:text-[#f3f1ea] text-sm truncate min-w-0"
+            class="font-medium text-[#181715] dark:text-[#f3f1ea] text-[16px] leading-[1.35] truncate min-w-0"
           >
             ${folder.name}
           </div>
-          <div class="text-xs text-[#55514a] dark:text-[#aba59b] truncate">
+          <div
+            class="text-sm leading-[1.35] text-[#55514a] dark:text-[#aba59b] truncate mt-0.5">
             ${countLabel}
           </div>
         </div>
@@ -6337,7 +6413,7 @@ const messengerLogin = () => {
 const desktopSidebar = () => {
   const { activeUnreadChats } = unreadSummary();
   const sidebarButtonClass = (v: View) =>
-    `relative w-11 h-11 rounded-2xl font-bold transition-all duration-150 flex items-center justify-center ${
+    `relative w-12 h-12 rounded-2xl font-bold transition-all duration-150 flex items-center justify-center ${
       view === v
         ? "bg-white text-[#181715] dark:bg-[#24231f] dark:text-[#f3f1ea] shadow-2xs"
         : "text-[#66625b] dark:text-[#9c968c] hover:bg-[#e9e5dc]/80 dark:hover:bg-[#1c1b18] hover:text-[#181715] dark:hover:text-[#f3f1ea]"
@@ -6352,7 +6428,7 @@ const desktopSidebar = () => {
         @click="${() => setView_("chats")}"
         title="Messages"
       >
-        ${chatIcon}
+        ${view === "chats" ? chatIconFilled : chatIcon}
         ${activeUnreadChats > 0
           ? html`
             <span
@@ -6360,7 +6436,7 @@ const desktopSidebar = () => {
               aria-label="${activeUnreadChats === 1
                 ? "1 unread chat"
                 : `${activeUnreadChats} unread chats`}"
-              class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[10px] font-bold leading-none tabular-nums ring-2 ring-[#f2efe8] dark:ring-[#111110]"
+              class="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[11px] font-bold leading-none tabular-nums ring-2 ring-[#f2efe8] dark:ring-[#111110]"
             >${formatUnreadBadgeLabel(activeUnreadChats)}</span>
           `
           : nothing}
@@ -6377,7 +6453,7 @@ const desktopSidebar = () => {
       <button
         type="button"
         data-testid="shortcuts-button"
-        class="${buttonClass("ghost", "icon", "w-11 h-11")}"
+        class="${buttonClass("ghost", "icon", "w-12 h-12")}"
         title="${`Keyboard shortcuts (${
           isMacPlatform() ? "⌘/" : "Ctrl+/"
         } or ?)`}"
@@ -6391,7 +6467,7 @@ const desktopSidebar = () => {
       </button>
       <button
         type="button"
-        class="${buttonClass("ghost", "icon", "w-11 h-11")}"
+        class="${buttonClass("ghost", "icon", "w-12 h-12")}"
         title="${currentDark ? "Switch to light mode" : "Switch to dark mode"}"
         @click="${toggleDark}"
       >
@@ -6633,53 +6709,136 @@ const renderChatPanel = (container: HTMLElement) => {
 
 // --- Mobile view ---
 
-const mobileBottomNav = () => {
-  const { activeUnreadChats } = unreadSummary();
-  const btnClass = (v: View) =>
-    `flex-1 px-3 py-2 rounded-full text-sm font-medium transition-colors inline-flex items-center justify-center gap-1.5 ${
-      view === v
-        ? "bg-[#181715] text-[#faf9f5] dark:bg-[#f3f1ea] dark:text-[#181715]"
-        : "text-[#66625b] dark:text-[#9c968c] hover:bg-[#efede6] dark:hover:bg-[#1f1e1b]"
-    }`;
+const mobileNavTabClass =
+  "group flex-1 min-h-[56px] py-1 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors select-none active:opacity-80";
+
+const mobileNavPillClass = (active: boolean) =>
+  `relative w-16 h-8 rounded-full flex items-center justify-center transition-colors ${
+    active
+      ? "bg-[#e4dfd2] text-[#181715] dark:bg-[#2a2924] dark:text-[#f3f1ea]"
+      : "text-[#59554d] dark:text-[#a8a298] group-hover:bg-[#efede6] dark:group-hover:bg-[#1f1e1b]"
+  }`;
+
+const mobileNavLabelClass = (active: boolean) =>
+  `text-xs leading-tight tracking-[0.01em] ${
+    active
+      ? "font-semibold text-[#181715] dark:text-[#f3f1ea]"
+      : "font-medium text-[#59554d] dark:text-[#a8a298]"
+  }`;
+
+const archivedToggleBar = () => {
+  const archivedUnread = unreadSummary().archivedUnreadChats;
   return html`
     <div
-      class="border-t border-[#e5e1d6] dark:border-[#24231f] px-3 pt-2.5 bg-[#faf9f5] dark:bg-[#141412] flex items-center gap-1.5 flex-shrink-0"
-      style="padding-bottom:calc(0.625rem + env(safe-area-inset-bottom, 0px))"
+      class="border-t border-[#ece8df] dark:border-[#22211d] bg-[#faf9f5] dark:bg-[#141412] flex-shrink-0"
     >
-      <button type="button" class="${btnClass("chats")}" @click="${() =>
-        setView_("chats")}">
-        <span>Chats</span>
-        ${activeUnreadChats > 0
+      <button
+        type="button"
+        class="w-full px-4 py-3 min-h-[48px] text-[15px] font-medium text-[#181715] dark:text-[#f3f1ea] hover:bg-[#efede6] dark:hover:bg-[#1c1b18] active:bg-[#e5e1d6] dark:active:bg-[#24231f] transition-colors flex items-center justify-between gap-3"
+        @click="${() => setShowArchived(!showArchived)}"
+      >
+        <span class="inline-flex items-center gap-3 min-w-0">
+          ${!showArchived
+            ? html`
+              <span class="text-[#59554d] dark:text-[#a8a298] shrink-0">
+                ${archiveRowSvg}
+              </span>
+            `
+            : nothing}
+          <span class="truncate">${showArchived
+            ? "← Active Chats"
+            : "Archived"}</span>
+        </span>
+        ${!showArchived && archivedUnread > 0
           ? html`
             <span
-              data-testid="nav-unread-badge"
-              aria-label="${activeUnreadChats === 1
-                ? "1 unread chat"
-                : `${activeUnreadChats} unread chats`}"
-              class="${`inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full text-[10px] font-bold leading-none tabular-nums ${
-                view === "chats"
-                  ? "bg-[#2563eb] text-white"
-                  : "bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526]"
-              }`}"
-            >${formatUnreadBadgeLabel(activeUnreadChats)}</span>
+              data-testid="archived-unread-badge"
+              class="inline-flex items-center justify-center min-w-[1.375rem] h-[1.375rem] px-1.5 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-xs font-bold leading-none tabular-nums shrink-0"
+            >${formatUnreadBadgeLabel(archivedUnread)}</span>
           `
           : nothing}
       </button>
-      <button type="button" class="${btnClass("new_chat")}" @click="${() =>
-        setView_("new_chat")}">New</button>
-      <button type="button" class="${btnClass("identity")}" @click="${() =>
-        setView_("identity")}">
-        Settings
+    </div>
+  `;
+};
+
+const mobileBottomNav = () => {
+  const { activeUnreadChats } = unreadSummary();
+  const isChatsActive = view === "chats";
+  const isNewActive = view === "new_chat";
+  const isSettingsActive = view === "identity";
+  return html`
+    <nav
+      aria-label="Primary navigation"
+      data-testid="mobile-bottom-nav"
+      class="border-t border-[#e5e1d6] dark:border-[#24231f] px-2 pt-2 bg-[#faf9f5] dark:bg-[#141412] flex items-stretch gap-1 flex-shrink-0"
+      style="padding-bottom:calc(0.5rem + env(safe-area-inset-bottom, 0px))"
+    >
+      <button
+        type="button"
+        aria-current="${isChatsActive ? "page" : "false"}"
+        class="${mobileNavTabClass}"
+        @click="${() => setView_("chats")}"
+      >
+        <span class="${mobileNavPillClass(isChatsActive)}">
+          ${isChatsActive ? chatIconFilled : chatIcon}
+          ${activeUnreadChats > 0
+            ? html`
+              <span
+                data-testid="nav-unread-badge"
+                aria-label="${activeUnreadChats === 1
+                  ? "1 unread chat"
+                  : `${activeUnreadChats} unread chats`}"
+                class="${`absolute -top-0.5 right-2.5 inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full text-[11px] font-bold leading-none tabular-nums bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] ring-2 ${
+                  isChatsActive
+                    ? "ring-[#e4dfd2] dark:ring-[#2a2924]"
+                    : "ring-[#faf9f5] dark:ring-[#141412]"
+                }`}"
+              >${formatUnreadBadgeLabel(activeUnreadChats)}</span>
+            `
+            : nothing}
+        </span>
+        <span class="${mobileNavLabelClass(isChatsActive)}">Chats</span>
       </button>
       <button
         type="button"
-        class="p-2 rounded-full text-[#66625b] dark:text-[#9c968c] hover:bg-[#efede6] dark:hover:bg-[#1f1e1b] transition-colors"
+        aria-current="${isNewActive ? "page" : "false"}"
+        class="${mobileNavTabClass}"
+        @click="${() => setView_("new_chat")}"
+      >
+        <span class="${mobileNavPillClass(isNewActive)}">
+          ${newChatIcon}
+        </span>
+        <span class="${mobileNavLabelClass(isNewActive)}">New</span>
+      </button>
+      <button
+        type="button"
+        aria-current="${isSettingsActive ? "page" : "false"}"
+        class="${mobileNavTabClass}"
+        @click="${() => setView_("identity")}"
+      >
+        <span class="${mobileNavPillClass(isSettingsActive)}">
+          ${settingsIcon}
+        </span>
+        <span class="${mobileNavLabelClass(isSettingsActive)}">Settings</span>
+      </button>
+      <button
+        type="button"
+        class="${mobileNavTabClass}"
+        aria-label="${currentDark
+          ? "Switch to light mode"
+          : "Switch to dark mode"}"
         title="${currentDark ? "Switch to light mode" : "Switch to dark mode"}"
         @click="${toggleDark}"
       >
-        ${currentDark ? sunSvg : moonSvg}
+        <span class="${mobileNavPillClass(false)}">
+          ${currentDark ? sunSvg : moonSvg}
+        </span>
+        <span class="${mobileNavLabelClass(false)}">${currentDark
+          ? "Light"
+          : "Dark"}</span>
       </button>
-    </div>
+    </nav>
   `;
 };
 
@@ -6727,17 +6886,22 @@ const mobileChatsListView = () =>
         `} ${view === "chats"
         ? html`
           <div class="px-3 py-2 bg-[#faf9f5] dark:bg-[#141412] flex-shrink-0">
-            <input
-              type="text"
-              placeholder="Search chats..."
-              .value="${searchQuery}"
-              @input="${(e: Event) => {
-                searchQuery = (e.target as HTMLInputElement).value;
-                syncPreviewTargets();
-                rerenderChat();
-              }}"
-              class="w-full px-3.5 py-2 rounded-full bg-[#efede6] dark:bg-[#1e1d1a] text-[#181715] dark:text-[#f3f1ea] placeholder-[#625e56] dark:placeholder-[#9e988e] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30 text-sm"
-            />
+            <div class="relative">
+              <span
+                class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#59554d] dark:text-[#b5afa5]"
+              >${searchSvg}</span>
+              <input
+                type="text"
+                placeholder="Search chats..."
+                .value="${searchQuery}"
+                @input="${(e: Event) => {
+                  searchQuery = (e.target as HTMLInputElement).value;
+                  syncPreviewTargets();
+                  rerenderChat();
+                }}"
+                class="${chatsSearchInputClass("pr-4")}"
+              />
+            </div>
           </div>
           ${folderTabsBar()}
         `
@@ -6763,36 +6927,7 @@ const mobileChatsListView = () =>
           : html`
           `}
       </div>
-      ${view === "chats"
-        ? html`
-          <div
-            class="py-2.5 px-3 border-t border-[#ece8df] dark:border-[#22211d] bg-[#faf9f5] dark:bg-[#141412] flex justify-center"
-          >
-            <button
-              type="button"
-              class="text-xs font-medium text-[#55514a] dark:text-[#aba59b] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
-              @click="${() => {
-                selectedChatIds.clear();
-                showArchived = !showArchived;
-                syncPreviewTargets();
-                rerenderChat();
-              }}"
-            >
-              ${showArchived ? "← Active Chats" : "Archived"}
-              ${!showArchived && unreadSummary().archivedUnreadChats > 0
-                ? html`
-                  <span
-                    data-testid="archived-unread-badge"
-                    class="inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[10px] font-bold leading-none tabular-nums"
-                  >${formatUnreadBadgeLabel(
-                    unreadSummary().archivedUnreadChats,
-                  )}</span>
-                `
-                : nothing}
-            </button>
-          </div>
-        `
-        : nothing} ${mobileBottomNav()}
+      ${view === "chats" ? archivedToggleBar() : nothing} ${mobileBottomNav()}
     </div>
   `;
 
@@ -6920,7 +7055,7 @@ const desktopChatsView = () => {
             )}</div>
             <button
               type="button"
-              class="w-9 h-9 flex items-center justify-center bg-[#eae7de] hover:bg-[#dfd9cc] dark:bg-[#24231f] dark:hover:bg-[#2e2d28] text-[#181715] dark:text-[#f3f1ea] rounded-full transition-colors flex-shrink-0"
+              class="w-10 h-10 flex items-center justify-center bg-[#eae7de] hover:bg-[#dfd9cc] dark:bg-[#24231f] dark:hover:bg-[#2e2d28] text-[#181715] dark:text-[#f3f1ea] rounded-full transition-colors flex-shrink-0"
               @click="${() => setView_("new_chat")}"
               title="New Chat"
             >
@@ -6931,6 +7066,9 @@ const desktopChatsView = () => {
       `}
       <div class="px-3 py-2">
         <div class="relative">
+          <span
+            class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#59554d] dark:text-[#b5afa5]"
+          >${searchSvg}</span>
           <input
             id="desktop-chat-search"
             data-testid="chat-search-input"
@@ -6953,7 +7091,7 @@ const desktopChatsView = () => {
               rerenderChat();
             }}"
             @keydown="${handleDesktopSearchKeydown}"
-            class="w-full pl-3.5 pr-14 py-2 rounded-full bg-[#efede6] dark:bg-[#1e1d1a] text-[#181715] dark:text-[#f3f1ea] placeholder-[#625e56] dark:placeholder-[#9e988e] focus:outline-none focus:ring-2 focus:ring-[#39587f]/30 text-sm"
+            class="${chatsSearchInputClass("pr-14")}"
           />
           ${!searchQuery
             ? html`
@@ -6963,7 +7101,7 @@ const desktopChatsView = () => {
                 title="${`Quick switcher (${searchHint})`}"
                 aria-label="${`Open quick switcher (${searchHint})`}"
                 @click="${() => openCommandPalette()}"
-                class="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#e5e1d6] hover:bg-[#dad4c6] dark:bg-[#2a2925] dark:hover:bg-[#35332d] text-[#55514a] dark:text-[#aba59b] transition-colors"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#ddd8ca] hover:bg-[#d2ccbc] dark:bg-[#35332d] dark:hover:bg-[#413f38] text-[#45413b] dark:text-[#cbc5bb] transition-colors"
               >${searchHint}</button>
             `
             : nothing}
@@ -6975,32 +7113,7 @@ const desktopChatsView = () => {
       >
         ${openChats(searchQuery, () => setView_("new_chat"))}
       </div>
-      <div
-        class="py-2.5 px-3 border-t border-[#ece8df] dark:border-[#22211d] flex justify-center"
-      >
-        <button
-          type="button"
-          class="text-xs font-medium text-[#55514a] dark:text-[#aba59b] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors flex items-center gap-1.5"
-          @click="${() => {
-            selectedChatIds.clear();
-            showArchived = !showArchived;
-            syncPreviewTargets();
-            rerenderChat();
-          }}"
-        >
-          ${showArchived ? "← Active Chats" : "Archived"}
-          ${!showArchived && unreadSummary().archivedUnreadChats > 0
-            ? html`
-              <span
-                data-testid="archived-unread-badge"
-                class="inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#2563eb] text-white dark:bg-[#60a5fa] dark:text-[#0d1526] text-[10px] font-bold leading-none tabular-nums"
-              >${formatUnreadBadgeLabel(
-                unreadSummary().archivedUnreadChats,
-              )}</span>
-            `
-            : nothing}
-        </button>
-      </div>
+      ${archivedToggleBar()}
     </div>
   `;
 };
@@ -7475,6 +7588,7 @@ const cleanup = () => {
   }
   chatFolders = [];
   activeFolderId = null;
+  showArchived = false;
   folderModal = null;
   chatActionMenu = null;
   selectionFolderPickerOpen = false;
@@ -7515,6 +7629,7 @@ export const chat = (): TemplateResult => {
   commandPalette = initialCommandPaletteState();
   chatFolders = [];
   activeFolderId = null;
+  showArchived = false;
   folderModal = null;
   chatActionMenu = null;
   selectionFolderPickerOpen = false;

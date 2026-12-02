@@ -99,7 +99,7 @@ export const defaultOtherBubble = (isDark: boolean) =>
   isDark ? "#171614" : "#ffffff";
 
 export const defaultInputBackground = (isDark: boolean) =>
-  isDark ? "#1c1b19" : "#ffffff";
+  isDark ? "#2c2b27" : "#ffffff";
 
 export const primaryHue = 215;
 const avatarHues = [primaryHue, 16, 36, 258, 342, 198, 28, 236];
@@ -138,20 +138,20 @@ export const inputTextColor = (isDark: boolean, custom?: CustomColors) =>
 export const inputPlaceholderColor = (
   isDark: boolean,
   custom?: CustomColors,
-) => (inputSurfaceIsLight(isDark, custom) ? "#6b665d" : "#8c877d");
+) => (inputSurfaceIsLight(isDark, custom) ? "#59554d" : "#b5afa5");
 
 export const inputBorderColor = (isDark: boolean, custom?: CustomColors) =>
   inputSurfaceIsLight(isDark, custom)
-    ? "rgba(24,23,21,0.11)"
-    : "rgba(255,255,255,0.12)";
+    ? "rgba(24,23,21,0.22)"
+    : "rgba(255,255,255,0.22)";
 
 export const inputFocusBorderColor = (
   isDark: boolean,
   custom?: CustomColors,
 ) =>
   inputSurfaceIsLight(isDark, custom)
-    ? "rgba(24,23,21,0.24)"
-    : "rgba(255,255,255,0.24)";
+    ? "rgba(24,23,21,0.4)"
+    : "rgba(255,255,255,0.4)";
 
 export const defaultPrimary = (isDark: boolean) =>
   isDark ? `hsl(${primaryHue}, 34%, 28%)` : `hsl(${primaryHue}, 38%, 36%)`;

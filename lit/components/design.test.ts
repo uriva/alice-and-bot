@@ -222,12 +222,18 @@ Deno.test("isLightColor detects light and dark values across hex, rgb, hsl, and 
 
 Deno.test("dark input surface lifts clearly above dark background and adapts text/placeholder for light overrides", () => {
   assertEquals(defaultInputBackground(false), "#ffffff");
-  assertEquals(defaultInputBackground(true), "#1c1b19");
+  assertEquals(defaultInputBackground(true), "#2c2b27");
   assertFalse(defaultInputBackground(true) === defaultOtherBubble(true));
 
   const darkInputBg = resolveCssRgb(defaultInputBackground(true));
+  const darkChatBg = resolveCssRgb(widgetColors(true).backgroundColor);
+  assertEquals(contrastRatio(darkInputBg, darkChatBg) >= 1.35, true);
   const darkPlaceholder = resolveCssRgb(inputPlaceholderColor(true));
-  assertEquals(contrastRatio(darkPlaceholder, darkInputBg) >= 4.5, true);
+  assertEquals(contrastRatio(darkPlaceholder, darkInputBg) >= 5.5, true);
+
+  const lightInputBg = resolveCssRgb(defaultInputBackground(false));
+  const lightPlaceholder = resolveCssRgb(inputPlaceholderColor(false));
+  assertEquals(contrastRatio(lightPlaceholder, lightInputBg) >= 6.5, true);
 
   assertEquals(inputSurfaceIsLight(true), false);
   assertEquals(inputTextColor(true), "#f3f1ea");
@@ -242,12 +248,15 @@ Deno.test("dark input surface lifts clearly above dark background and adapts tex
     inputPlaceholderColor(true, whiteOverride),
   );
   assertEquals(
-    contrastRatio(lightOverridePlaceholder, lightOverrideBg) >= 4.5,
+    contrastRatio(lightOverridePlaceholder, lightOverrideBg) >= 5.5,
     true,
   );
-  assertStringIncludes(inputBorderColor(true), "rgba(255,255,255,");
-  assertStringIncludes(inputFocusBorderColor(true), "rgba(255,255,255,");
-  assertStringIncludes(inputBorderColor(true, whiteOverride), "rgba(24,23,21,");
+  assertStringIncludes(inputBorderColor(true), "rgba(255,255,255,0.22)");
+  assertStringIncludes(inputFocusBorderColor(true), "rgba(255,255,255,0.4)");
+  assertStringIncludes(
+    inputBorderColor(true, whiteOverride),
+    "rgba(24,23,21,0.22)",
+  );
 });
 
 Deno.test("chat bubbles cap width on wide screens and use crisp 12px corners", () => {

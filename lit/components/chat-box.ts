@@ -519,8 +519,8 @@ const sendButtonStyle = (isDark: boolean, custom?: CustomColors) => {
   const shadow = transparent
     ? "none"
     : isDark
-    ? "0 2px 10px rgba(0,0,0,0.32)"
-    : "0 2px 8px rgba(24,23,21,0.06)";
+    ? "0 2px 10px rgba(0,0,0,0.42)"
+    : "0 2px 8px rgba(24,23,21,0.1)";
   return `width:${width};height:44px;min-width:${width};border-radius:50%;border:none;box-shadow:${shadow};cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:18px;line-height:1;padding:0;transition:background 0.2s,color 0.2s,border-color 0.2s,box-shadow 0.2s,transform 0.15s;flex-shrink:0;background:${
     custom?.inputBackground ?? defaultInputBackground(isDark)
   };color:${inputTextColor(isDark, custom)}`;
@@ -528,7 +528,7 @@ const sendButtonStyle = (isDark: boolean, custom?: CustomColors) => {
 
 const attachButtonStyle = (isDark: boolean, custom?: CustomColors) =>
   `background:none;border:none;cursor:pointer;color:${
-    inputSurfaceIsLight(isDark, custom) ? "#78736a" : "#8c877d"
+    inputSurfaceIsLight(isDark, custom) ? "#57534a" : "#b5afa5"
   };width:36px;height:36px;padding:0;border-radius:50%;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;transition:color 0.15s,background 0.15s`;
 
 const recordingIndicatorStyle = (isDark: boolean) =>
@@ -626,10 +626,10 @@ const textareaStyle = (
   const shadow = transparent
     ? "none"
     : isDark
-    ? "0 2px 12px rgba(0,0,0,0.36)"
-    : "0 2px 10px rgba(24,23,21,0.05)";
+    ? "0 2px 12px rgba(0,0,0,0.45)"
+    : "0 2px 10px rgba(24,23,21,0.1)";
   return `width:100%;box-sizing:border-box;padding:${
-    enableAttachments ? "10px 40px 10px 16px" : "10px 16px"
+    enableAttachments ? "10px 48px 10px 16px" : "10px 16px"
   };border:${border};box-shadow:${shadow};border-radius:22px;background:${
     custom?.inputBackground ?? defaultInputBackground(isDark)
   };color:${
@@ -3153,7 +3153,7 @@ export class ChatBox extends LitElement {
                           customColors,
                         )
                         ? "0px"
-                        : "4px"};top:50%;transform:translateY(-50%);z-index:100"
+                        : "12px"};top:50%;transform:translateY(-50%);z-index:100"
                     >
                       <button
                         data-testid="attach-button"

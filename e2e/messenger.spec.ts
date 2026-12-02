@@ -2382,4 +2382,216 @@ test.describe("Messenger (landing /chat)", () => {
 
     await context.close();
   });
+
+  test("back from archived view moves to unarchived chats instead of exiting the PWA", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const archivedId = crypto.randomUUID();
+    await setupMessengerMocks(page, data, [
+      { id: archivedId, title: "Archived Thread", updatedAt: now - 30_000 },
+    ]);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const activeRow = page.locator(
+      `[data-conversation-id="${data.conversationId}"]`,
+    );
+    const archivedRow = page.locator(`[data-conversation-id="${archivedId}"]`);
+    await expect(activeRow).toBeVisible({ timeout: 15_000 });
+    await expect(archivedRow).toBeVisible();
+
+    // Archive one chat via long-press selection bar
+    await page.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      const rect = target.getBoundingClientRect();
+      const touch = new Touch({
+        identifier: 11,
+        target,
+        clientX: rect.left + 80,
+        clientY: rect.top + rect.height / 2,
+        pageX: rect.left + 80,
+        pageY: rect.top + rect.height / 2,
+      });
+      target.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [touch],
+        }),
+      );
+    }, archivedId);
+    await expect(page.getByTestId("chat-selection-bar")).toBeVisible({
+      timeout: 3_000,
+    });
+    await page.getByTestId("selection-archive-button").click();
+    await expect(archivedRow).toHaveCount(0);
+
+    // Enter archived view -> pushes history state
+    await page.getByRole("button", { name: "Archived" }).click();
+    await expect(archivedRow).toBeVisible();
+    await expect(activeRow).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get("archived")).toBe("1");
+
+    // Open archived chat, then back -> returns to archived list
+    await archivedRow.click();
+    await expect(page.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.goBack();
+    await expect(page.locator("#mobile-chat-panel")).toHaveCount(0, {
+      timeout: 5_000,
+    });
+    await expect(archivedRow).toBeVisible();
+    await expect(activeRow).toHaveCount(0);
+
+    // Back from archived view -> moves to unarchived list without leaving /chat
+    await page.goBack();
+    expect(new URL(page.url()).pathname).toBe("/chat");
+    expect(new URL(page.url()).searchParams.get("archived")).toBeNull();
+    await expect(activeRow).toBeVisible();
+    await expect(archivedRow).toHaveCount(0);
+
+    await context.close();
+  });
+
+  test("mobile chats list matches WhatsApp sizing, bottom nav icons/targets, and input contrast without resizing chat thread", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const row = page.locator(
+      `[data-conversation-id="${data.conversationId}"]`,
+    );
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(row.getByTestId("conversation-last-message")).toBeVisible({
+      timeout: 10_000,
+    });
+
+    const listMetrics = await page.evaluate((convId) => {
+      const li = document.querySelector(`[data-conversation-id="${convId}"]`)!;
+      const title = li.querySelector('[data-testid="conversation-title"]')!;
+      const preview = li.querySelector(
+        '[data-testid="conversation-last-message"]',
+      )!;
+      const time = li.querySelector('[data-testid="conversation-time"]')!;
+      const avatar = li.querySelector(
+        "chat-avatar, img, [data-testid='conversation-avatar']",
+      ) ??
+        li.querySelector("button > span:first-child")!;
+      const searchInput = document.querySelector(
+        'input[placeholder="Search chats..."]',
+      )!;
+      const nav = document.querySelector('[data-testid="mobile-bottom-nav"]');
+      const navButtons = nav
+        ? Array.from(nav.querySelectorAll("button")).map((btn) => {
+          const rect = btn.getBoundingClientRect();
+          const svg = btn.querySelector("svg")?.getBoundingClientRect();
+          return {
+            height: rect.height,
+            width: rect.width,
+            iconWidth: svg?.width ?? 0,
+            iconHeight: svg?.height ?? 0,
+          };
+        })
+        : [];
+      return {
+        titleFontSize: parseFloat(getComputedStyle(title).fontSize),
+        previewFontSize: parseFloat(getComputedStyle(preview).fontSize),
+        timeFontSize: parseFloat(getComputedStyle(time).fontSize),
+        avatarWidth: avatar.getBoundingClientRect().width,
+        rowHeight: li.querySelector("button")!.getBoundingClientRect().height,
+        searchBorderWidth: parseFloat(
+          getComputedStyle(searchInput).borderTopWidth,
+        ),
+        searchHeight: searchInput.getBoundingClientRect().height,
+        hasNav: Boolean(nav),
+        navButtons,
+      };
+    }, data.conversationId);
+
+    expect(listMetrics.titleFontSize).toBeGreaterThanOrEqual(16);
+    expect(listMetrics.previewFontSize).toBeGreaterThanOrEqual(14);
+    expect(listMetrics.timeFontSize).toBeGreaterThanOrEqual(12);
+    expect(listMetrics.avatarWidth).toBeGreaterThanOrEqual(48);
+    expect(listMetrics.rowHeight).toBeGreaterThanOrEqual(68);
+    expect(listMetrics.searchBorderWidth).toBeGreaterThanOrEqual(1);
+    expect(listMetrics.searchHeight).toBeGreaterThanOrEqual(40);
+    expect(listMetrics.hasNav).toBe(true);
+    expect(listMetrics.navButtons.length).toBe(4);
+    for (const btn of listMetrics.navButtons) {
+      expect(btn.height).toBeGreaterThanOrEqual(52);
+      expect(btn.iconWidth).toBeGreaterThanOrEqual(22);
+      expect(btn.iconHeight).toBeGreaterThanOrEqual(22);
+    }
+
+    // Open chat thread and confirm thread message font size stays at default 16px
+    await row.click();
+    await expect(page.getByText(data.messages[0].text)).toBeVisible({
+      timeout: 15_000,
+    });
+    const threadMetrics = await page.evaluate(() => {
+      const msg = document.querySelector("chat-message [dir]");
+      const input = document.querySelector('[data-testid="message-input"]');
+      return {
+        threadFontSize: msg ? parseFloat(getComputedStyle(msg).fontSize) : 0,
+        inputBorder: input ? getComputedStyle(input).borderTopColor : "",
+        inputBg: input ? getComputedStyle(input).backgroundColor : "",
+      };
+    });
+    expect(threadMetrics.threadFontSize).toBe(16);
+    expect(threadMetrics.inputBg).toBe("rgb(255, 255, 255)");
+
+    // Switch to dark mode via the WA-style bottom nav button and verify search + composer contrast
+    await page.getByTestId("back-to-chats-button").click();
+    await expect(page.getByPlaceholder("Search chats...")).toBeVisible({
+      timeout: 5_000,
+    });
+    await page.getByRole("button", { name: /switch to dark mode/i }).click();
+    await expect.poll(
+      () =>
+        page.evaluate(() =>
+          document.documentElement.classList.contains("dark")
+        ),
+      { timeout: 3_000 },
+    ).toBe(true);
+    await expect.poll(
+      () =>
+        page.evaluate(() =>
+          getComputedStyle(
+            document.querySelector('input[placeholder="Search chats..."]')!,
+          ).backgroundColor
+        ),
+      { timeout: 3_000 },
+    ).toBe("rgb(40, 39, 35)");
+
+    await row.click();
+    await expect(page.getByText(data.messages[0].text)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect.poll(
+      () =>
+        page.evaluate(() => {
+          const input = document.querySelector('[data-testid="message-input"]');
+          return input ? getComputedStyle(input).backgroundColor : "";
+        }),
+      { timeout: 3_000 },
+    ).toBe("rgb(44, 43, 39)");
+
+    await context.close();
+  });
 });
