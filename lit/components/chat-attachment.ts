@@ -357,15 +357,21 @@ export class ChatAttachment extends LitElement {
     if (attachment.type === "image") {
       const isSelected = this._decryptedUrl &&
         this._decryptedUrl === this.selectedImageSrc;
+      const highlightAnim = isDark
+        ? "msg-highlight-dark"
+        : "msg-highlight-light";
+      const selectedShadow = isDark
+        ? "0 0 0 1px rgba(255,255,255,0.18),0 14px 36px rgba(0,0,0,0.62)"
+        : "0 0 0 1px rgba(24,23,21,0.08),0 12px 32px rgba(24,23,21,0.22)";
       return this._decryptedUrl
         ? html`
           <img
             src="${this._decryptedUrl}"
             alt="${attachment.name}"
-            style="max-width:100%;border-radius:8px;cursor:pointer;transition:box-shadow .15s${isSelected
-              ? ";box-shadow:0 0 0 3px rgba(57,88,127,0.35),0 6px 18px rgba(57,88,127,0.22)"
+            style="max-width:100%;border-radius:8px;cursor:pointer;transition:box-shadow .22s ease,filter .22s ease${isSelected
+              ? `;box-shadow:${selectedShadow}`
               : ""}${this.longPressActive && isSelected
-              ? ";animation:msg-highlight .3s ease forwards"
+              ? `;animation:${highlightAnim} .28s cubic-bezier(0.2, 0.8, 0.2, 1) forwards`
               : ""}"
           />
         `

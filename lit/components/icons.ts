@@ -125,4 +125,18 @@ export const faChevronDown = icon(
   "0 0 24 24",
 );
 
+export const faPlus = html`
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    style="width:1em;height:1em;display:block"
+  >
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+`;
+
 export type IconFn = () => TemplateResult;

@@ -56,7 +56,16 @@ import {
   wordDiff,
 } from "./utils.ts";
 import { empty } from "@uri/gamla";
-import { quickReactionEmojis } from "./emoji.ts";
+import {
+  applyEmojiPickerShadowPolish,
+  computeMobileContextLayout,
+  computeQuickBarPosition,
+  ensureEmojiPickerLoaded,
+  reactionPickerCss,
+  type RectLike,
+  renderEmojiPickerPanel,
+  renderQuickEmojiBar,
+} from "./reaction-picker.ts";
 
 const clearSelection = () => globalThis.getSelection?.()?.removeAllRanges();
 
@@ -116,8 +125,6 @@ const saveButtonStyle = (isDark: boolean) =>
 const cancelButtonStyle =
   "padding:4px 8px;border-radius:6px;border:none;background:transparent;cursor:pointer;font-size:12px;opacity:0.7";
 
-const quickEmojis = quickReactionEmojis;
-
 const keyboardSelectedRowStyle = (isDark: boolean) =>
   `;border-radius:14px;padding:4px 6px;margin:-4px -6px;background:${
     isDark ? "rgba(125,162,207,0.12)" : "rgba(57,88,127,0.08)"
@@ -138,11 +145,12 @@ const keyboardHintKeyStyle = (isDark: boolean) =>
   };color:${isDark ? "#f3f1ea" : "#181715"}`;
 
 const longPressHighlightCss =
-  `@keyframes msg-highlight{0%{box-shadow:0 0 0 0 rgba(57,88,127,0)}100%{box-shadow:0 0 0 3px rgba(57,88,127,0.32),0 6px 20px rgba(57,88,127,0.18)}}`;
+  `@keyframes msg-highlight-light{0%{box-shadow:0 1px 3px rgba(24,23,21,0.08);filter:brightness(1)}100%{box-shadow:0 0 0 1px rgba(24,23,21,0.10),0 10px 26px rgba(24,23,21,0.18),0 2px 8px rgba(24,23,21,0.10);filter:brightness(0.96)}}@keyframes msg-highlight-dark{0%{box-shadow:0 1px 2px rgba(0,0,0,0.28);filter:brightness(1)}100%{box-shadow:0 0 0 1px rgba(255,255,255,0.18),0 10px 28px rgba(0,0,0,0.55),0 2px 8px rgba(0,0,0,0.32);filter:brightness(1.10)}}`;
 
-const longPressHighlightDelayMs = 150;
-const longPressTriggerDelayMs = 500;
+const longPressHighlightDelayMs = 120;
+const longPressTriggerDelayMs = 420;
 const longPressMoveSlopPx = 8;
+const sheetDismissThresholdPx = 72;
 
 const msgEntranceCss =
   `@keyframes msg-enter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`;
@@ -163,63 +171,65 @@ const injectCursorAtEnd = (html: string, cursor: string) => {
 };
 
 const mobileContextOverlayStyle =
-  "position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.4);z-index:999;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent";
+  "position:fixed;inset:0;background:rgba(0,0,0,0.38);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);z-index:999;animation:emoji-fade-in .16s ease-out;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent";
 
 export const mobileContextMenuStyle = (
   isDark: boolean,
-  touchY: number,
-  touchX: number,
+  top: number,
+  left: number,
+  width = 236,
 ) => {
-  const menuWidth = 250;
-  const menuHeight = 220;
-  const vp = globalThis.innerHeight;
-  const vpW = globalThis.innerWidth;
-  const top = touchY - menuHeight - 12 < 0
-    ? Math.min(touchY + 12, vp - menuHeight - 12)
-    : touchY - menuHeight - 12;
-  const left = Math.max(
-    12,
-    Math.min(touchX - menuWidth / 2, vpW - menuWidth - 12),
-  );
-  return `position:fixed;top:${top}px;left:${left}px;background:${
-    isDark ? "#1a1a1a" : "#fff"
-  };border-radius:16px;padding:8px 0;min-width:220px;max-width:280px;box-shadow:${
-    isDark ? "0 8px 32px #000a" : "0 8px 32px #0003"
-  };overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent`;
+  const bg = isDark ? "#1c1b19" : "#ffffff";
+  const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(24,23,21,0.09)";
+  const shadow = isDark
+    ? "0 14px 40px rgba(0,0,0,0.58),0 2px 10px rgba(0,0,0,0.32)"
+    : "0 12px 36px rgba(24,23,21,0.18),0 2px 8px rgba(24,23,21,0.07)";
+  return `position:fixed;top:${top}px;left:${left}px;width:${width}px;background:${bg};border:1px solid ${border};border-radius:16px;padding:4px 0;box-shadow:${shadow};overflow:hidden;z-index:10001;animation:emoji-popover-in .18s cubic-bezier(0.16, 1, 0.3, 1);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent`;
 };
 
 export const mobileContextEmojiRowStyle = (isDark: boolean) =>
-  `display:flex;justify-content:center;gap:4px;padding:8px 12px;border-bottom:1px solid ${
-    isDark ? "#2a2a2a" : "#e5e7eb"
+  `display:inline-flex;align-items:center;gap:3px;padding:5px 8px;border-radius:999px;background:${
+    isDark ? "#1c1b19" : "#ffffff"
+  };border:1px solid ${
+    isDark ? "rgba(255,255,255,0.10)" : "rgba(24,23,21,0.09)"
   };user-select:none;-webkit-user-select:none;-webkit-touch-callout:none`;
 
-const mobileContextActionStyle = (isDark: boolean) =>
-  `display:flex;align-items:center;gap:10px;width:100%;padding:12px 16px;background:transparent;border:none;cursor:pointer;font-size:15px;color:${
-    isDark ? "#e5e7eb" : "#1a1a1a"
+const mobileContextActionStyle = (isDark: boolean, withDivider: boolean) =>
+  `display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:46px;padding:0 16px;background:transparent;border:none;${
+    withDivider
+      ? `border-bottom:1px solid ${
+        isDark ? "rgba(255,255,255,0.07)" : "rgba(24,23,21,0.06)"
+      };`
+      : ""
+  }cursor:pointer;font-size:15px;font-weight:450;color:${
+    isDark ? "#f3f1ea" : "#181715"
   };user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none`;
 
+const mobileActionIconStyle = (isDark: boolean) =>
+  `display:inline-flex;align-items:center;justify-content:center;font-size:15px;color:${
+    isDark ? "#a8a29e" : "#6b665d"
+  }`;
+
 const smileyTriggerCss =
-  `.msg-wrap .msg-smiley-trigger{opacity:0;transition:opacity .15s}.msg-wrap:hover .msg-smiley-trigger{opacity:1}`;
+  `.msg-wrap .msg-smiley-trigger{opacity:0;transition:opacity .15s}.msg-wrap:hover .msg-smiley-trigger,.msg-smiley-trigger[data-open]{opacity:1}`;
 
 const smileyTriggerStyle = (isDark: boolean, isOwn: boolean) =>
   `position:absolute;${
     isOwn ? "left:-36px" : "right:-36px"
   };top:calc(50% - 18px);transform:translateY(-50%);background:${
-    isDark ? "#1a1a1a" : "#fff"
-  };border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:none;box-shadow:${
-    isDark ? "0 1px 4px #0006" : "0 1px 4px #0002"
-  };color:${isDark ? "#aaa" : "#666"};font-size:17px;padding:0`;
+    isDark ? "#1c1b19" : "#fff"
+  };border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid ${
+    isDark ? "rgba(255,255,255,0.08)" : "rgba(24,23,21,0.07)"
+  };box-shadow:${
+    isDark ? "0 2px 6px rgba(0,0,0,0.4)" : "0 1px 4px rgba(24,23,21,0.08)"
+  };color:${isDark ? "#a8a29e" : "#6b665d"};font-size:17px;padding:0`;
 
-const quickEmojiRowStyle = (isDark: boolean, isOwn: boolean) =>
-  `position:absolute;top:50%;transform:translateY(calc(-100% - 24px));${
-    isOwn ? "left:-36px" : "right:-36px"
-  };display:flex;gap:2px;background:${
-    isDark ? "#1e1e1e" : "#ffffff"
-  };border:1px solid ${
-    isDark ? "#2a2a2a" : "#e5e7eb"
-  };border-radius:20px;padding:4px 6px;box-shadow:${
-    isDark ? "0 2px 12px #0008" : "0 2px 12px #0003"
-  };z-index:10000;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent`;
+const spotlightBubbleStyle = (isDark: boolean) =>
+  `;position:relative;z-index:1000;box-shadow:${
+    isDark
+      ? "0 0 0 1px rgba(255,255,255,0.14),0 14px 36px rgba(0,0,0,0.62)"
+      : "0 0 0 1px rgba(24,23,21,0.08),0 12px 32px rgba(24,23,21,0.22)"
+  }`;
 
 export const reactionBtnStyle =
   "background:transparent;border:none;cursor:pointer;font-size:16px;padding:2px 3px;line-height:1;border-radius:4px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none";
@@ -372,47 +382,50 @@ const renderReactionPills = (
     </div>
   `;
 
-const emojiPickerState: { loaded: Promise<unknown> | null } = { loaded: null };
-
-const ensureEmojiPickerLoaded = () => {
-  if (!emojiPickerState.loaded) {
-    emojiPickerState.loaded = import("emoji-picker-element").catch((err) => {
-      emojiPickerState.loaded = null;
-      console.error("Failed to load emoji picker", err);
-    });
-  }
+type MobileActionItem = {
+  icon: unknown;
+  label: string;
+  onClick: () => void;
 };
 
-const renderEmojiGrid = (
-  isDark: boolean,
-  onPick: (emoji: string) => void,
-  onClose: () => void,
-) => {
-  ensureEmojiPickerLoaded();
-  return html`
-    <div style="${overlayStyle}" @click="${onClose}">
-      <div
-        style="background:${isDark
-          ? "#1a1a1a"
-          : "#fff"};border-radius:12px;overflow:hidden;border:1px solid ${isDark
-          ? "#2a2a2a"
-          : "#e5e7eb"};box-shadow:${isDark
-          ? "0 4px 16px #0008"
-          : "0 4px 16px #0003"};display:flex;align-items:center;justify-content:center"
-        @click="${(e: Event) => e.stopPropagation()}"
-      >
-        <emoji-picker
-          class="${isDark ? "dark" : "light"}"
-          style="width:100%;height:350px;max-height:60vh;max-width:350px;--background:transparent"
-          @emoji-click="${(e: CustomEvent) => {
-            onPick(e.detail.unicode);
-            onClose();
-          }}"
-        ></emoji-picker>
-      </div>
+const renderMobileContextCard = ({
+  isDark,
+  top,
+  left,
+  width,
+  actions,
+}: {
+  isDark: boolean;
+  top: number;
+  left: number;
+  width: number;
+  actions: readonly MobileActionItem[];
+}) =>
+  html`
+    <div
+      data-testid="mobile-context-menu"
+      style="${mobileContextMenuStyle(isDark, top, left, width)}"
+      @click="${(e: Event) => e.stopPropagation()}"
+    >
+      ${actions.map(
+        (item, idx) =>
+          html`
+            <button
+              type="button"
+              class="msg-mobile-action"
+              @click="${item.onClick}"
+              style="${mobileContextActionStyle(
+                isDark,
+                idx < actions.length - 1,
+              )}"
+            >
+              <span>${item.label}</span>
+              <span style="${mobileActionIconStyle(isDark)}">${item.icon}</span>
+            </button>
+          `,
+      )}
     </div>
   `;
-};
 
 const resolveTargetMedia = (
   target: EventTarget | null,
@@ -480,6 +493,8 @@ export class ChatMessage extends LitElement {
     _selectedMedia: { state: true },
     _touchY: { state: true },
     _touchX: { state: true },
+    _anchorRect: { state: true },
+    _sheetDragY: { state: true },
   };
 
   declare msg: AbstracChatMessage;
@@ -516,6 +531,8 @@ export class ChatMessage extends LitElement {
   } | null;
   declare private _touchY: number;
   declare private _touchX: number;
+  declare private _anchorRect: RectLike;
+  declare private _sheetDragY: number;
   declare private _visibleText: string;
   private _streamTimer = 0;
   private _timeInterval = 0;
@@ -524,6 +541,8 @@ export class ChatMessage extends LitElement {
   private _outsideClickHandler: ((e: MouseEvent) => void) | null = null;
   private _longPressTimer = 0;
   private _longPressHighlightTimer = 0;
+  private _sheetDragStartY = 0;
+  private _emojiPickerFocused = false;
 
   constructor() {
     super();
@@ -548,6 +567,15 @@ export class ChatMessage extends LitElement {
     this._selectedMedia = null;
     this._touchY = 0;
     this._touchX = 0;
+    this._anchorRect = {
+      top: 0,
+      bottom: 0,
+      left: 0,
+      right: 0,
+      width: 0,
+      height: 0,
+    };
+    this._sheetDragY = 0;
     this._visibleText = "";
   }
 
@@ -577,7 +605,7 @@ export class ChatMessage extends LitElement {
     clearTimeout(this._streamTimer);
     clearTimeout(this._longPressTimer);
     clearTimeout(this._longPressHighlightTimer);
-    document.removeEventListener("mousedown", this._dismissQuickEmojis);
+    this._removeQuickEmojiListeners();
     this._removeOutsideClick();
     this.removeEventListener("click", this._handleCopyCode);
     this.removeEventListener("click", this._handleQuickReplyClick);
@@ -702,10 +730,87 @@ export class ChatMessage extends LitElement {
     return true;
   };
 
+  private _readAnchorRect = (): RectLike => {
+    const bubble = this.querySelector(".msg-bubble");
+    if (bubble) {
+      const r = bubble.getBoundingClientRect();
+      if (r.width > 0 || r.height > 0) {
+        return {
+          top: r.top,
+          bottom: r.bottom,
+          left: r.left,
+          right: r.right,
+          width: r.width,
+          height: r.height,
+        };
+      }
+    }
+    return {
+      top: this._touchY,
+      bottom: this._touchY,
+      left: this._touchX,
+      right: this._touchX,
+      width: 0,
+      height: 0,
+    };
+  };
+
+  private _removeQuickEmojiListeners = () => {
+    document.removeEventListener("mousedown", this._dismissQuickEmojis);
+    globalThis.removeEventListener(
+      "scroll",
+      this._dismissQuickEmojisOnScroll,
+      true,
+    );
+    globalThis.removeEventListener("resize", this._dismissQuickEmojisOnScroll);
+  };
+
+  private _addQuickEmojiListeners = () => {
+    requestAnimationFrame(() => {
+      if (!this._showQuickEmojis) return;
+      document.addEventListener("mousedown", this._dismissQuickEmojis);
+      globalThis.addEventListener(
+        "scroll",
+        this._dismissQuickEmojisOnScroll,
+        true,
+      );
+      globalThis.addEventListener("resize", this._dismissQuickEmojisOnScroll);
+    });
+  };
+
+  private _openFullEmojiPicker = () => {
+    this._anchorRect = this._readAnchorRect();
+    this._showQuickEmojis = false;
+    this._removeQuickEmojiListeners();
+    this._showMobileContext = false;
+    this._selectedMedia = null;
+    this._sheetDragY = 0;
+    this._emojiPickerFocused = false;
+    this._showEmojiPicker = true;
+    ensureEmojiPickerLoaded();
+  };
+
+  private _closeFullEmojiPicker = () => {
+    this._showEmojiPicker = false;
+    this._sheetDragY = 0;
+    this._emojiPickerFocused = false;
+  };
+
+  private _toggleQuickEmojis = () => {
+    if (this._showQuickEmojis) {
+      this._showQuickEmojis = false;
+      this._removeQuickEmojiListeners();
+      return;
+    }
+    this._anchorRect = this._readAnchorRect();
+    this._showQuickEmojis = true;
+    ensureEmojiPickerLoaded();
+    this._addQuickEmojiListeners();
+  };
+
   public openReactionPicker = (): boolean => {
     if (!this.onReact) return false;
-    this._showQuickEmojis = false;
-    this._showEmojiPicker = true;
+    this._openFullEmojiPicker();
     return true;
   };
 
@@ -715,12 +820,12 @@ export class ChatMessage extends LitElement {
 
   public dismissActivePopup = (): boolean => {
     if (this._showEmojiPicker) {
-      this._showEmojiPicker = false;
+      this._closeFullEmojiPicker();
       return true;
     }
     if (this._showQuickEmojis) {
       this._showQuickEmojis = false;
-      document.removeEventListener("mousedown", this._dismissQuickEmojis);
+      this._removeQuickEmojiListeners();
       return true;
     }
     if (this._showHistory) {
@@ -811,6 +916,7 @@ export class ChatMessage extends LitElement {
     );
     this.onReact(emoji, hasOwn || undefined);
     this._showQuickEmojis = false;
+    this._removeQuickEmojiListeners();
   };
 
   private _longPressStart = (e: TouchEvent) => {
@@ -834,8 +940,11 @@ export class ChatMessage extends LitElement {
 
     this._longPressTimer = globalThis.setTimeout(() => {
       this._longPressActive = false;
+      this._anchorRect = this._readAnchorRect();
       this._showMobileContext = true;
       clearSelection();
+      globalThis.navigator?.vibrate?.(12);
+      if (this.onReact) ensureEmojiPickerLoaded();
     }, longPressTriggerDelayMs) as unknown as number;
   };
 
@@ -865,11 +974,40 @@ export class ChatMessage extends LitElement {
   };
 
   private _dismissQuickEmojis = (e: MouseEvent) => {
-    const target = e.target as HTMLElement;
-    if (!target.closest?.(".msg-quick-emojis")) {
-      this._showQuickEmojis = false;
-      document.removeEventListener("mousedown", this._dismissQuickEmojis);
+    const target = e.target;
+    if (
+      target instanceof Element &&
+      (target.closest(".msg-quick-emojis") ||
+        target.closest(".msg-smiley-trigger"))
+    ) {
+      return;
     }
+    this._showQuickEmojis = false;
+    this._removeQuickEmojiListeners();
+  };
+
+  private _dismissQuickEmojisOnScroll = () => {
+    if (!this._showQuickEmojis) return;
+    this._showQuickEmojis = false;
+    this._removeQuickEmojiListeners();
+  };
+
+  private _sheetTouchStart = (e: TouchEvent) => {
+    this._sheetDragStartY = e.touches[0]?.clientY ?? 0;
+    this._sheetDragY = 0;
+  };
+
+  private _sheetTouchMove = (e: TouchEvent) => {
+    const y = e.touches[0]?.clientY ?? this._sheetDragStartY;
+    this._sheetDragY = Math.max(0, y - this._sheetDragStartY);
+  };
+
+  private _sheetTouchEnd = () => {
+    if (this._sheetDragY >= sheetDismissThresholdPx) {
+      this._closeFullEmojiPicker();
+      return;
+    }
+    this._sheetDragY = 0;
   };
 
   private _closeMobileContext = () => {
@@ -898,7 +1036,7 @@ export class ChatMessage extends LitElement {
 
   private _copyText = () => {
     copyToClipboard(this.msg.text);
-    this._showMobileContext = false;
+    this._closeMobileContext();
   };
 
   override render() {
@@ -953,6 +1091,86 @@ export class ChatMessage extends LitElement {
     );
     const canSave = !!this._editText.trim() &&
       this._editText !== text;
+    const ownReactions = new Set(
+      (this.msg.reactions ?? [])
+        .filter((r) => r.authorId === this.userId)
+        .map((r) => r.emoji),
+    );
+    const quickBarPos = this._showQuickEmojis && this.onReact
+      ? computeQuickBarPosition({
+        anchor: this._anchorRect,
+        isOwn,
+        vpWidth: globalThis.innerWidth || 1024,
+        vpHeight: globalThis.innerHeight || 768,
+      })
+      : null;
+    const mobileActions: MobileActionItem[] = this._showMobileContext
+      ? [
+        ...(this.onReply
+          ? [{
+            icon: faReply,
+            label: "Reply",
+            onClick: () => {
+              this.onReply?.();
+              this._closeMobileContext();
+            },
+          }]
+          : []),
+        ...(this._selectedMedia
+          ? [
+            {
+              icon: this._selectedMedia.type === "video" ? faShare : faImage,
+              label: `Share ${
+                this._selectedMedia.type === "video" ? "Video" : "Image"
+              }`,
+              onClick: this._shareSelectedMedia,
+            },
+            {
+              icon: faDownload,
+              label: `Download ${
+                this._selectedMedia.type === "video" ? "Video" : "Image"
+              }`,
+              onClick: this._downloadSelectedMedia,
+            },
+          ]
+          : []),
+        {
+          icon: faCopy,
+          label: "Copy",
+          onClick: this._copyText,
+        },
+        ...(canEdit
+          ? [{
+            icon: faPen,
+            label: "Edit",
+            onClick: () => {
+              this._closeMobileContext();
+              this._startEdit();
+            },
+          }]
+          : []),
+        ...(hasEdits
+          ? [{
+            icon: faHistory,
+            label: "View history",
+            onClick: () => {
+              this._closeMobileContext();
+              this._showHistory = true;
+            },
+          }]
+          : []),
+      ]
+      : [];
+    const mobileLayout = this._showMobileContext
+      ? computeMobileContextLayout({
+        anchor: this._anchorRect,
+        isOwn,
+        hasReactions: Boolean(this.onReact),
+        actionCount: mobileActions.length,
+        vpWidth: globalThis.innerWidth || 390,
+        vpHeight: globalThis.innerHeight || 844,
+      })
+      : null;
 
     const isLiveNew = this.sessionStart > 0 && timestamp >= this.sessionStart;
     const bubbleDecoration = noBubble
@@ -966,10 +1184,21 @@ export class ChatMessage extends LitElement {
       };box-shadow:${
         isDark ? "0 1px 2px rgba(0,0,0,0.22)" : "0 1px 2px rgba(24,23,21,0.04)"
       }`;
+    const longPressBubbleEffect = this._showMobileContext
+      ? (this._selectedMedia
+        ? ";position:relative;z-index:1000"
+        : spotlightBubbleStyle(isDark))
+      : this._longPressActive && !this._selectedMedia
+      ? `;animation:${
+        isDark ? "msg-highlight-dark" : "msg-highlight-light"
+      } .28s cubic-bezier(0.2, 0.8, 0.2, 1) forwards`
+      : "";
 
     return html`
       <style>
-      ${kebabHoverCss}${fencedCodeHoverCss}${smileyTriggerCss}${longPressHighlightCss}${msgEntranceCss}${liveCursorCss}${highlightCss}${secretBlurCss(
+      ${kebabHoverCss}${fencedCodeHoverCss}${smileyTriggerCss}${longPressHighlightCss}${msgEntranceCss}${liveCursorCss}${highlightCss}${reactionPickerCss(
+        isDark,
+      )}${secretBlurCss(
         isDark,
       )}
       .msg-wrap .msg-reply-trigger{opacity:0;transition:opacity .15s}.msg-wrap:hover .msg-reply-trigger{opacity:1}
@@ -1022,6 +1251,13 @@ export class ChatMessage extends LitElement {
           <div
             class="msg-bubble"
             dir="${textDirection(displayedText)}"
+            @click="${(e: Event) => {
+              if (this._showMobileContext) {
+                e.preventDefault();
+                e.stopPropagation();
+                this._closeMobileContext();
+              }
+            }}"
             style="display:${noBubble
               ? "block"
               : "inline-block"};min-width:0;max-width:100%;box-sizing:border-box;${noBubble
@@ -1040,10 +1276,7 @@ export class ChatMessage extends LitElement {
               ? "0"
               : avatarSpace + "px"};margin-right:${isOwn
               ? (showAvatar ? "0" : avatarSpace + "px")
-              : "0"};overflow-x:hidden;overflow-y:hidden;word-break:break-word;overflow-wrap:anywhere${bubbleDecoration}${this
-                ._longPressActive && !this._selectedMedia
-              ? ";animation:msg-highlight .3s ease forwards"
-              : ""}"
+              : "0"};overflow-x:hidden;overflow-y:hidden;word-break:break-word;overflow-wrap:anywhere;transition:box-shadow .22s ease,filter .22s ease${bubbleDecoration}${longPressBubbleEffect}"
           >
             ${shouldShowName({
                 isStartOfSequence,
@@ -1224,18 +1457,10 @@ export class ChatMessage extends LitElement {
               <button
                 type="button"
                 class="msg-smiley-trigger"
+                ?data-open="${this._showQuickEmojis || this._showEmojiPicker ||
+                  undefined}"
                 style="${smileyTriggerStyle(isDark, isOwn)}"
-                @click="${() => {
-                  this._showQuickEmojis = !this._showQuickEmojis;
-                  if (this._showQuickEmojis) {
-                    requestAnimationFrame(() =>
-                      document.addEventListener(
-                        "mousedown",
-                        this._dismissQuickEmojis,
-                      )
-                    );
-                  }
-                }}"
+                @click="${this._toggleQuickEmojis}"
                 title="React"
               >
                 ${faSmile}
@@ -1253,37 +1478,18 @@ export class ChatMessage extends LitElement {
                 ${faReply}
               </button>
             `
-            : nothing} ${this._showQuickEmojis && this.onReact
-            ? html`
-              <div class="msg-quick-emojis" style="${quickEmojiRowStyle(
-                isDark,
-                isOwn,
-              )}">
-                ${quickEmojis.map(
-                  (emoji) =>
-                    html`
-                      <button
-                        type="button"
-                        @click="${() => this._toggleReaction(emoji)}"
-                        style="${reactionBtnStyle}"
-                      >
-                        ${emoji}
-                      </button>
-                    `,
-                )}
-                <button
-                  type="button"
-                  @click="${() => {
-                    this._showQuickEmojis = false;
-                    this._showEmojiPicker = true;
-                  }}"
-                  style="${reactionBtnStyle};font-size:14px"
-                  title="More reactions"
-                >
-                  +
-                </button>
-              </div>
-            `
+            : nothing} ${quickBarPos
+            ? renderQuickEmojiBar({
+              isDark,
+              isMobile: false,
+              top: quickBarPos.top,
+              left: quickBarPos.left,
+              placement: quickBarPos.placement,
+              ownReactions,
+              baseBtnStyle: reactionBtnStyle,
+              onPick: (emoji) => this._toggleReaction(emoji),
+              onExpand: this._openFullEmojiPicker,
+            })
             : nothing} ${!empty(this.msg.reactions ?? [])
             ? renderReactionPills(
               groupReactions(this.userId)(this.msg.reactions!),
@@ -1326,133 +1532,50 @@ export class ChatMessage extends LitElement {
             `
             : nothing}
         </div>
-        ${this._showMobileContext
+        ${this._showMobileContext && mobileLayout
           ? html`
-            <div style="${mobileContextOverlayStyle}" @click="${this
-              ._closeMobileContext}">
-              <div style="${mobileContextMenuStyle(
+            <div
+              data-testid="mobile-context-backdrop"
+              style="${mobileContextOverlayStyle}"
+              @click="${this._closeMobileContext}"
+            ></div>
+            ${this.onReact
+              ? renderQuickEmojiBar({
                 isDark,
-                this._touchY,
-                this._touchX,
-              )}" @click="${(
-                e: Event,
-              ) => e.stopPropagation()}">
-                ${this.onReact
-                  ? html`
-                    <div style="${mobileContextEmojiRowStyle(isDark)}">
-                      ${quickEmojis.map(
-                        (emoji) =>
-                          html`
-                            <button
-                              type="button"
-                              @click="${() => {
-                                this._toggleReaction(emoji);
-                                this._showMobileContext = false;
-                              }}"
-                              style="${reactionBtnStyle};font-size:22px;padding:4px 6px"
-                            >
-                              ${emoji}
-                            </button>
-                          `,
-                      )}
-                      <button
-                        type="button"
-                        @click="${() => {
-                          this._showMobileContext = false;
-                          this._showEmojiPicker = true;
-                        }}"
-                        style="${reactionBtnStyle};font-size:16px;padding:4px 6px;color:${isDark
-                          ? "#aaa"
-                          : "#666"}"
-                        title="More reactions"
-                      >
-                        +
-                      </button>
-                    </div>
-                  `
-                  : nothing} ${this.onReply
-                  ? html`
-                    <button
-                      type="button"
-                      @click="${() => {
-                        this.onReply?.();
-                        this._closeMobileContext();
-                      }}"
-                      style="${mobileContextActionStyle(isDark)}"
-                    >
-                      ${faReply} Reply
-                    </button>
-                  `
-                  : nothing} ${this._selectedMedia
-                  ? html`
-                    <button
-                      type="button"
-                      @click="${this._shareSelectedMedia}"
-                      style="${mobileContextActionStyle(isDark)}"
-                    >
-                      ${this._selectedMedia.type === "video"
-                        ? faShare
-                        : faImage} Share ${this._selectedMedia.type === "video"
-                        ? "Video"
-                        : "Image"}
-                    </button>
-                    <button
-                      type="button"
-                      @click="${this._downloadSelectedMedia}"
-                      style="${mobileContextActionStyle(isDark)}"
-                    >
-                      ${faDownload} Download ${this._selectedMedia.type ===
-                          "video"
-                        ? "Video"
-                        : "Image"}
-                    </button>
-                  `
-                  : nothing}
-                <button
-                  type="button"
-                  @click="${this._copyText}"
-                  style="${mobileContextActionStyle(isDark)}"
-                >
-                  ${faCopy} Copy
-                </button>
-                ${canEdit
-                  ? html`
-                    <button
-                      type="button"
-                      @click="${() => {
-                        this._showMobileContext = false;
-                        this._startEdit();
-                      }}"
-                      style="${mobileContextActionStyle(isDark)}"
-                    >
-                      ${faPen} Edit
-                    </button>
-                  `
-                  : nothing} ${hasEdits
-                  ? html`
-                    <button
-                      type="button"
-                      @click="${() => {
-                        this._showMobileContext = false;
-                        this._showHistory = true;
-                      }}"
-                      style="${mobileContextActionStyle(isDark)}"
-                    >
-                      ${faHistory} View history
-                    </button>
-                  `
-                  : nothing}
-              </div>
-            </div>
+                isMobile: true,
+                top: mobileLayout.pillTop,
+                left: mobileLayout.pillLeft,
+                placement: mobileLayout.pillPlacement,
+                ownReactions,
+                baseBtnStyle: reactionBtnStyle,
+                onPick: (emoji) => {
+                  this._toggleReaction(emoji);
+                  this._closeMobileContext();
+                },
+                onExpand: this._openFullEmojiPicker,
+              })
+              : nothing} ${renderMobileContextCard({
+                isDark,
+                top: mobileLayout.menuTop,
+                left: mobileLayout.menuLeft,
+                width: mobileLayout.menuWidth,
+                actions: mobileActions,
+              })}
           `
           : nothing} ${this._showEmojiPicker
-          ? renderEmojiGrid(
+          ? renderEmojiPickerPanel({
             isDark,
-            (emoji: string) => this._toggleReaction(emoji),
-            () => {
-              this._showEmojiPicker = false;
-            },
-          )
+            isMobile: this.isMobile,
+            accentColor: primaryColor,
+            anchor: this._anchorRect,
+            isOwn,
+            sheetDragOffset: this._sheetDragY,
+            onSheetTouchStart: this._sheetTouchStart,
+            onSheetTouchMove: this._sheetTouchMove,
+            onSheetTouchEnd: this._sheetTouchEnd,
+            onPick: (emoji: string) => this._toggleReaction(emoji),
+            onClose: this._closeFullEmojiPicker,
+          })
           : nothing} ${this._showHistory && editHistory
           ? renderEditHistory(editHistory, text, isDark, () => {
             this._showHistory = false;
@@ -1461,6 +1584,36 @@ export class ChatMessage extends LitElement {
       </div>
     `;
   }
+
+  private _polishMountedEmojiPicker = () => {
+    const picker = this.querySelector("emoji-picker");
+    if (!picker) return;
+    const primaryColor = attachmentPrimaryColor(this.isDark, this.customColors);
+    const applied = applyEmojiPickerShadowPolish(
+      picker,
+      this.isDark,
+      this.isMobile,
+      primaryColor,
+      !this._emojiPickerFocused,
+    );
+    if (applied) {
+      this._emojiPickerFocused = true;
+      return;
+    }
+    customElements.whenDefined("emoji-picker").then(() => {
+      if (!this._showEmojiPicker || !this.isConnected) return;
+      const upgraded = this.querySelector("emoji-picker");
+      if (!upgraded) return;
+      const done = applyEmojiPickerShadowPolish(
+        upgraded,
+        this.isDark,
+        this.isMobile,
+        attachmentPrimaryColor(this.isDark, this.customColors),
+        !this._emojiPickerFocused,
+      );
+      if (done) this._emojiPickerFocused = true;
+    }).catch(() => {});
+  };
 
   override updated() {
     if (!this._btnEl) {
@@ -1475,6 +1628,9 @@ export class ChatMessage extends LitElement {
       if (dropdown) this._menuEl = dropdown;
     }
     if (!this._menuOpen) this._menuEl = null;
+    if (this._showEmojiPicker) {
+      this._polishMountedEmojiPicker();
+    }
   }
 }
 

@@ -358,6 +358,102 @@ test.describe("AbstractChatBox (example app)", () => {
     await expect(msgEl.locator(".msg-smiley-trigger")).toBeVisible();
   });
 
+  test("desktop quick reaction bar expands into an anchored emoji popover inside viewport", async ({ page }) => {
+    const msgEl = page.locator("chat-message", {
+      hasText: "Thanks, this is really helpful!",
+    });
+    await msgEl.scrollIntoViewIfNeeded();
+    await msgEl.hover();
+    await msgEl.locator(".msg-smiley-trigger").click();
+
+    const quickBar = msgEl.locator(tid("quick-emoji-bar"));
+    await expect(quickBar).toBeVisible();
+    await expect(
+      quickBar.locator("button.msg-emoji-btn", { hasText: "👍" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      quickBar.locator("button.msg-emoji-btn", { hasText: "❤️" }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    const expandBtn = quickBar.locator(tid("emoji-expand-btn"));
+    await expect(expandBtn).toBeVisible();
+    await expandBtn.click();
+
+    await expect(quickBar).toHaveCount(0);
+    const panel = msgEl.locator(tid("emoji-picker-panel"));
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute("data-presentation", "popover");
+
+    const box = await panel.boundingBox();
+    const vp = page.viewportSize()!;
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(vp.height);
+
+    await page.waitForFunction(() => {
+      const picker = document.querySelector("emoji-picker");
+      return Boolean(
+        picker?.shadowRoot?.querySelector("style[data-alice-emoji-polish]"),
+      );
+    });
+
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  });
+
+  test("mobile long-press shows split WhatsApp reaction pill and action card and expands to bottom sheet", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    await page.goto("http://localhost:3001/");
+    await page.waitForSelector(tid("chat-container"), { timeout: 10_000 });
+
+    const msgEl = page.locator("chat-message", {
+      hasText: "Thanks, this is really helpful!",
+    });
+    await msgEl.scrollIntoViewIfNeeded();
+    const bubble = msgEl.locator(".msg-bubble");
+    const bubbleBox = await bubble.boundingBox();
+    expect(bubbleBox).not.toBeNull();
+
+    await bubble.dispatchEvent("touchstart", {
+      touches: [{
+        identifier: 1,
+        clientX: bubbleBox!.x + bubbleBox!.width / 2,
+        clientY: bubbleBox!.y + bubbleBox!.height / 2,
+      }],
+    });
+
+    const quickBar = msgEl.locator(tid("quick-emoji-bar"));
+    const menuCard = msgEl.locator(tid("mobile-context-menu"));
+    await expect(quickBar).toBeVisible({ timeout: 2_000 });
+    await expect(menuCard).toBeVisible();
+    await expect(msgEl.locator(tid("mobile-context-backdrop"))).toBeVisible();
+
+    const pillBox = await quickBar.boundingBox();
+    const menuBox = await menuCard.boundingBox();
+    expect(pillBox).not.toBeNull();
+    expect(menuBox).not.toBeNull();
+    expect(pillBox!.y + pillBox!.height).toBeLessThanOrEqual(menuBox!.y);
+
+    await quickBar.locator(tid("emoji-expand-btn")).click();
+    const sheet = msgEl.locator(tid("emoji-picker-panel"));
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute("data-presentation", "sheet");
+    await expect(sheet.locator(tid("emoji-sheet-handle"))).toBeVisible();
+
+    const sheetBox = await sheet.boundingBox();
+    expect(sheetBox).not.toBeNull();
+    expect(sheetBox!.y + sheetBox!.height).toBeGreaterThanOrEqual(840);
+
+    await context.close();
+  });
+
   test("reply trigger appears on hover", async ({ page }) => {
     const msgEl = page.locator("chat-message").first();
     await msgEl.hover();
