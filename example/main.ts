@@ -4,6 +4,7 @@ import type {
   CustomColors,
 } from "../lit/components/types.ts";
 import { ChatBox } from "../lit/components/chat-box.ts";
+import { createLocalAttachment } from "../lit/components/optimistic.ts";
 
 const userId = "user-1";
 const botId = "assistant-1";
@@ -277,6 +278,40 @@ chatBox.onSend = (text: string, replyTo?: string) => {
     },
   ];
   chatBox.messages = messages;
+};
+chatBox.onSendWithAttachments = (
+  text: string,
+  files: File[],
+  audioDuration?: number,
+  replyTo?: string,
+) => {
+  const replyMsg = replyTo ? messages.find((m) => m.id === replyTo) : undefined;
+  messages = [
+    ...messages,
+    {
+      id: String(nextId++),
+      authorId: userId,
+      authorName: "You",
+      text,
+      timestamp: Date.now(),
+      attachments: files.map((file) => ({
+        ...createLocalAttachment(file, audioDuration),
+        url: URL.createObjectURL(file),
+      })),
+      ...(replyMsg
+        ? {
+          replyTo: {
+            id: replyMsg.id,
+            authorId: replyMsg.authorId,
+            authorName: replyMsg.authorName,
+            text: replyMsg.text,
+          },
+        }
+        : {}),
+    },
+  ];
+  chatBox.messages = messages;
+  return Promise.resolve();
 };
 chatBox.onSendLocation = (
   latitude: number,

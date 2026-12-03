@@ -1,4 +1,8 @@
 import { empty, sortKey, unique } from "@uri/gamla";
+import {
+  fileSizeLimits,
+  maxTextLength,
+} from "../../protocol/src/attachmentLimits.ts";
 import type {
   Attachment,
   DecipheredMessage,
@@ -496,6 +500,82 @@ export const estimateSerializedLength = (text: string) =>
   JSON.stringify({ text, type: "text" }).length;
 
 export const charCountThreshold = 500;
+
+export type OversizedTextOffer = {
+  source: "paste" | "input";
+  text: string;
+  filename: string;
+  byteSize: number;
+};
+
+const attachmentMetadataBudget = 300;
+
+export const textByteSize = (text: string) =>
+  new TextEncoder().encode(text).byteLength;
+
+export const canConvertTextToTxtFile = (text: string) =>
+  Boolean(text.trim()) &&
+  estimateSerializedLength(text) > maxTextLength &&
+  textByteSize(text) <= fileSizeLimits.file;
+
+export const captionFitsWithAttachments = (
+  caption: string,
+  attachmentCount: number,
+) =>
+  estimateSerializedLength(caption) +
+      attachmentCount * attachmentMetadataBudget <= maxTextLength;
+
+export const nextTextAttachmentName = (
+  base: string,
+  existingNames: readonly string[],
+) => {
+  const taken = new Set(existingNames);
+  const first = `${base}.txt`;
+  if (!taken.has(first)) return first;
+  const candidate = Array.from(
+    { length: taken.size + 1 },
+    (_, idx) => `${base}-${idx + 2}.txt`,
+  ).find((name) => !taken.has(name));
+  return candidate ?? `${base}-${taken.size + 2}.txt`;
+};
+
+export const createTxtFileFromText = (
+  text: string,
+  filename = "pasted-text.txt",
+) => new File([text], filename, { type: "text/plain" });
+
+export const resolveOversizedTextOffer = ({
+  oversizedPaste,
+  input,
+  enableAttachments,
+  hasAttachmentSender,
+  pendingFileNames,
+}: {
+  oversizedPaste: string | null;
+  input: string;
+  enableAttachments: boolean;
+  hasAttachmentSender: boolean;
+  pendingFileNames: readonly string[];
+}): OversizedTextOffer | null => {
+  if (!enableAttachments || !hasAttachmentSender) return null;
+  if (oversizedPaste && canConvertTextToTxtFile(oversizedPaste)) {
+    return {
+      source: "paste",
+      text: oversizedPaste,
+      filename: nextTextAttachmentName("pasted-text", pendingFileNames),
+      byteSize: textByteSize(oversizedPaste),
+    };
+  }
+  if (canConvertTextToTxtFile(input)) {
+    return {
+      source: "input",
+      text: input,
+      filename: nextTextAttachmentName("message", pendingFileNames),
+      byteSize: textByteSize(input),
+    };
+  }
+  return null;
+};
 
 export const minTextareaHeight = 44;
 export const maxTextareaHeight = 200;

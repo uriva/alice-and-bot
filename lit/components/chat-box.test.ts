@@ -390,3 +390,19 @@ Deno.test(
     assertStringIncludes(chatBoxCode, "this._handleEdit(");
   },
 );
+
+Deno.test(
+  "chat-box intercepts oversized text pastes and offers converting to a .txt file with light/dark styling",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    assertStringIncludes(chatBoxCode, "canConvertTextToTxtFile(");
+    assertStringIncludes(chatBoxCode, "resolveOversizedTextOffer(");
+    assertStringIncludes(chatBoxCode, "createTxtFileFromText(");
+    assertStringIncludes(chatBoxCode, 'data-testid="oversized-text-offer"');
+    assertStringIncludes(chatBoxCode, 'data-testid="send-as-txt-button"');
+    assertStringIncludes(chatBoxCode, 'data-testid="attach-as-txt-button"');
+    assertStringIncludes(chatBoxCode, 'data-testid="dismiss-txt-offer-button"');
+  },
+);

@@ -1,9 +1,12 @@
 import { assertEquals, assertMatch } from "@std/assert";
 import {
   buildTimeline,
+  canConvertTextToTxtFile,
+  captionFitsWithAttachments,
   collectIdentityKeys,
   computeTextareaResize,
   createPendingOptimisticMessage,
+  createTxtFileFromText,
   downloadMedia,
   extractInlineIdentityDetails,
   filterParticipants,
@@ -22,10 +25,12 @@ import {
   mergeOptimisticMessages,
   minTextareaHeight,
   nextOptimisticTimestamp,
+  nextTextAttachmentName,
   nextVisibleText,
   preprocessText,
   pruneOptimisticMessages,
   resolveConversationDisplayName,
+  resolveOversizedTextOffer,
   sendingStatusText,
   shareMedia,
   shouldShowScrollDownButton,
@@ -954,5 +959,101 @@ Deno.test("resolveConversationDisplayName shows all other participants' names (e
       new Map(),
     ),
     "Chat",
+  );
+});
+
+Deno.test("oversized text conversion helpers detect over-limit text, generate unique .txt names, and preserve verbatim File contents", async () => {
+  const shortText = "hello world";
+  const longText = `  leading spaces\n${"a".repeat(4_500)}\n`;
+
+  assertEquals(canConvertTextToTxtFile(shortText), false);
+  assertEquals(canConvertTextToTxtFile(" ".repeat(5_000)), false);
+  assertEquals(canConvertTextToTxtFile(longText), true);
+
+  assertEquals(nextTextAttachmentName("pasted-text", []), "pasted-text.txt");
+  assertEquals(
+    nextTextAttachmentName("pasted-text", ["pasted-text.txt"]),
+    "pasted-text-2.txt",
+  );
+  assertEquals(
+    nextTextAttachmentName("pasted-text", [
+      "pasted-text.txt",
+      "pasted-text-2.txt",
+    ]),
+    "pasted-text-3.txt",
+  );
+
+  const file = createTxtFileFromText(longText, "pasted-text.txt");
+  assertEquals(file.name, "pasted-text.txt");
+  assertEquals(file.type, "text/plain");
+  assertEquals(await file.text(), longText);
+
+  assertEquals(captionFitsWithAttachments("Check this log:", 1), true);
+  assertEquals(captionFitsWithAttachments("x".repeat(3_900), 1), false);
+});
+
+Deno.test("resolveOversizedTextOffer prioritizes pasted text over input and requires attachments to be enabled", () => {
+  const longPaste = "p".repeat(4_500);
+  const longInput = "i".repeat(4_500);
+
+  assertEquals(
+    resolveOversizedTextOffer({
+      oversizedPaste: longPaste,
+      input: "",
+      enableAttachments: false,
+      hasAttachmentSender: true,
+      pendingFileNames: [],
+    }),
+    null,
+  );
+  assertEquals(
+    resolveOversizedTextOffer({
+      oversizedPaste: longPaste,
+      input: "",
+      enableAttachments: true,
+      hasAttachmentSender: false,
+      pendingFileNames: [],
+    }),
+    null,
+  );
+  assertEquals(
+    resolveOversizedTextOffer({
+      oversizedPaste: longPaste,
+      input: longInput,
+      enableAttachments: true,
+      hasAttachmentSender: true,
+      pendingFileNames: ["pasted-text.txt"],
+    }),
+    {
+      source: "paste",
+      text: longPaste,
+      filename: "pasted-text-2.txt",
+      byteSize: 4_500,
+    },
+  );
+  assertEquals(
+    resolveOversizedTextOffer({
+      oversizedPaste: null,
+      input: longInput,
+      enableAttachments: true,
+      hasAttachmentSender: true,
+      pendingFileNames: [],
+    }),
+    {
+      source: "input",
+      text: longInput,
+      filename: "message.txt",
+      byteSize: 4_500,
+    },
+  );
+  assertEquals(
+    resolveOversizedTextOffer({
+      oversizedPaste: null,
+      input: "short",
+      enableAttachments: true,
+      hasAttachmentSender: true,
+      pendingFileNames: [],
+    }),
+    null,
   );
 });

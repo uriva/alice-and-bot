@@ -1595,3 +1595,74 @@ test("Ctrl+ArrowUp selects previous message for quick react (1) and reply (r), a
   await editInput.press("Enter");
   await expect(page.getByText("Edited via keyboard")).toBeVisible();
 });
+
+test("pasting text over the limit offers converting to a .txt file and sending or attaching it", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForSelector(tid("chat-container"), { timeout: 10_000 });
+
+  const input = page.locator(tid("message-input"));
+  const longText = `Header line\n${"x".repeat(4_500)}\nFooter line`;
+
+  const pasteText = (text: string) =>
+    input.evaluate((el, value) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", value);
+      el.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, text);
+
+  await input.fill("Here is the log:");
+  await pasteText(longText);
+
+  const offer = page.locator(tid("oversized-text-offer"));
+  await expect(offer).toBeVisible();
+  await expect(offer).toContainText("pasted-text.txt");
+  await expect(input).toHaveValue("Here is the log:");
+
+  // Dismissing with Escape closes the paste offer without clearing the caption
+  await input.press("Escape");
+  await expect(offer).not.toBeVisible();
+  await expect(input).toHaveValue("Here is the log:");
+
+  // Paste again and send immediately as .txt with caption preserved
+  await pasteText(longText);
+  await expect(offer).toBeVisible();
+  await page.locator(tid("send-as-txt-button")).click();
+
+  await expect(offer).not.toBeVisible();
+  await expect(input).toHaveValue("");
+  const lastMsg = page.locator(tid("message")).last();
+  await expect(lastMsg).toContainText("Here is the log:");
+  await expect(lastMsg).toContainText("pasted-text.txt");
+
+  // Paste again and choose Attach to stage as a pending file chip
+  await pasteText(longText);
+  await expect(offer).toBeVisible();
+  await page.locator(tid("attach-as-txt-button")).click();
+
+  await expect(offer).not.toBeVisible();
+  await expect(page.locator("[data-input-area]")).toContainText(
+    "pasted-text.txt",
+  );
+  await input.fill("Attached note");
+  await input.press("Enter");
+  const attachedMsg = page.locator(tid("message")).last();
+  await expect(attachedMsg).toContainText("Attached note");
+  await expect(attachedMsg).toContainText("pasted-text.txt");
+
+  // Typing / filling over the limit also offers converting the message to message.txt
+  await input.fill(longText);
+  await expect(offer).toBeVisible();
+  await expect(offer).toContainText("message.txt");
+  await page.locator(tid("send-as-txt-button")).click();
+  await expect(offer).not.toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(page.locator(tid("message")).last()).toContainText(
+    "message.txt",
+  );
+});
