@@ -30,6 +30,10 @@ export const siteFooter = (): TemplateResult =>
             rel="noopener noreferrer"
             class="${footerLinkClass}"
           >GitHub</a>
+          <a
+            href="mailto:support@aliceandbot.com"
+            class="${footerLinkClass}"
+          >support@aliceandbot.com</a>
         </nav>
         <p class="text-xs text-[#8c867c]">
           Open source · Self-hostable · End-to-end encrypted

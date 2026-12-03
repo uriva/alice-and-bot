@@ -17,6 +17,7 @@ import {
 const lastUpdated = "November 27, 2026";
 const repoUrl = "https://github.com/uriva/alice-and-bot";
 const operatorUrl = "https://uriv.me";
+const supportEmail = "support@aliceandbot.com";
 
 type LegalPageId = "legal" | "privacy" | "terms";
 
@@ -63,11 +64,14 @@ const overviewCardClass =
 const contactLinks = () =>
   html`
     <a
+      href="mailto:${supportEmail}"
+      class="${linkClass}"
+    >${supportEmail}</a>, <a
       href="${operatorUrl}"
       target="_blank"
       rel="noopener noreferrer"
       class="${linkClass}"
-    >uriv.me</a> or the <a
+    >uriv.me</a>, or the <a
       href="${repoUrl}"
       target="_blank"
       rel="noopener noreferrer"

@@ -786,6 +786,10 @@ const landingTemplate = (): TemplateResult =>
               rel="noopener noreferrer"
               class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
             >GitHub</a>
+            <a
+              href="mailto:support@aliceandbot.com"
+              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
+            >support@aliceandbot.com</a>
           </nav>
           <p class="text-xs text-[#8c867c]">
             Open source · Self-hostable · End-to-end encrypted

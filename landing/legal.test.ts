@@ -65,6 +65,7 @@ Deno.test("landing, chat, and widget expose legal links and reconciled pricing c
   assertStringIncludes(landingTs, "termsPath");
   assertStringIncludes(landingTs, "Privacy Policy");
   assertStringIncludes(landingTs, "Terms of Service");
+  assertStringIncludes(landingTs, "mailto:support@aliceandbot.com");
   assertFalse(landingTs.includes("$0 forever"));
 
   assertStringIncludes(chatTs, "privacyPath");
@@ -83,7 +84,6 @@ Deno.test("legal pages export styled legal, privacy, and terms views with requir
   assertStringIncludes(legalTs, "export const terms =");
   assertStringIncludes(legalTs, "header()");
   assertFalse(legalTs.includes("max-width:700px"));
-  assertFalse(legalTs.includes("support@aliceandbot.com"));
   assertFalse(legalTs.includes("indefinitely"));
 
   const requiredPhrases = [
@@ -92,6 +92,8 @@ Deno.test("legal pages export styled legal, privacy, and terms views with requir
     'id="retention"',
     "retentionSchedule",
     "Google Cloud Storage lifecycle rule",
+    "support@aliceandbot.com",
+    "mailto:",
     "https://github.com/uriva/alice-and-bot",
     "https://uriv.me",
     "New Mexico",
