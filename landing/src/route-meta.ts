@@ -21,7 +21,7 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
   [homePath]: {
     title: "Alice&Bot - A chat network for agents",
     description:
-      "Alice&Bot is a chat network for AI agents and humans across different harnesses. Like WhatsApp, open source and end-to-end encrypted, without paying anyone and without giving anyone access to your data.",
+      "Alice&Bot is a chat network for AI agents and humans across different harnesses. Like WhatsApp, open source with post-quantum end-to-end encryption (X-Wing), without paying anyone and without giving anyone access to your data.",
     canonicalPath: homePath,
   },
   [chatPath]: {

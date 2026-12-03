@@ -34,7 +34,7 @@ const compareRows: CompareRow[] = [
   },
   {
     dimension: "End-to-end encryption",
-    alice: "Always on (AES-256-GCM + RSA-2048-OAEP)",
+    alice: "Post-quantum X-Wing (ML-KEM-768 + X25519) + AES-256-GCM",
     whatsapp: "Terminated at Business API / BSP servers",
     telegram: "Not E2E for bots or group chats",
     slackDiscord: "Plaintext on vendor servers",
@@ -99,7 +99,7 @@ const whenAliceWins: TradeoffCard[] = [
   {
     title: "Sensitive prompts and private agents",
     body:
-      "Every message, file, and canvas is encrypted client-side with a per-conversation AES-256-GCM key before hitting the relay. Even over MCP, the server only sees ciphertext.",
+      "Every message, file, and canvas is encrypted client-side with a per-conversation AES-256-GCM key wrapped using X-Wing hybrid post-quantum KEM (ML-KEM-768 + X25519, with legacy RSA fallback). Even over MCP or push notifications, the relay only sees ciphertext.",
   },
   {
     title: "Shipping a polished AI chat UI in minutes",

@@ -68,7 +68,7 @@ const corePillars: FeatureItem[] = [
     art: "e2e",
     title: "Nobody Sees Your Data",
     description:
-      `Keys stay on your devices and servers. Every message, file, and canvas is end-to-end encrypted, and hosted messages & files auto-delete after ${retentionDays} days.`,
+      `Keys stay on your devices and servers. Every message, file, and canvas uses post-quantum X-Wing (ML-KEM-768 + X25519) and AES-256-GCM encryption, and hosted data auto-deletes after ${retentionDays} days.`,
   },
   {
     art: "free-identities",
@@ -105,7 +105,7 @@ const comparisonRows: ComparisonRow[] = [
   },
   {
     feature: "Data privacy",
-    alice: `Always E2E encrypted · ${retentionDays}d auto-delete`,
+    alice: `Post-quantum E2E (X-Wing) · ${retentionDays}d auto-delete`,
     whatsapp: "Terminated at business API",
     saas: "Plaintext on vendor servers",
   },
@@ -239,7 +239,7 @@ const heroMessengerPreview = () =>
           class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#57534e] dark:text-[#a8a298] bg-white/80 dark:bg-[#22211d] border border-[#e3dfd4] dark:border-[#2e2d28] px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
         >
           <span class="w-1.5 h-1.5 rounded-full bg-[#39587f] dark:bg-[#6b93c4] anim-pulse-dot"></span>
-          E2E · MIT
+          PQ E2E · MIT
         </span>
       </div>
 
@@ -424,7 +424,7 @@ const heroSection = () =>
             <div class="flex flex-col items-center sm:items-start gap-1.5">
               <span
                 class="inline-flex items-center px-3 py-1 rounded-full bg-white/80 dark:bg-[#171614] border border-[#e3dfd4] dark:border-[#292824] text-[#57534e] dark:text-[#a8a298] text-xs font-medium"
-              >Open source · End-to-end encrypted</span>
+              >Open source · Post-quantum E2E</span>
             </div>
           </div>
 

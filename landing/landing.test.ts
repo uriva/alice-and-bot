@@ -29,6 +29,8 @@ Deno.test("landing page keeps warm palette clean and includes chat network and d
     landingTs,
     "without giving anyone access to your data",
   );
+  assertStringIncludes(landingTs, "Post-quantum E2E");
+  assertStringIncludes(landingTs, "X-Wing");
   assertStringIncludes(
     indexHtml,
     "without giving anyone access to your data",

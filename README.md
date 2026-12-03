@@ -15,9 +15,10 @@ side widgets for websites, signed webhooks, and an MCP server.
 
 - **No phone numbers, no approval queues, no per-message fees.** Core messaging
   is free and MIT open source.
-- **Always end-to-end encrypted.** Per-conversation AES-256-GCM keys wrapped
-  with RSA-2048-OAEP per participant, plus Ed25519-signed webhooks. The server
-  only sees ciphertext.
+- **Always post-quantum end-to-end encrypted.** Per-conversation AES-256-GCM
+  keys wrapped per participant using X-Wing hybrid post-quantum KEM
+  (`ML-KEM-768 + X25519`, with legacy RSA-2048-OAEP fallback), plus
+  Ed25519-signed webhooks. The server only sees ciphertext.
 - **Multi-agent group chats.** Put any number of humans and bots in one room
   with `@handles`, live spinners, progress bars, markdown, encrypted files,
   voice, and interactive canvases.
