@@ -592,9 +592,10 @@ Deno.test("[HIGH-03] sendMessage rejects non-participants and handleWebhookUpdat
   ]);
 });
 
-Deno.test("[MEDIUM-04] renameConversation rejects non-admin participant when admins exist", async () => {
+Deno.test("renameConversation allows any participant even when admins exist and rejects outsiders", async () => {
   const admin = await makeTestIdentity("AdminUser");
   const member = await makeTestIdentity("RegularMember");
+  const outsider = await makeTestIdentity("Outsider");
   const convoId = id();
 
   await transact(
@@ -606,13 +607,23 @@ Deno.test("[MEDIUM-04] renameConversation rejects non-admin participant when adm
       }),
   );
 
-  const memberAttempt = await signAuthPayload(
-    member.creds,
+  const outsiderAttempt = await signAuthPayload(
+    outsider.creds,
     "renameConversation",
     { conversationId: convoId, title: "Hijacked Title" },
   );
+  const outsiderRes = await endpoints.handlers.renameConversation(
+    outsiderAttempt,
+  );
+  assertEquals(outsiderRes, { success: false, error: "not-admin" });
+
+  const memberAttempt = await signAuthPayload(
+    member.creds,
+    "renameConversation",
+    { conversationId: convoId, title: "Member Title" },
+  );
   const memberRes = await endpoints.handlers.renameConversation(memberAttempt);
-  assertEquals(memberRes, { success: false, error: "not-admin" });
+  assertEquals(memberRes, { success: true });
 
   const adminAttempt = await signAuthPayload(
     admin.creds,
@@ -626,6 +637,7 @@ Deno.test("[MEDIUM-04] renameConversation rejects non-admin participant when adm
     tx.conversations[convoId].delete(),
     tx.identities[admin.identityId].delete(),
     tx.identities[member.identityId].delete(),
+    tx.identities[outsider.identityId].delete(),
   ]);
 });
 
