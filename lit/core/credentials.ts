@@ -21,7 +21,11 @@ export const isValidCredentials = (value: unknown): value is Credentials =>
   value.privateSignKey.length > 0 &&
   "privateEncryptKey" in value &&
   typeof value.privateEncryptKey === "string" &&
-  value.privateEncryptKey.length > 0;
+  value.privateEncryptKey.length > 0 &&
+  (!("privatePqEncryptKey" in value) ||
+    value.privatePqEncryptKey === undefined ||
+    (typeof value.privatePqEncryptKey === "string" &&
+      value.privatePqEncryptKey.length > 0));
 
 export const shouldOverwriteCredentials = (
   existingStored: string | null,

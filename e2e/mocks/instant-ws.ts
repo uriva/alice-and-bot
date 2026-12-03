@@ -76,6 +76,7 @@ const buildAttrs = () => [
     "unique?": true,
     "index?": true,
   }),
+  blobAttr("identities", "publicPqEncryptKey"),
   blobAttr("identities", "name"),
   blobAttr("identities", "avatar"),
   blobAttr("identities", "alias", { "unique?": true, "index?": true }),

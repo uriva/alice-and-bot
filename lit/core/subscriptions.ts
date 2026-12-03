@@ -10,11 +10,9 @@ import {
   getConversationKey,
   renameConversation,
   sendMessageWithKey,
+  unwrapConversationKey,
 } from "../../protocol/src/clientApi.ts";
-import {
-  canSignWithPrivateKey,
-  decryptAsymmetric,
-} from "../../protocol/src/crypto.ts";
+import { canSignWithPrivateKey } from "../../protocol/src/crypto.ts";
 import {
   lookupConversationKeyCredentials,
   registerConversationKeyCredentials,
@@ -286,7 +284,7 @@ export const makeSubscribeConversationKey = ({
   onAccessChange?: (hasAccess: boolean) => void,
 ): () => void => {
   registerCredentials(credentials);
-  const { publicSignKey, privateEncryptKey } = credentials;
+  const { publicSignKey } = credentials;
   const cacheId = `${publicSignKey}:${conversationId}`;
   const state = { cancelled: false, resolved: false };
   const cachedEntry = decryptedConversationKeyCache.get(cacheId);
@@ -331,7 +329,7 @@ export const makeSubscribeConversationKey = ({
     }
     decryptKeySafely(
       () =>
-        decryptAsymmetric<string>(privateEncryptKey, encryptedKey).then(
+        unwrapConversationKey(credentials, encryptedKey).then(
           (decryptedKey) => {
             rememberDecryptedConversationKey(
               cacheId,

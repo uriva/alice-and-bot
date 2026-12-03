@@ -26,6 +26,7 @@
     "@instantdb/admin": "npm:@instantdb/admin@1.0.65",
     "@instantdb/core": "npm:@instantdb/core@1.0.65",
     "@noble/hashes/sha2.js": "npm:@noble/hashes@2.0.1/sha2.js",
+    "@noble/post-quantum/hybrid.js": "npm:@noble/post-quantum@0.5.4/hybrid.js",
     "@std/assert": "jsr:@std/assert@1",
     "@uri/gamla": "jsr:@uri/gamla@0.0.14",
     "@uri/silly-nlp": "jsr:@uri/silly-nlp@^0.2.16",
@@ -82,7 +83,7 @@
   },
   "license": "MIT",
   "name": "@alice-and-bot/core",
-  "version": "1.0.103",
+  "version": "1.0.104",
   "publish": {
     "include": [
       "README.md",

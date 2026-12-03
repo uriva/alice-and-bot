@@ -106,7 +106,10 @@ const isCredentials = (value: unknown): value is Credentials =>
   "privateSignKey" in value &&
   typeof value.privateSignKey === "string" &&
   "privateEncryptKey" in value &&
-  typeof value.privateEncryptKey === "string";
+  typeof value.privateEncryptKey === "string" &&
+  (!("privatePqEncryptKey" in value) ||
+    value.privatePqEncryptKey === undefined ||
+    typeof value.privatePqEncryptKey === "string");
 
 export const isStoredPushMessage = (
   value: unknown,

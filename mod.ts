@@ -58,11 +58,31 @@ export {
   setAlias,
   setAvatar,
   setName,
+  setPqEncryptKey,
   uiUpdateUrl,
+  unwrapConversationKey,
+  upgradeCredentialsToPq,
   uploadAttachment,
   type VideoAttachment,
   type WebhookUpdate,
+  wrapConversationKey,
 } from "./protocol/src/clientApi.ts";
+export {
+  decryptSecretAtRest,
+  encryptSecretAtRest,
+  generateSecretAtRestKey,
+  isEncryptedSecretAtRest,
+} from "./protocol/src/crypto.ts";
+export {
+  decryptPq,
+  derivePqPublicKey,
+  encryptPq,
+  generatePqKeyPair,
+  isPqCiphertext,
+  isPqPrivateKey,
+  isPqPublicKey,
+  pqKeyPrefix,
+} from "./protocol/src/pqCrypto.ts";
 export {
   maxEncryptedMessageLength,
   maxTextLength,

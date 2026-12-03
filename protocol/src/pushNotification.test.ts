@@ -12,6 +12,7 @@ import {
   generateSymmetricKey,
   sign,
 } from "./crypto.ts";
+import { encryptPq, generatePqKeyPair } from "./pqCrypto.ts";
 import {
   createMemoryPushKeyStore,
   defaultNotificationPreferences,
@@ -1457,6 +1458,48 @@ Deno.test("handleServiceWorkerPush suppresses notification if user focuses the a
   });
 
   assertEquals(active.has("conv-race"), false);
+});
+
+Deno.test("handleServiceWorkerPush decrypts PQ-wrapped conversationKey", async () => {
+  const [alice, bot] = await Promise.all([
+    makeTestParticipant(),
+    makeTestParticipant(),
+  ]);
+  const alicePq = generatePqKeyPair();
+  const symKey = await generateSymmetricKey();
+  const pqConvKey = await encryptPq(alicePq.publicKey, symKey);
+  const keyStore = createMemoryPushKeyStore();
+  await keyStore.setCredentials({
+    ...alice.credentials,
+    privatePqEncryptKey: alicePq.privateKey,
+  });
+
+  const cipher = await makeEncryptedSignedMessage(
+    symKey,
+    bot.credentials,
+    "conv-pq-push",
+    { type: "text", text: "Quantum-safe push preview" },
+  );
+  const { active, registration } = createFakeRegistration();
+  await handleServiceWorkerPush({
+    data: {
+      type: "message",
+      messageId: "m-pq-push",
+      conversationId: "conv-pq-push",
+      senderName: "Bot",
+      senderPublicSignKey: bot.credentials.publicSignKey,
+      conversationKey: pqConvKey,
+      encryptedMessage: cipher,
+      timestamp: 40_000,
+    },
+    registration,
+    clients: { matchAll: () => Promise.resolve([]) },
+    keyStore,
+    now: () => 40_100,
+  });
+
+  assertEquals(active.get("conv-pq-push")?.body, "Quantum-safe push preview");
+  assertEquals(await keyStore.getConversationKey("conv-pq-push"), symKey);
 });
 
 const withFakeOffscreenAvatarGlobals = async <T>(

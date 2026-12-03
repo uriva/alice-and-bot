@@ -34,6 +34,15 @@ import {
   registerConversationKeyCredentials,
   registerCredentials,
 } from "./instantAuth.ts";
+import {
+  decryptPq,
+  derivePqPublicKey,
+  encryptPq,
+  generatePqKeyPair,
+  isPqCiphertext,
+  isPqPrivateKey,
+  isPqPublicKey,
+} from "./pqCrypto.ts";
 import { claimWebhookMessageOnce, verifyWebhookOrigin } from "./webhookAuth.ts";
 
 export const instantAppId = "8f3bebac-da7b-44ab-9cf5-46a6cc11557e";
@@ -223,6 +232,42 @@ export const msgToStr = stringify;
 
 export type EncryptedConversationKey = EncryptedAsymmetric<string>;
 
+export const wrapConversationKey = (
+  participant: {
+    publicEncryptKey: string;
+    publicPqEncryptKey?: string | null;
+  },
+  symmetricKey: string,
+): Promise<EncryptedConversationKey> =>
+  isPqPublicKey(participant.publicPqEncryptKey)
+    ? encryptPq(participant.publicPqEncryptKey, symmetricKey)
+    : isPqPublicKey(participant.publicEncryptKey)
+    ? encryptPq(participant.publicEncryptKey, symmetricKey)
+    : encryptAsymmetric(participant.publicEncryptKey, symmetricKey);
+
+export const unwrapConversationKey = (
+  credentials: Pick<Credentials, "privateEncryptKey" | "privatePqEncryptKey">,
+  encryptedKey: EncryptedConversationKey,
+): Promise<string> => {
+  if (!isPqCiphertext(encryptedKey)) {
+    return decryptAsymmetric<string>(
+      credentials.privateEncryptKey,
+      encryptedKey,
+    );
+  }
+  const pqPrivateKey = isPqPrivateKey(credentials.privatePqEncryptKey)
+    ? credentials.privatePqEncryptKey
+    : isPqPrivateKey(credentials.privateEncryptKey)
+    ? credentials.privateEncryptKey
+    : undefined;
+  if (!pqPrivateKey) {
+    return Promise.reject(
+      new Error("Missing PQ private key for PQ-encrypted conversation key"),
+    );
+  }
+  return decryptPq<string>(pqPrivateKey, encryptedKey);
+};
+
 type SendMessageParams = {
   conversationKey: string;
   credentials: Credentials;
@@ -357,8 +402,8 @@ export const getConversationKey = async (
   ) {
     throw new Error("No keys found for conversation");
   }
-  const decryptedKey = await decryptAsymmetric<string>(
-    creds.privateEncryptKey,
+  const decryptedKey = await unwrapConversationKey(
+    creds,
     result.conversationKey,
   );
   registerConversationKeyCredentials(decryptedKey, creds);
@@ -394,10 +439,7 @@ export const handleWebhookUpdate = async (
     if (!originOk) return undefined;
   }
   const key = whUpdate.conversationKey
-    ? await decryptAsymmetric<string>(
-      credentials.privateEncryptKey,
-      whUpdate.conversationKey,
-    )
+    ? await unwrapConversationKey(credentials, whUpdate.conversationKey)
     : await getConversationKey(credentials, whUpdate.conversationId);
   registerConversationKeyCredentials(key, credentials);
   const allowedParticipantKeys =
@@ -651,19 +693,17 @@ async (
   if (identities.length !== publicSignKeys.length) {
     return { error: "invalid-participants" };
   }
-  const signKeyToEncrypionKey = pipe(
-    map(({ publicSignKey, publicEncryptKey }: Identity) =>
-      [publicSignKey, publicEncryptKey] as const
-    ),
-    Object.fromEntries<string>,
+  const signKeyToIdentity = pipe(
+    map((identity: Identity) => [identity.publicSignKey, identity] as const),
+    Object.fromEntries<Identity>,
   )(identities);
   const symmetricKey = await generateSymmetricKey();
   return pipe(
     map(async (publicSignKey: string) =>
       [
         publicSignKey,
-        await encryptAsymmetric(
-          signKeyToEncrypionKey[publicSignKey],
+        await wrapConversationKey(
+          signKeyToIdentity[publicSignKey],
           symmetricKey,
         ),
       ] as const
@@ -685,6 +725,7 @@ export type Credentials = {
   publicSignKey: string;
   privateSignKey: string;
   privateEncryptKey: string;
+  privatePqEncryptKey?: string;
 };
 
 export const createIdentity = async (
@@ -693,12 +734,14 @@ export const createIdentity = async (
 ): Promise<Credentials> => {
   const { publicKey, privateKey } = await generateKeyPair("sign");
   const encryptKey = await generateKeyPair("encrypt");
+  const pqKey = generatePqKeyPair();
   await apiClient({
     endpoint: "createAnonymousIdentity",
     payload: {
       name,
       publicSignKey: publicKey,
       publicEncryptKey: encryptKey.publicKey,
+      publicPqEncryptKey: pqKey.publicKey,
       ...(alias ? { alias } : {}),
     },
   });
@@ -706,6 +749,7 @@ export const createIdentity = async (
     publicSignKey: publicKey,
     privateSignKey: privateKey,
     privateEncryptKey: encryptKey.privateKey,
+    privatePqEncryptKey: pqKey.privateKey,
   });
 };
 
@@ -822,6 +866,64 @@ export const setAvatar = async ({
       avatar: avatar?.trim() || undefined,
     }),
   });
+
+export const setPqEncryptKey = async ({
+  publicPqEncryptKey,
+  credentials,
+}: {
+  publicPqEncryptKey: string;
+  credentials: Credentials;
+}): Promise<
+  | { success: true }
+  | {
+    success: false;
+    error: "not-found" | "invalid-auth" | "invalid-key";
+  }
+> =>
+  apiClient({
+    endpoint: "setPqEncryptKey",
+    payload: await buildSignedRequest(credentials, "setPqEncryptKey", {
+      publicPqEncryptKey,
+    }),
+  });
+
+export const upgradeCredentialsToPq = async (
+  credentials: Credentials,
+): Promise<
+  | {
+    success: true;
+    credentials: Credentials & { privatePqEncryptKey: string };
+    publicPqEncryptKey: string;
+  }
+  | {
+    success: false;
+    error: "not-found" | "invalid-auth" | "invalid-key";
+  }
+> => {
+  const existingPqPrivate = isPqPrivateKey(credentials.privatePqEncryptKey)
+    ? credentials.privatePqEncryptKey
+    : undefined;
+  const pair = existingPqPrivate
+    ? {
+      privateKey: existingPqPrivate,
+      publicKey: derivePqPublicKey(existingPqPrivate),
+    }
+    : generatePqKeyPair();
+  const res = await setPqEncryptKey({
+    publicPqEncryptKey: pair.publicKey,
+    credentials,
+  });
+  if (!res.success) return res;
+  const updated = registerCredentials({
+    ...credentials,
+    privatePqEncryptKey: pair.privateKey,
+  });
+  return {
+    success: true,
+    credentials: { ...updated, privatePqEncryptKey: pair.privateKey },
+    publicPqEncryptKey: pair.publicKey,
+  };
+};
 
 export const renameConversation = async ({
   conversationId,

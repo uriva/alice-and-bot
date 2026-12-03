@@ -25,6 +25,7 @@ import {
   generateSymmetricKey,
   sign,
 } from "../../protocol/src/crypto.ts";
+import { generatePqKeyPair } from "../../protocol/src/pqCrypto.ts";
 import {
   instantEmailFromPublicSignKey,
   registerCredentials,
@@ -1778,6 +1779,53 @@ Deno.test("getTurnCredentials requires signed auth, mints ephemeral HMAC-SHA1 TU
   ]);
   assertFalse(voiceCode.includes("c4667414eb0867040af94292a6c5e3c0"));
   assertFalse(bridgeCode.includes("c4667414eb0867040af94292a6c5e3c0"));
+
+  await transact(tx.identities[user.identityId].delete());
+});
+
+Deno.test("setPqEncryptKey enforces signed auth, validates PQ key format, and rejects unknown identities", async () => {
+  const user = await makeTestIdentity("PqKeyUser");
+  const pq = generatePqKeyPair();
+
+  const badAuth = await endpoints.handlers.setPqEncryptKey({
+    payload: { publicPqEncryptKey: pq.publicKey },
+    publicSignKey: user.creds.publicSignKey,
+    nonce: "bad",
+    authToken: "forged",
+  });
+  assertEquals(badAuth, { success: false, error: "invalid-auth" });
+
+  const badKeys = [
+    "not-pq-key",
+    "pq1:short",
+    "pq1:!!!not-base64!!!",
+    user.publicEncryptKey,
+  ];
+  await Promise.all(
+    badKeys.map(async (badKey) => {
+      const signed = await signAuthPayload(user.creds, "setPqEncryptKey", {
+        publicPqEncryptKey: badKey,
+      });
+      const res = await endpoints.handlers.setPqEncryptKey(signed);
+      assertEquals(res, { success: false, error: "invalid-key" });
+    }),
+  );
+
+  const ghostSign = await generateKeyPair("sign");
+  const ghostEnc = await generateKeyPair("encrypt");
+  const ghostSigned = await signAuthPayload(
+    {
+      publicSignKey: ghostSign.publicKey,
+      privateSignKey: ghostSign.privateKey,
+      privateEncryptKey: ghostEnc.privateKey,
+    },
+    "setPqEncryptKey",
+    { publicPqEncryptKey: pq.publicKey },
+  );
+  assertEquals(await endpoints.handlers.setPqEncryptKey(ghostSigned), {
+    success: false,
+    error: "not-found",
+  });
 
   await transact(tx.identities[user.identityId].delete());
 });

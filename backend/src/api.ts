@@ -114,6 +114,16 @@ export const backendApiSchema = {
       }),
     ]),
   ),
+  setPqEncryptKey: authenticatedEndpoint(
+    z.object({ publicPqEncryptKey: z.string().min(1).max(4096) }),
+    z.union([
+      z.object({ success: z.literal(true) }),
+      z.object({
+        success: z.literal(false),
+        error: z.enum(["not-found", "invalid-auth", "invalid-key"]),
+      }),
+    ]),
+  ),
   setPriceTag: authenticatedEndpoint(
     z.object({ priceTag: z.number().nonnegative().finite().optional() }),
     z.union([
@@ -229,6 +239,7 @@ export const backendApiSchema = {
       name: z.string().max(100),
       publicSignKey: z.string().min(1).max(4096),
       publicEncryptKey: z.string().min(1).max(4096),
+      publicPqEncryptKey: z.string().min(1).max(4096).optional(),
       alias: z.string().max(64).optional(),
     }),
     output: z.object({}),
@@ -238,6 +249,7 @@ export const backendApiSchema = {
     input: z.object({
       publicSignKey: z.string().min(1).max(4096),
       publicEncryptKey: z.string().min(1).max(4096),
+      publicPqEncryptKey: z.string().min(1).max(4096).optional(),
     }),
     output: z.union([
       z.object({ success: z.literal(true) }),

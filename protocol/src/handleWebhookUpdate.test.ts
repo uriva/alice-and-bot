@@ -13,6 +13,7 @@ import {
   generateSymmetricKey,
   sign,
 } from "./crypto.ts";
+import { encryptPq, generatePqKeyPair } from "./pqCrypto.ts";
 import {
   defaultWebhookServerPublicKey,
   maxWebhookOriginSkewMs,
@@ -325,4 +326,34 @@ Deno.test("handleWebhookUpdate rejects replayed messageIds without poisoning cac
     receiver2.credentials,
   );
   assertExists(otherRecipientDelivery);
+});
+
+Deno.test("handleWebhookUpdate decrypts PQ-wrapped conversationKey", async () => {
+  resetSeenWebhookMessages();
+  const senderSign = await generateKeyPair("sign");
+  const receiver = await makeReceiver();
+  const pq = generatePqKeyPair();
+  const symmetricKey = await generateSymmetricKey();
+  const pqWrappedKey = await encryptPq(pq.publicKey, symmetricKey);
+
+  const msg: InternalMessage = { type: "text", text: "hello post-quantum" };
+  const encryptedPayload = await encryptSymmetric(symmetricKey, {
+    payload: msg,
+    publicSignKey: senderSign.publicKey,
+    signature: await sign(senderSign.privateKey, msgToStr(msg)),
+  });
+
+  const result = await handleWebhookUpdate(
+    {
+      conversationId: "conv-pq-1",
+      messageId: "msg-pq-1",
+      timestamp: Date.now(),
+      payload: encryptedPayload,
+      conversationKey: pqWrappedKey,
+    },
+    { ...receiver.credentials, privatePqEncryptKey: pq.privateKey },
+  );
+  assertExists(result);
+  assertEquals(result.conversationKey, symmetricKey);
+  assertEquals(result.message.text, "hello post-quantum");
 });

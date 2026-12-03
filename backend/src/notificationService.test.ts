@@ -15,6 +15,7 @@ import {
   generateSymmetricKey,
   sign,
 } from "../../protocol/src/crypto.ts";
+import { encryptPq, generatePqKeyPair } from "../../protocol/src/pqCrypto.ts";
 import { resetSeenWebhookMessages } from "../../protocol/src/webhookAuth.ts";
 import { canonicalStringForAuthSignV2 } from "./api.ts";
 import { issueNonceHelper } from "./auth.ts";
@@ -1293,6 +1294,58 @@ Deno.test("resolvePushConversationTitle uses other participants' names for unnam
     ),
     "",
   );
+});
+
+Deno.test("buildMessagePushPayloadJson stays under 3.5KB with PQ-wrapped conversationKey across size tiers", async () => {
+  const pq = generatePqKeyPair();
+  const symKey = await generateSymmetricKey();
+  const pqConvKey = await encryptPq(pq.publicKey, symKey);
+  const encoder = new TextEncoder();
+
+  const shortJson = buildMessagePushPayloadJson({
+    messageId: "m-pq-1",
+    conversationId: "conv-pq-1",
+    conversationTitle: "PQ Room",
+    senderName: "Bot",
+    isGroupChat: false,
+    conversationKey: pqConvKey,
+    encryptedMessage: "x".repeat(400),
+    timestamp: 1_700_000_000_000,
+  });
+  assertEquals(encoder.encode(shortJson).byteLength <= 3500, true);
+  const parsedShort = JSON.parse(shortJson);
+  assertEquals(parsedShort.conversationKey, pqConvKey);
+  assertEquals(parsedShort.encryptedMessage, "x".repeat(400));
+
+  const largeMsgJson = buildMessagePushPayloadJson({
+    messageId: "m-pq-2",
+    conversationId: "conv-pq-1",
+    conversationTitle: "PQ Room",
+    senderName: "Bot",
+    isGroupChat: false,
+    conversationKey: pqConvKey,
+    encryptedMessage: "x".repeat(2500),
+    timestamp: 1_700_000_000_000,
+  });
+  assertEquals(encoder.encode(largeMsgJson).byteLength <= 3500, true);
+  const parsedLargeMsg = JSON.parse(largeMsgJson);
+  assertEquals(parsedLargeMsg.conversationKey, pqConvKey);
+  assertEquals(parsedLargeMsg.encryptedMessage, undefined);
+
+  const hugeMetaJson = buildMessagePushPayloadJson({
+    messageId: "m-pq-3",
+    conversationId: "conv-pq-1",
+    conversationTitle: "T".repeat(1800),
+    senderName: "Bot",
+    isGroupChat: true,
+    conversationKey: pqConvKey,
+    encryptedMessage: "y".repeat(400),
+    timestamp: 1_700_000_000_000,
+  });
+  assertEquals(encoder.encode(hugeMetaJson).byteLength <= 3500, true);
+  const parsedHugeMeta = JSON.parse(hugeMetaJson);
+  assertEquals(parsedHugeMeta.conversationKey, undefined);
+  assertEquals(parsedHugeMeta.encryptedMessage, "y".repeat(400));
 });
 
 Deno.test("buildMessagePushPayloadJson preserves signed HTTPS avatar URLs up to 2048 chars within the 3.5KB push budget", () => {

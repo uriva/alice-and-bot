@@ -112,36 +112,60 @@ const resolveAvailableAlias = async (
   return taken.length === 0 ? normalized : undefined;
 };
 
+const pqPublicKeyPrefix = "pq1:";
+const pqPublicKeyByteLength = 1216;
+const base64FormatPattern = /^[A-Za-z0-9+/]+={0,2}$/;
+
+const isValidPqPublicKeyFormat = (value: string): boolean => {
+  if (!value.startsWith(pqPublicKeyPrefix)) return false;
+  const body = value.slice(pqPublicKeyPrefix.length);
+  if (!body || body.length % 4 !== 0 || !base64FormatPattern.test(body)) {
+    return false;
+  }
+  const padding = body.endsWith("==") ? 2 : body.endsWith("=") ? 1 : 0;
+  return (body.length / 4) * 3 - padding === pqPublicKeyByteLength;
+};
+
 const isMissingSchemaAttrError = (err: unknown): boolean =>
   err instanceof Error &&
   err.message.includes("Attributes are missing in your schema");
 
 const createIdentityForAccount = async (
-  { publicSignKey, publicEncryptKey, account }: {
+  { publicSignKey, publicEncryptKey, publicPqEncryptKey, account }: {
     publicSignKey: string;
     publicEncryptKey: string;
+    publicPqEncryptKey?: string;
     account: string;
   },
 ): Promise<{ success: true }> => {
   const identityId = id();
   const shortId = await shortIdFromPublicSignKey(publicSignKey);
   const instantEmail = await instantEmailFromPublicSignKey(publicSignKey);
+  const validPqKey = publicPqEncryptKey &&
+      isValidPqPublicKeyFormat(publicPqEncryptKey)
+    ? publicPqEncryptKey
+    : undefined;
+  const baseFields = { publicSignKey, publicEncryptKey, shortId };
   await transact(
     tx.identities[identityId]
       .update({
-        publicSignKey,
-        publicEncryptKey,
-        shortId,
+        ...baseFields,
         instantEmail,
+        ...(validPqKey ? { publicPqEncryptKey: validPqKey } : {}),
       })
       .link({ account }),
   ).catch((err) => {
     if (!isMissingSchemaAttrError(err)) throw err;
     return transact(
       tx.identities[identityId]
-        .update({ publicSignKey, publicEncryptKey, shortId })
+        .update({ ...baseFields, instantEmail })
         .link({ account }),
-    );
+    ).catch((innerErr) => {
+      if (!isMissingSchemaAttrError(innerErr)) throw innerErr;
+      return transact(
+        tx.identities[identityId].update(baseFields).link({ account }),
+      );
+    });
   });
   return { success: true };
 };
@@ -499,11 +523,15 @@ export const endpoints: BackendApiImpl = {
       return { success: true, accountId, accessToken };
     },
     createAnonymousIdentity: async (
-      { name, publicSignKey, publicEncryptKey, alias },
+      { name, publicSignKey, publicEncryptKey, publicPqEncryptKey, alias },
     ) => {
       const finalAlias = await resolveAvailableAlias(alias);
       const identityId = id();
       const shortId = await shortIdFromPublicSignKey(publicSignKey);
+      const validPqKey = publicPqEncryptKey &&
+          isValidPqPublicKeyFormat(publicPqEncryptKey)
+        ? publicPqEncryptKey
+        : undefined;
       const baseFields = {
         name,
         publicSignKey,
@@ -513,15 +541,27 @@ export const endpoints: BackendApiImpl = {
       };
       const instantEmail = await instantEmailFromPublicSignKey(publicSignKey);
       await transact(
-        tx.identities[identityId].update({ ...baseFields, instantEmail }),
+        tx.identities[identityId].update({
+          ...baseFields,
+          instantEmail,
+          ...(validPqKey ? { publicPqEncryptKey: validPqKey } : {}),
+        }),
       ).catch((err) => {
         if (!isMissingSchemaAttrError(err)) throw err;
-        return transact(tx.identities[identityId].update(baseFields));
+        return transact(
+          tx.identities[identityId].update({ ...baseFields, instantEmail }),
+        ).catch((innerErr) => {
+          if (!isMissingSchemaAttrError(innerErr)) throw innerErr;
+          return transact(tx.identities[identityId].update(baseFields));
+        });
       });
       invalidateIdentity(publicSignKey, { aliases: [finalAlias], shortId });
       return {};
     },
-    createIdentity: async ({ email }, { publicSignKey, publicEncryptKey }) => {
+    createIdentity: async (
+      { email },
+      { publicSignKey, publicEncryptKey, publicPqEncryptKey },
+    ) => {
       if (!email) {
         return { success: false, error: "cannot-associate-to-guest-account" };
       }
@@ -531,6 +571,7 @@ export const endpoints: BackendApiImpl = {
       await createIdentityForAccount({
         publicSignKey,
         publicEncryptKey,
+        publicPqEncryptKey,
         account: accounts[0].id,
       });
       invalidateIdentity(publicSignKey);
@@ -753,6 +794,29 @@ export const endpoints: BackendApiImpl = {
       }
       await transact(
         tx.identities[identity.id].update({ avatar }),
+      );
+      invalidateIdentity(publicSignKey);
+      return { success: true };
+    },
+    setPqEncryptKey: async ({ payload, publicSignKey, nonce, authToken }) => {
+      const authOk = await verifyAuthToken({
+        action: "setPqEncryptKey",
+        payload,
+        publicSignKey,
+        nonce,
+        authToken,
+      });
+      if (!authOk) return { success: false, error: "invalid-auth" };
+      const { publicPqEncryptKey } = payload;
+      if (!isValidPqPublicKeyFormat(publicPqEncryptKey)) {
+        return { success: false, error: "invalid-key" };
+      }
+      const identity = await getCachedIdentityByPublicSignKey(publicSignKey);
+      if (!identity) {
+        return { success: false, error: "not-found" };
+      }
+      await transact(
+        tx.identities[identity.id].update({ publicPqEncryptKey }),
       );
       invalidateIdentity(publicSignKey);
       return { success: true };

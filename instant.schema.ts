@@ -34,6 +34,7 @@ const _schema = i.schema({
       name: i.string().optional(),
       avatar: i.string().optional(),
       publicEncryptKey: i.string().unique().indexed(),
+      publicPqEncryptKey: i.string().optional(),
       publicSignKey: i.string().unique().indexed(),
       shortId: i.string().unique().indexed().optional(),
       instantEmail: i.string().unique().indexed().optional(),

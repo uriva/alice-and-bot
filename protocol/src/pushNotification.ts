@@ -13,8 +13,8 @@ import {
   type InternalMessage,
   isSilentMessage,
   sendMessageWithKey,
+  unwrapConversationKey,
 } from "./clientApi.ts";
-import { decryptAsymmetric } from "./crypto.ts";
 import {
   defaultPushKeyStore,
   type NotificationPreferences,
@@ -530,8 +530,8 @@ const resolveConversationSymmetricKey = async ({
   const cached = await keyStore.getConversationKey(conversationId);
   if (cached) return cached;
   if (isEncryptedConversationKey(encryptedConversationKey)) {
-    const decrypted = await decryptAsymmetric<string>(
-      credentials.privateEncryptKey,
+    const decrypted = await unwrapConversationKey(
+      credentials,
       encryptedConversationKey,
     ).catch(() => null);
     if (decrypted) {

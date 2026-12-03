@@ -237,3 +237,75 @@ export const base64UrlToBase64 = (b64url: string) => {
   const mod = padded.length % 4;
   return mod ? padded + "=".repeat(4 - mod) : padded;
 };
+
+const secretAtRestPrefix = "enc1:";
+const secretKeyIdPattern = /^[A-Za-z0-9_-]+$/;
+
+export const generateSecretAtRestKey = (): Promise<string> =>
+  generateSymmetricKey();
+
+export const isEncryptedSecretAtRest = (value: unknown): value is string =>
+  typeof value === "string" && value.startsWith(secretAtRestPrefix);
+
+export const encryptSecretAtRest = async (
+  masterKeyBase64: string,
+  plaintext: string,
+  keyId = "v1",
+): Promise<string> => {
+  if (!secretKeyIdPattern.test(keyId)) {
+    throw new Error("Invalid secret keyId");
+  }
+  const header = `${secretAtRestPrefix}${keyId}`;
+  const iv = crypto.getRandomValues(new Uint8Array(ivLength));
+  const cryptoKey = await importSymmetricKey(masterKeyBase64, ["encrypt"]);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      {
+        ...aesAlgo,
+        iv,
+        additionalData: new TextEncoder().encode(header),
+      },
+      cryptoKey,
+      new TextEncoder().encode(plaintext),
+    ),
+  );
+  const combined = new Uint8Array(iv.length + ciphertext.length);
+  combined.set(iv, 0);
+  combined.set(ciphertext, iv.length);
+  return `${header}:${uint8ArrayToBase64(combined)}`;
+};
+
+export const decryptSecretAtRest = async (
+  masterKeys: string | Record<string, string>,
+  encrypted: string,
+): Promise<string> => {
+  if (!encrypted.startsWith(secretAtRestPrefix)) {
+    throw new Error("Invalid encrypted secret format");
+  }
+  const rest = encrypted.slice(secretAtRestPrefix.length);
+  const sepIdx = rest.indexOf(":");
+  if (sepIdx <= 0) throw new Error("Invalid encrypted secret header");
+  const keyId = rest.slice(0, sepIdx);
+  const payload = rest.slice(sepIdx + 1);
+  const masterKey = typeof masterKeys === "string"
+    ? masterKeys
+    : masterKeys[keyId];
+  if (!masterKey) throw new Error(`Unknown secret keyId: ${keyId}`);
+  const raw = base64ToUint8Array(payload);
+  if (raw.length <= ivLength) {
+    throw new Error("Invalid encrypted secret payload");
+  }
+  const iv = raw.subarray(0, ivLength);
+  const ciphertext = raw.subarray(ivLength);
+  const cryptoKey = await importSymmetricKey(masterKey, ["decrypt"]);
+  const decrypted = await crypto.subtle.decrypt(
+    {
+      ...aesAlgo,
+      iv,
+      additionalData: new TextEncoder().encode(`${secretAtRestPrefix}${keyId}`),
+    },
+    cryptoKey,
+    ciphertext,
+  );
+  return new TextDecoder().decode(decrypted);
+};

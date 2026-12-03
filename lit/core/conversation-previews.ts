@@ -7,8 +7,8 @@ import {
   decryptMessage,
   type EncryptedConversationKey,
   isSilentMessage,
+  unwrapConversationKey,
 } from "../../protocol/src/clientApi.ts";
-import { decryptAsymmetric } from "../../protocol/src/crypto.ts";
 import { registerConversationKeyCredentials } from "../../protocol/src/instantAuth.ts";
 import {
   defaultPushKeyStore,
@@ -685,7 +685,7 @@ export const makeCreateConversationPreviewsManager = ({
   credentials: Credentials,
   onChange: (previews: ConversationPreviewMap) => void,
 ): ConversationPreviewsManager => {
-  const { publicSignKey, privateEncryptKey } = credentials;
+  const { publicSignKey } = credentials;
   const previews: ConversationPreviewMap = { ...readCache(publicSignKey) };
   const encryptedKeys = new Map<string, EncryptedConversationKey>();
   const plainKeys = new Map<string, string>();
@@ -748,7 +748,7 @@ export const makeCreateConversationPreviewsManager = ({
         }
         const latestEnc = encryptedKeys.get(conversationId);
         if (!latestEnc) return null;
-        return decryptAsymmetric<string>(privateEncryptKey, latestEnc)
+        return unwrapConversationKey(credentials, latestEnc)
           .then((decrypted) => {
             plainKeys.set(conversationId, decrypted);
             cacheDecryptedConversationKey(

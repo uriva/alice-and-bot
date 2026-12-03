@@ -8,6 +8,7 @@
     "qrcode": "npm:qrcode@1.5.4",
     "@instantdb/admin": "npm:@instantdb/admin@1.0.65",
     "@instantdb/core": "npm:@instantdb/core@1.0.65",
+    "@noble/post-quantum/hybrid.js": "npm:@noble/post-quantum@0.5.4/hybrid.js",
     "@uri/gamla": "jsr:@uri/gamla@0.0.14",
     "safe-stable-stringify": "npm:safe-stable-stringify@2.5.0",
     "typed-api": "jsr:@uri/typed-api@0.0.10",
