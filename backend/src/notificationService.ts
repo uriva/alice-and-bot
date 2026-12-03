@@ -390,11 +390,12 @@ export const sendPushToParticipants = async (
       (p) => p.publicSignKey === senderPublicSignKey,
     )
     : undefined;
-  const recipients = senderPublicSignKey
+  const mutedByIds = new Set(conversation.mutedByIds);
+  const recipients = (senderPublicSignKey
     ? conversation.participants.filter(
       (p) => p.publicSignKey !== senderPublicSignKey,
     )
-    : conversation.participants;
+    : conversation.participants).filter((p) => !mutedByIds.has(p.id));
   if (empty(recipients)) return {};
   const recipientById = new Map(recipients.map((r) => [r.id, r]));
   const pushSubscriptions = await getCachedPushSubscriptionsForIdentities(

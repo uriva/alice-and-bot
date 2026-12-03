@@ -47,6 +47,7 @@ import {
   type PushSubscriptionStatus,
   registerPush,
   sendTestNotification,
+  setConversationPushMuted,
   unregisterPush,
 } from "../../protocol/src/pushClient.ts";
 import {
@@ -111,6 +112,7 @@ import { tx } from "@instantdb/core";
 import {
   type Conversation,
   isConversationArchived,
+  isConversationMutedByServer,
   isConversationPinned,
   sortConversations,
   subscribeConversations,
@@ -283,26 +285,197 @@ const updateNotificationPrefs = (patch: Partial<NotificationPreferences>) => {
   rerenderChat();
 };
 
-const isConversationMuted = (conversationId: string) =>
-  notificationPrefsState.prefs.mutedConversations.includes(conversationId);
+const pendingMuteChanges = new Map<string, boolean>();
 
-const toggleConversationMute = (conversationId: string) => {
-  const muted = isConversationMuted(conversationId);
+const mutedSyncStorageKey = (publicSignKey: string) =>
+  `alicebot_muted_synced_v1:${publicSignKey}`;
+
+const sameStringSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((item) => b.includes(item));
+
+const isConversationMuted = (conversationId: string) => {
+  const pending = pendingMuteChanges.get(conversationId);
+  if (pending !== undefined) return pending;
+  const conv = conversations?.find((c) => c.id === conversationId);
+  if (conv && conv.mutedBy !== undefined) {
+    return isConversationMutedByServer(conv);
+  }
+  return notificationPrefsState.prefs.mutedConversations.includes(
+    conversationId,
+  );
+};
+
+const applyConversationMuteLocally = (
+  conversationId: string,
+  muted: boolean,
+  publicSignKey?: string,
+) => {
   const nextMuted = muted
-    ? notificationPrefsState.prefs.mutedConversations.filter(
-      (id) => id !== conversationId,
+    ? Array.from(
+      new Set([
+        ...notificationPrefsState.prefs.mutedConversations,
+        conversationId,
+      ]),
     )
-    : [...notificationPrefsState.prefs.mutedConversations, conversationId];
-  updateNotificationPrefs({ mutedConversations: nextMuted });
-  if (!muted) {
+    : notificationPrefsState.prefs.mutedConversations.filter(
+      (id) => id !== conversationId,
+    );
+  const nextPrefs = normalizeNotificationPreferences({
+    ...notificationPrefsState.prefs,
+    mutedConversations: nextMuted,
+  });
+  notificationPrefsState.prefs = nextPrefs;
+  writeLocalNotificationPrefs(nextPrefs);
+  saveNotificationPreferences(nextPrefs).catch(() => {});
+  if (conversations && publicSignKey) {
+    conversations = conversations.map((c) =>
+      c.id === conversationId
+        ? { ...c, mutedBy: muted ? [{ publicSignKey }] : [] }
+        : c
+    );
+    writeCachedConversations(publicSignKey, conversations);
+  }
+};
+
+const setConversationMuteState = (
+  conversationId: string,
+  muted: boolean,
+  { silentToast = false }: { silentToast?: boolean } = {},
+) => {
+  const prevMuted = isConversationMuted(conversationId);
+  const creds = credentials;
+  pendingMuteChanges.set(conversationId, muted);
+  applyConversationMuteLocally(conversationId, muted, creds?.publicSignKey);
+  if (muted) {
     closeLocalNotificationsForConversation(conversationId).catch(() => {});
   }
-  showToast(
-    muted
-      ? "Notifications unmuted for this chat"
-      : "Notifications muted for this chat",
-    "success",
+  if (!silentToast) {
+    showToast(
+      muted
+        ? "Notifications muted for this chat"
+        : "Notifications unmuted for this chat",
+      "success",
+    );
+  }
+  rerenderChat();
+  if (!creds) {
+    pendingMuteChanges.delete(conversationId);
+    return;
+  }
+  setConversationPushMuted(creds, conversationId, muted)
+    .then(() => {
+      if (pendingMuteChanges.get(conversationId) === muted) {
+        pendingMuteChanges.delete(conversationId);
+      }
+    })
+    .catch((err) => {
+      console.error("Failed to update conversation mute state:", err);
+      if (pendingMuteChanges.get(conversationId) === muted) {
+        pendingMuteChanges.delete(conversationId);
+        applyConversationMuteLocally(
+          conversationId,
+          prevMuted,
+          creds.publicSignKey,
+        );
+        showToast("Failed to update notification mute", "error");
+        rerenderChat();
+      }
+    });
+};
+
+const toggleConversationMute = (conversationId: string) =>
+  setConversationMuteState(
+    conversationId,
+    !isConversationMuted(conversationId),
   );
+
+const unmuteAllConversations = () => {
+  const mutedIds = Array.from(
+    new Set([
+      ...notificationPrefsState.prefs.mutedConversations,
+      ...(conversations ?? [])
+        .filter((c) => isConversationMuted(c.id))
+        .map((c) => c.id),
+    ]),
+  );
+  mutedIds.forEach((id) =>
+    setConversationMuteState(id, false, { silentToast: true })
+  );
+  showToast("All chats unmuted", "success");
+};
+
+const applyPendingMuteOverrides = (
+  convs: Conversation[],
+  publicSignKey: string,
+): Conversation[] =>
+  pendingMuteChanges.size === 0 ? convs : convs.map((c) => {
+    const pending = pendingMuteChanges.get(c.id);
+    if (pending === undefined) return c;
+    return {
+      ...c,
+      mutedBy: pending ? [{ publicSignKey }] : [],
+    };
+  });
+
+const syncMutedConversationsFromServer = (
+  activeCredentials: Credentials,
+  convs: Conversation[],
+) => {
+  const serverMutedSet = new Set(
+    convs.filter(isConversationMutedByServer).map((c) => c.id),
+  );
+  const convIdSet = new Set(convs.map((c) => c.id));
+  const migKey = mutedSyncStorageKey(activeCredentials.publicSignKey);
+  const alreadyMigrated = (() => {
+    try {
+      return globalThis.localStorage?.getItem(migKey) === "1";
+    } catch {
+      return true;
+    }
+  })();
+  if (!alreadyMigrated) {
+    try {
+      globalThis.localStorage?.setItem(migKey, "1");
+    } catch {
+      // ignore storage errors
+    }
+    const legacyToUpload = notificationPrefsState.prefs.mutedConversations
+      .filter((id) => convIdSet.has(id) && !serverMutedSet.has(id));
+    legacyToUpload.forEach((id) => {
+      pendingMuteChanges.set(id, true);
+      setConversationPushMuted(activeCredentials, id, true)
+        .then(() => {
+          if (pendingMuteChanges.get(id) === true) {
+            pendingMuteChanges.delete(id);
+          }
+        })
+        .catch(() => {
+          if (pendingMuteChanges.get(id) === true) {
+            pendingMuteChanges.delete(id);
+          }
+        });
+    });
+  }
+  const effectiveMuted = convs
+    .filter((c) => {
+      const pending = pendingMuteChanges.get(c.id);
+      return pending !== undefined ? pending : serverMutedSet.has(c.id);
+    })
+    .map((c) => c.id);
+  if (
+    !sameStringSet(
+      effectiveMuted,
+      notificationPrefsState.prefs.mutedConversations,
+    )
+  ) {
+    const next = normalizeNotificationPreferences({
+      ...notificationPrefsState.prefs,
+      mutedConversations: effectiveMuted,
+    });
+    notificationPrefsState.prefs = next;
+    writeLocalNotificationPrefs(next);
+    saveNotificationPreferences(next).catch(() => {});
+  }
 };
 
 const togglePushNotifications = () => {
@@ -890,6 +1063,39 @@ const togglePinForSelectedChats = () => {
   });
   showToast(
     selected.length === 1 ? "Chat pinned" : `${selected.length} chats pinned`,
+    "success",
+  );
+};
+
+const toggleMuteForSelectedChats = () => {
+  const selected = selectedVisibleConversations();
+  if (selected.length === 0) {
+    clearChatSelection();
+    return;
+  }
+  const allMuted = selected.every((c) => isConversationMuted(c.id));
+  selectedChatIds.clear();
+  if (allMuted) {
+    selected.forEach((c) =>
+      setConversationMuteState(c.id, false, { silentToast: true })
+    );
+    showToast(
+      selected.length === 1
+        ? "Notifications unmuted"
+        : `${selected.length} chats unmuted`,
+      "success",
+    );
+    return;
+  }
+  selected.forEach((c) => {
+    if (!isConversationMuted(c.id)) {
+      setConversationMuteState(c.id, true, { silentToast: true });
+    }
+  });
+  showToast(
+    selected.length === 1
+      ? "Notifications muted"
+      : `${selected.length} chats muted`,
     "success",
   );
 };
@@ -2557,6 +2763,22 @@ const paletteActions = (): CommandPaletteAction[] => {
       label: "New folder",
       keywords: ["create", "group", "organize", "directory"],
     },
+    ...(selectedConversation
+      ? [{
+        id: "toggle-mute-active" as const,
+        label: isConversationMuted(selectedConversation)
+          ? "Unmute notifications for current chat"
+          : "Mute notifications for current chat",
+        keywords: [
+          "mute",
+          "unmute",
+          "notifications",
+          "push",
+          "silence",
+          "bell",
+        ],
+      }]
+      : []),
     {
       id: "toggle-archived",
       label: showArchived ? "Show active chats" : "View archived chats",
@@ -2692,6 +2914,10 @@ const runPaletteAction = (actionId: CommandPaletteActionId) => {
   }
   if (actionId === "new-folder") {
     openCreateFolderModal();
+    return;
+  }
+  if (actionId === "toggle-mute-active") {
+    if (selectedConversation) toggleConversationMute(selectedConversation);
     return;
   }
   if (actionId === "toggle-archived") {
@@ -2837,6 +3063,10 @@ const paletteActionIcon = (actionId: CommandPaletteActionId) =>
     ? newChatIcon
     : actionId === "new-folder"
     ? folderPlusSvg
+    : actionId === "toggle-mute-active"
+    ? (selectedConversation && isConversationMuted(selectedConversation)
+      ? bellSvg
+      : bellSlashSvg)
     : actionId === "toggle-archived"
     ? archiveSvg
     : actionId === "settings"
@@ -4123,6 +4353,8 @@ const chatSelectionHeader = () => {
   const allUnread = count > 0 &&
     selected.every((c) => unreadStatusFor(c).isUnread);
   const allPinned = count > 0 && selected.every(isPinned);
+  const allMuted = count > 0 &&
+    selected.every((c) => isConversationMuted(c.id));
   return html`
     <div data-testid="chat-selection-bar" class="${selectionBarClass}">
       <div class="flex items-center gap-1.5 min-w-0">
@@ -4169,6 +4401,18 @@ const chatSelectionHeader = () => {
             </button>
           `
           : nothing}
+        <button
+          type="button"
+          data-testid="selection-mute-button"
+          aria-label="${allMuted
+            ? "Unmute notifications"
+            : "Mute notifications"}"
+          title="${allMuted ? "Unmute" : "Mute"}"
+          class="${selectionBarIconBtnClass}"
+          @click="${toggleMuteForSelectedChats}"
+        >
+          ${allMuted ? bellSvg : bellSlashSvg}
+        </button>
         <button
           type="button"
           data-testid="selection-toggle-unread-button"
@@ -5222,26 +5466,56 @@ const notificationsSettingsCard = () => {
 
       ${mutedCount > 0
         ? html`
-          <div class="${settingsRowClass}">
-            <div class="min-w-0">
-              <div class="text-sm font-medium">Muted chats</div>
-              <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
-                ${mutedCount === 1
-                  ? "1 chat is muted"
-                  : `${mutedCount} chats are muted`}
+          <div class="py-3.5 last:pb-0 space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-sm font-medium">Muted chats</div>
+                <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+                  ${mutedCount === 1
+                    ? "1 chat is muted across your devices"
+                    : `${mutedCount} chats are muted across your devices`}
+                </div>
               </div>
+              <button
+                type="button"
+                data-testid="unmute-all-chats-button"
+                class="${buttonClass("secondary", "sm", "shrink-0")}"
+                @click="${unmuteAllConversations}"
+              >
+                Unmute all
+              </button>
             </div>
-            <button
-              type="button"
-              data-testid="unmute-all-chats-button"
-              class="${buttonClass("secondary", "sm", "shrink-0")}"
-              @click="${() => {
-                updateNotificationPrefs({ mutedConversations: [] });
-                showToast("All chats unmuted", "success");
-              }}"
+            <ul
+              data-testid="muted-chats-list"
+              class="space-y-1.5"
             >
-              Unmute all
-            </button>
+              ${prefs.mutedConversations.map((convId) => {
+                const conv = conversations?.find((c) => c.id === convId);
+                const label = conv && credentials
+                  ? resolveConversationDisplayName(
+                    conv,
+                    credentials.publicSignKey,
+                    nameCache,
+                  )
+                  : convId;
+                return html`
+                  <li
+                    data-muted-conversation-id="${convId}"
+                    class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#f5f3ec] dark:bg-[#1e1d1a] text-sm"
+                  >
+                    <span class="truncate text-[#181715] dark:text-[#f3f1ea]">${label}</span>
+                    <button
+                      type="button"
+                      data-testid="unmute-chat-button"
+                      class="text-xs font-medium text-[#1d4ed8] dark:text-[#60a5fa] hover:underline shrink-0"
+                      @click="${() => setConversationMuteState(convId, false)}"
+                    >
+                      Unmute
+                    </button>
+                  </li>
+                `;
+              })}
+            </ul>
           </div>
         `
         : nothing}
@@ -7579,17 +7853,23 @@ const initLoggedInState = () => {
     activeCredentials,
     (convs) => {
       if (convs === null && conversations !== null) return;
-      conversations = convs;
-      if (convs && !unreadState) {
+      if (convs) {
+        syncMutedConversationsFromServer(activeCredentials, convs);
+      }
+      const nextConvs = convs
+        ? applyPendingMuteOverrides(convs, activeCredentials.publicSignKey)
+        : null;
+      conversations = nextConvs;
+      if (nextConvs && !unreadState) {
         unreadState = seedUnreadState(
           null,
           activeCredentials.publicSignKey,
-          convs,
+          nextConvs,
         );
         writeUnreadState(unreadState);
       }
-      writeCachedConversations(activeCredentials.publicSignKey, convs);
-      convs?.forEach((conv) => {
+      writeCachedConversations(activeCredentials.publicSignKey, nextConvs);
+      nextConvs?.forEach((conv) => {
         if (!isUnnamedConversation(conv.title)) return;
         conv.participants.forEach((p) => {
           if (p.publicSignKey !== activeCredentials.publicSignKey && !p.name) {
@@ -7632,6 +7912,7 @@ const cleanup = () => {
   mobileSwipeBack.reset();
   mobileSwipeBackState.skipUrlSync = false;
   selectedChatIds.clear();
+  pendingMuteChanges.clear();
   setActiveConversationGetter(null);
   syncFaviconDot(false);
   chatInitialized = false;

@@ -212,6 +212,14 @@ const _schema = i.schema({
       },
       reverse: { on: "conversations", label: "pinnedBy", has: "many" },
     },
+    identityMutedConversations: {
+      forward: {
+        on: "identities",
+        label: "mutedConversations",
+        has: "many",
+      },
+      reverse: { on: "conversations", label: "mutedBy", has: "many" },
+    },
     identityChatFolders: {
       forward: {
         on: "identities",

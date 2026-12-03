@@ -27,6 +27,7 @@ export {
   getTurnCredentialsSigned,
   getUploadUrl,
   sendTyping,
+  setConversationMutedSigned,
   setWebhook,
 } from "./backend/src/api.ts";
 export {

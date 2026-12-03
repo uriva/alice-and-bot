@@ -2594,4 +2594,130 @@ test.describe("Messenger (landing /chat)", () => {
 
     await context.close();
   });
+
+  test("mute conversations syncs via backend across devices, chat header toggle, settings list, and mobile selection bar", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const otherId = crypto.randomUUID();
+    const { wsMock, apiMock } = await setupMessengerMocks(page, data, [
+      { id: otherId, title: "Alert Feed", updatedAt: now - 10_000 },
+    ]);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const primaryRow = page.locator(
+      `[data-conversation-id="${data.conversationId}"]`,
+    );
+    const otherRow = page.locator(`[data-conversation-id="${otherId}"]`);
+    await expect(primaryRow).toBeVisible({ timeout: 15_000 });
+    await expect(otherRow).toBeVisible();
+    await expect(primaryRow).toHaveAttribute("data-muted", "false");
+
+    // 1. Open primary chat and toggle mute directly from chat header button
+    await primaryRow.click();
+    const headerMuteBtn = page.getByTestId("header-toggle-mute-button");
+    await expect(headerMuteBtn).toBeVisible({ timeout: 10_000 });
+    await expect(headerMuteBtn).toHaveAttribute("aria-pressed", "false");
+    await headerMuteBtn.click();
+
+    await expect(headerMuteBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(primaryRow).toHaveAttribute("data-muted", "true");
+    await expect(primaryRow.getByTestId("conversation-muted-indicator"))
+      .toBeVisible();
+    await expect.poll(() => apiMock.mutedCalls).toEqual([
+      { conversationId: data.conversationId, muted: true },
+    ]);
+
+    // 2. Simulate another device muting "Alert Feed" via InstantDB sync
+    wsMock.setConversationMuted(otherId, true);
+    await expect(otherRow).toHaveAttribute("data-muted", "true", {
+      timeout: 5_000,
+    });
+    await expect(otherRow.getByTestId("conversation-muted-indicator"))
+      .toBeVisible();
+
+    // 3. Reload -> server-backed mute state persists for both chats
+    await page.reload();
+    await expect(primaryRow).toHaveAttribute("data-muted", "true", {
+      timeout: 15_000,
+    });
+    await expect(otherRow).toHaveAttribute("data-muted", "true");
+
+    // 4. Open Settings -> Muted chats lists both chats and allows individual unmute
+    await page.getByRole("button", { name: /settings/i }).first().click();
+    const mutedList = page.getByTestId("muted-chats-list");
+    await expect(mutedList).toBeVisible({ timeout: 5_000 });
+    await expect(mutedList.locator(`[data-muted-conversation-id="${otherId}"]`))
+      .toBeVisible();
+    await mutedList
+      .locator(`[data-muted-conversation-id="${otherId}"]`)
+      .getByTestId("unmute-chat-button")
+      .click();
+    await expect(mutedList.locator(`[data-muted-conversation-id="${otherId}"]`))
+      .toHaveCount(0);
+
+    // 5. Return to Messages -> Alert Feed is unmuted and Test Conversation still muted
+    await page.getByRole("button", { name: /^messages$/i }).first().click();
+    await expect(otherRow).toHaveAttribute("data-muted", "false", {
+      timeout: 5_000,
+    });
+    await expect(primaryRow).toHaveAttribute("data-muted", "true");
+
+    await context.close();
+
+    // 6. Mobile long-press selection bar includes Mute/Unmute button
+    const mobileContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const mobilePage = await mobileContext.newPage();
+    const { apiMock: mobileApi } = await setupMessengerMocks(mobilePage, data);
+    await injectMessengerCredentials(mobilePage, data, credKey);
+    await mobilePage.goto("/chat");
+
+    const mobileRow = mobilePage.locator(
+      `[data-conversation-id="${data.conversationId}"]`,
+    );
+    await expect(mobileRow).toBeVisible({ timeout: 15_000 });
+
+    await mobilePage.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      const rect = target.getBoundingClientRect();
+      const touch = new Touch({
+        identifier: 21,
+        target,
+        clientX: rect.left + 80,
+        clientY: rect.top + rect.height / 2,
+        pageX: rect.left + 80,
+        pageY: rect.top + rect.height / 2,
+      });
+      target.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [touch],
+        }),
+      );
+    }, data.conversationId);
+    await expect(mobilePage.getByTestId("chat-selection-bar")).toBeVisible({
+      timeout: 3_000,
+    });
+    await mobilePage.getByTestId("selection-mute-button").click();
+
+    await expect(mobileRow).toHaveAttribute("data-muted", "true");
+    await expect(mobileRow.getByTestId("conversation-muted-indicator"))
+      .toBeVisible();
+    await expect.poll(() => mobileApi.mutedCalls).toEqual([
+      { conversationId: data.conversationId, muted: true },
+    ]);
+
+    await mobileContext.close();
+  });
 });

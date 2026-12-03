@@ -116,6 +116,7 @@ const buildAttrs = () => [
   refAttr("conversations", "participants", "identities", "conversations"),
   refAttr("identities", "archivedConversations", "conversations", "archivedBy"),
   refAttr("identities", "pinnedConversations", "conversations", "pinnedBy"),
+  refAttr("identities", "mutedConversations", "conversations", "mutedBy"),
   refAttr("identities", "chatFolders", "chatFolders", "owner"),
   refAttr("chatFolders", "conversations", "conversations", "folders"),
   refAttr("conversations", "typingStates", "typingStates", "conversation"),
@@ -201,6 +202,7 @@ export type WsMock = {
   pushMessageSnapshot: (messages: TestData["messages"]) => void;
   pushConversationKeySnapshot: () => void;
   pushTypingSnapshot: (updatedAt: number) => void;
+  setConversationMuted: (conversationId: string, muted: boolean) => void;
 };
 
 export type ExtraConversation = {
@@ -208,6 +210,7 @@ export type ExtraConversation = {
   title: string;
   updatedAt: number;
   pinned?: boolean;
+  muted?: boolean;
   messages?: TestData["messages"];
   extraParticipants?: { id: string; publicSignKey: string; name: string }[];
 };
@@ -238,6 +241,7 @@ export const setupInstantWsMock = async (
     conversationUpdatedAt: number;
     pinnedConversationIds: Set<string>;
     archivedConversationIds: Set<string>;
+    mutedConversationIds: Set<string>;
     folders: Map<string, MockFolder>;
   } = {
     serverWs: null,
@@ -252,6 +256,9 @@ export const setupInstantWsMock = async (
       extraConversations.filter((c) => c.pinned).map((c) => c.id),
     ),
     archivedConversationIds: new Set(),
+    mutedConversationIds: new Set(
+      extraConversations.filter((c) => c.muted).map((c) => c.id),
+    ),
     folders: new Map(),
   };
 
@@ -349,6 +356,15 @@ export const setupInstantWsMock = async (
       link(
         "identities",
         "archivedConversations",
+        data.aliceIdentityId,
+        convId,
+        tx,
+      )
+    ),
+    ...Array.from(state.mutedConversationIds).map((convId) =>
+      link(
+        "identities",
+        "mutedConversations",
         data.aliceIdentityId,
         convId,
         tx,
@@ -595,6 +611,7 @@ export const setupInstantWsMock = async (
             : [];
           const pinAttrId = aid("identities->pinnedConversations");
           const archiveAttrId = aid("identities->archivedConversations");
+          const muteAttrId = aid("identities->mutedConversations");
           const folderNameAttrId = aid("chatFolders.name");
           const folderOwnerEmailAttrId = aid("chatFolders.ownerEmail");
           const folderOrderAttrId = aid("chatFolders.order");
@@ -648,6 +665,16 @@ export const setupInstantWsMock = async (
               }
               if (action === "retract-triple") {
                 state.archivedConversationIds.delete(val);
+                return { identity: true, folder: false };
+              }
+            }
+            if (attrId === muteAttrId && typeof val === "string") {
+              if (action === "add-triple") {
+                state.mutedConversationIds.add(val);
+                return { identity: true, folder: false };
+              }
+              if (action === "retract-triple") {
+                state.mutedConversationIds.delete(val);
                 return { identity: true, folder: false };
               }
             }
@@ -819,6 +846,22 @@ export const setupInstantWsMock = async (
             q,
             ++state.txCounter,
             wrapResult("typingStates", triples),
+          ),
+        );
+      });
+    },
+    setConversationMuted: (conversationId, muted) => {
+      if (muted) state.mutedConversationIds.add(conversationId);
+      else state.mutedConversationIds.delete(conversationId);
+      const activeWs = state.serverWs;
+      if (!activeWs || !identityQueries.length) return;
+      const idTriples = buildIdentityTriples(Date.now());
+      identityQueries.forEach(({ q }) => {
+        activeWs.send(
+          queryResponse(
+            q,
+            ++state.txCounter,
+            wrapResult("identities", idTriples),
           ),
         );
       });

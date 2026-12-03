@@ -1379,3 +1379,318 @@ Deno.test("buildMessagePushPayloadJson preserves signed HTTPS avatar URLs up to 
   assertEquals(encoder.encode(hugeCombinedJson).byteLength <= 3500, true);
   assertEquals(JSON.parse(hugeCombinedJson).senderAvatar, undefined);
 });
+
+Deno.test(
+  "sendPushToParticipants skips participants who muted the conversation while still notifying unmuted participants",
+  async () => {
+    const vapid = webpush.generateVAPIDKeys();
+    Deno.env.set("VAPID_PUBLIC_KEY", vapid.publicKey);
+    Deno.env.set("VAPID_PRIVATE_KEY", vapid.privateKey);
+    Deno.env.set("ALLOW_LOCAL_WEBHOOKS", "1");
+
+    const receivedPaths: string[] = [];
+    const server = Deno.serve({ port: 0, onListen: () => {} }, async (req) => {
+      await req.arrayBuffer();
+      receivedPaths.push(new URL(req.url).pathname);
+      return new Response(null, { status: 201 });
+    });
+    const baseUrl = `http://127.0.0.1:${server.addr.port}`;
+
+    const [aliceSign, aliceEnc, charlieSign, charlieEnc, botSign, botEnc] =
+      await Promise.all([
+        generateKeyPair("sign"),
+        generateKeyPair("encrypt"),
+        generateKeyPair("sign"),
+        generateKeyPair("encrypt"),
+        generateKeyPair("sign"),
+        generateKeyPair("encrypt"),
+      ]);
+
+    const aliceId = id();
+    const charlieId = id();
+    const botId = id();
+    const convoId = id();
+    const aliceSubId = id();
+    const charlieSubId = id();
+
+    const alicePush = await makeRealPushSubscriptionWithKeys(
+      `${baseUrl}/alice`,
+    );
+    const charliePush = await makeRealPushSubscriptionWithKeys(
+      `${baseUrl}/charlie`,
+    );
+
+    await transact([
+      tx.identities[aliceId].update({
+        name: "Alice",
+        publicSignKey: aliceSign.publicKey,
+        publicEncryptKey: aliceEnc.publicKey,
+      }),
+      tx.identities[charlieId].update({
+        name: "Charlie",
+        publicSignKey: charlieSign.publicKey,
+        publicEncryptKey: charlieEnc.publicKey,
+      }),
+      tx.identities[botId].update({
+        name: "Bot",
+        publicSignKey: botSign.publicKey,
+        publicEncryptKey: botEnc.publicKey,
+      }),
+      tx.conversations[convoId]
+        .update({ title: "Group Alerts", updatedAt: Date.now() })
+        .link({ participants: [aliceId, charlieId, botId] }),
+      tx.identities[aliceId].link({ mutedConversations: convoId }),
+      tx.pushSubscriptions[aliceSubId]
+        .update({
+          endpoint: alicePush.subscription.endpoint,
+          subscription: alicePush.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: aliceId }),
+      tx.pushSubscriptions[charlieSubId]
+        .update({
+          endpoint: charliePush.subscription.endpoint,
+          subscription: charliePush.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: charlieId }),
+    ]);
+
+    const bgTasks: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgTasks.push(p));
+    const { messageId } = await endpoints.handlers.sendMessage(
+      await buildSignedSendMessageArgs({
+        conversation: convoId,
+        encryptedMessage: "muted-test-cipher",
+        publicSignKey: botSign.publicKey,
+        privateSignKey: botSign.privateKey,
+      }),
+    );
+    await Promise.all(bgTasks);
+    setRequestWaitUntil(undefined);
+
+    await transact([
+      tx.messages[messageId].delete(),
+      tx.pushSubscriptions[aliceSubId].delete(),
+      tx.pushSubscriptions[charlieSubId].delete(),
+      tx.conversations[convoId].delete(),
+      tx.identities[aliceId].delete(),
+      tx.identities[charlieId].delete(),
+      tx.identities[botId].delete(),
+    ]);
+    await server.shutdown();
+    Deno.env.delete("ALLOW_LOCAL_WEBHOOKS");
+
+    assertEquals(receivedPaths, ["/charlie"]);
+  },
+);
+
+const buildSignedSetConversationMutedArgs = async ({
+  conversationId,
+  muted,
+  excludeEndpoint,
+  publicSignKey,
+  privateSignKey,
+}: {
+  conversationId: string;
+  muted: boolean;
+  excludeEndpoint?: string;
+  publicSignKey: string;
+  privateSignKey: string;
+}) => {
+  const payload = {
+    conversationId,
+    muted,
+    ...(excludeEndpoint ? { excludeEndpoint } : {}),
+  };
+  const nonce = await issueNonceHelper(publicSignKey);
+  const authToken = await sign(
+    privateSignKey,
+    await canonicalStringForAuthSignV2({
+      action: "setConversationMuted",
+      payload,
+      publicSignKey,
+      nonce,
+    }),
+  );
+  return { payload, publicSignKey, nonce, authToken };
+};
+
+Deno.test(
+  "setConversationMuted suppresses push across devices immediately, dismisses active notifications on mute, and resumes on unmute",
+  async () => {
+    const vapid = webpush.generateVAPIDKeys();
+    Deno.env.set("VAPID_PUBLIC_KEY", vapid.publicKey);
+    Deno.env.set("VAPID_PRIVATE_KEY", vapid.privateKey);
+    Deno.env.set("ALLOW_LOCAL_WEBHOOKS", "1");
+
+    const receivedEvents: { path: string; body: Uint8Array }[] = [];
+    const server = Deno.serve({ port: 0, onListen: () => {} }, async (req) => {
+      receivedEvents.push({
+        path: new URL(req.url).pathname,
+        body: new Uint8Array(await req.arrayBuffer()),
+      });
+      return new Response(null, { status: 201 });
+    });
+    const baseUrl = `http://127.0.0.1:${server.addr.port}`;
+
+    const [aliceSign, aliceEnc, charlieSign, charlieEnc, botSign, botEnc] =
+      await Promise.all([
+        generateKeyPair("sign"),
+        generateKeyPair("encrypt"),
+        generateKeyPair("sign"),
+        generateKeyPair("encrypt"),
+        generateKeyPair("sign"),
+        generateKeyPair("encrypt"),
+      ]);
+
+    const aliceId = id();
+    const charlieId = id();
+    const botId = id();
+    const convoId = id();
+    const alicePhoneSubId = id();
+    const aliceDesktopSubId = id();
+    const charlieSubId = id();
+
+    const alicePhone = await makeRealPushSubscriptionWithKeys(
+      `${baseUrl}/alice-phone`,
+    );
+    const aliceDesktop = await makeRealPushSubscriptionWithKeys(
+      `${baseUrl}/alice-desktop`,
+    );
+    const charliePush = await makeRealPushSubscriptionWithKeys(
+      `${baseUrl}/charlie`,
+    );
+
+    await transact([
+      tx.identities[aliceId].update({
+        name: "Alice",
+        publicSignKey: aliceSign.publicKey,
+        publicEncryptKey: aliceEnc.publicKey,
+      }),
+      tx.identities[charlieId].update({
+        name: "Charlie",
+        publicSignKey: charlieSign.publicKey,
+        publicEncryptKey: charlieEnc.publicKey,
+      }),
+      tx.identities[botId].update({
+        name: "Bot",
+        publicSignKey: botSign.publicKey,
+        publicEncryptKey: botEnc.publicKey,
+      }),
+      tx.conversations[convoId]
+        .update({ title: "Mute Lifecycle Room", updatedAt: Date.now() })
+        .link({ participants: [aliceId, charlieId, botId] }),
+      tx.pushSubscriptions[alicePhoneSubId]
+        .update({
+          endpoint: alicePhone.subscription.endpoint,
+          subscription: alicePhone.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: aliceId }),
+      tx.pushSubscriptions[aliceDesktopSubId]
+        .update({
+          endpoint: aliceDesktop.subscription.endpoint,
+          subscription: aliceDesktop.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: aliceId }),
+      tx.pushSubscriptions[charlieSubId]
+        .update({
+          endpoint: charliePush.subscription.endpoint,
+          subscription: charliePush.subscription,
+          createdAt: Date.now(),
+        })
+        .link({ owner: charlieId }),
+    ]);
+
+    const sendBotMsg = async (cipher: string) => {
+      const bg: Promise<unknown>[] = [];
+      setRequestWaitUntil((p) => bg.push(p));
+      const { messageId } = await endpoints.handlers.sendMessage(
+        await buildSignedSendMessageArgs({
+          conversation: convoId,
+          encryptedMessage: cipher,
+          publicSignKey: botSign.publicKey,
+          privateSignKey: botSign.privateKey,
+        }),
+      );
+      await Promise.all(bg);
+      setRequestWaitUntil(undefined);
+      return messageId;
+    };
+
+    // 1. Before muting: Alice's phone + desktop and Charlie all receive message 1.
+    const msg1Id = await sendBotMsg("cipher-1");
+    assertEquals(
+      receivedEvents.map((e) => e.path).sort(),
+      ["/alice-desktop", "/alice-phone", "/charlie"],
+    );
+
+    // 2. Alice mutes from desktop -> phone receives cross-device dismiss push.
+    const countBeforeMute = receivedEvents.length;
+    const bgMute: Promise<unknown>[] = [];
+    setRequestWaitUntil((p) => bgMute.push(p));
+    await endpoints.handlers.setConversationMuted(
+      await buildSignedSetConversationMutedArgs({
+        conversationId: convoId,
+        muted: true,
+        excludeEndpoint: aliceDesktop.subscription.endpoint,
+        publicSignKey: aliceSign.publicKey,
+        privateSignKey: aliceSign.privateKey,
+      }),
+    );
+    await Promise.all(bgMute);
+    setRequestWaitUntil(undefined);
+
+    const muteEvents = receivedEvents.slice(countBeforeMute);
+    assertEquals(muteEvents.map((e) => e.path), ["/alice-phone"]);
+    const dismissPayload = await decryptWebPushPayload(
+      muteEvents[0].body,
+      alicePhone.privateKey,
+      alicePhone.rawPublic,
+      alicePhone.authBytes,
+    );
+    assertEquals(dismissPayload.type, "dismiss");
+    assertEquals(dismissPayload.conversationId, convoId);
+
+    // 3. While muted: message 2 skips ALL of Alice's devices immediately, notifies Charlie.
+    const countBeforeMsg2 = receivedEvents.length;
+    const msg2Id = await sendBotMsg("cipher-2");
+    assertEquals(
+      receivedEvents.slice(countBeforeMsg2).map((e) => e.path),
+      ["/charlie"],
+    );
+
+    // 4. Alice unmutes -> message 3 notifies Alice's phone + desktop again.
+    await endpoints.handlers.setConversationMuted(
+      await buildSignedSetConversationMutedArgs({
+        conversationId: convoId,
+        muted: false,
+        publicSignKey: aliceSign.publicKey,
+        privateSignKey: aliceSign.privateKey,
+      }),
+    );
+    const countBeforeMsg3 = receivedEvents.length;
+    const msg3Id = await sendBotMsg("cipher-3");
+    assertEquals(
+      receivedEvents.slice(countBeforeMsg3).map((e) => e.path).sort(),
+      ["/alice-desktop", "/alice-phone", "/charlie"],
+    );
+
+    await transact([
+      tx.messages[msg1Id].delete(),
+      tx.messages[msg2Id].delete(),
+      tx.messages[msg3Id].delete(),
+      tx.pushSubscriptions[alicePhoneSubId].delete(),
+      tx.pushSubscriptions[aliceDesktopSubId].delete(),
+      tx.pushSubscriptions[charlieSubId].delete(),
+      tx.conversations[convoId].delete(),
+      tx.identities[aliceId].delete(),
+      tx.identities[charlieId].delete(),
+      tx.identities[botId].delete(),
+    ]);
+    await server.shutdown();
+    Deno.env.delete("ALLOW_LOCAL_WEBHOOKS");
+  },
+);

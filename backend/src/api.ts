@@ -399,6 +399,14 @@ export const backendApiSchema = {
     }),
     z.object({ success: z.literal(true) }),
   ),
+  setConversationMuted: authenticatedEndpoint(
+    z.object({
+      conversationId: z.string(),
+      muted: z.boolean(),
+      excludeEndpoint: z.string().optional(),
+    }),
+    z.object({ success: z.literal(true) }),
+  ),
   heartbeat: authenticatedEndpoint(
     z.object({}),
     z.object({ success: z.literal(true) }),
@@ -507,6 +515,9 @@ export const backendApiSchema = {
                 .array(z.object({ publicSignKey: z.string() }))
                 .optional(),
               pinnedBy: z
+                .array(z.object({ publicSignKey: z.string() }))
+                .optional(),
+              mutedBy: z
                 .array(z.object({ publicSignKey: z.string() }))
                 .optional(),
             }),
@@ -957,6 +968,23 @@ export const dismissNotificationsSigned = async (
     ),
   });
 
+export const setConversationMutedSigned = async (
+  credentials: Credentials,
+  payload: {
+    conversationId: string;
+    muted: boolean;
+    excludeEndpoint?: string;
+  },
+): Promise<{ success: true }> =>
+  apiClient({
+    endpoint: "setConversationMuted",
+    payload: await buildSignedRequest(
+      credentials,
+      "setConversationMuted",
+      payload,
+    ),
+  });
+
 export const sendTyping = async ({
   conversation,
   isTyping,
@@ -1108,6 +1136,7 @@ export type MintInstantTokenBootstrap = {
     }>;
     archivedBy?: Array<{ publicSignKey: string }>;
     pinnedBy?: Array<{ publicSignKey: string }>;
+    mutedBy?: Array<{ publicSignKey: string }>;
   }>;
   conversationBootstrap?: {
     conversationId: string;

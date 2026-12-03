@@ -246,6 +246,9 @@ const queryMintBootstrap = async ({
           pinnedBy: {
             $: { where: { publicSignKey }, fields: ["publicSignKey"] },
           },
+          mutedBy: {
+            $: { where: { publicSignKey }, fields: ["publicSignKey"] },
+          },
         },
       },
       conversations: {
@@ -291,6 +294,9 @@ const queryMintBootstrap = async ({
             $: { where: { publicSignKey }, fields: ["publicSignKey"] },
           },
           pinnedBy: {
+            $: { where: { publicSignKey }, fields: ["publicSignKey"] },
+          },
+          mutedBy: {
             $: { where: { publicSignKey }, fields: ["publicSignKey"] },
           },
         },
@@ -1313,6 +1319,57 @@ export const endpoints: BackendApiImpl = {
       );
       return { success: true };
     },
+    setConversationMuted: async (
+      { payload, publicSignKey, nonce, authToken },
+    ) => {
+      const authed = await verifyAuthToken<{
+        conversationId: string;
+        muted: boolean;
+        excludeEndpoint?: string;
+      }>({
+        action: "setConversationMuted",
+        payload,
+        publicSignKey,
+        nonce,
+        authToken,
+      });
+      if (!authed) return { success: true };
+      const [identity, conv] = await Promise.all([
+        getCachedIdentityByPublicSignKey(publicSignKey),
+        getCachedConversation(payload.conversationId),
+      ]);
+      if (
+        !identity ||
+        !conv ||
+        !conv.participants.some((p) => p.publicSignKey === publicSignKey)
+      ) {
+        return { success: true };
+      }
+      await transact(
+        payload.muted
+          ? tx.identities[identity.id].link({
+            mutedConversations: payload.conversationId,
+          })
+          : tx.identities[identity.id].unlink({
+            mutedConversations: payload.conversationId,
+          }),
+      );
+      invalidateConversation(payload.conversationId);
+      if (payload.muted) {
+        registerBackgroundTask(
+          dismissPushForParticipant({
+            conversationId: payload.conversationId,
+            publicSignKey,
+            identityId: identity.id,
+            excludeEndpoint: payload.excludeEndpoint,
+            forceRefresh: true,
+          }).catch((e) =>
+            console.error("setConversationMuted dismiss failed", e)
+          ),
+        );
+      }
+      return { success: true };
+    },
     heartbeat: async ({ payload, publicSignKey, nonce, authToken }) => {
       await verifyAuthToken<Record<string, never>>({
         action: "heartbeat",
@@ -1496,6 +1553,13 @@ export const endpoints: BackendApiImpl = {
               ? {
                 pinnedBy: c.pinnedBy.map((p: any) => ({
                   publicSignKey: p.publicSignKey,
+                })),
+              }
+              : {}),
+            ...(c.mutedBy !== undefined
+              ? {
+                mutedBy: c.mutedBy.map((m: any) => ({
+                  publicSignKey: m.publicSignKey,
                 })),
               }
               : {}),

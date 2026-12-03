@@ -52,8 +52,12 @@ export const setupBackendApiMock = async (
   page: Page,
   data: TestData,
   extraConversations: readonly ExtraConversation[] = [],
+  options: {
+    onSetConversationMuted?: (conversationId: string, muted: boolean) => void;
+  } = {},
 ) => {
   const sentMessages: SentMessage[] = [];
+  const mutedCalls: Array<{ conversationId: string; muted: boolean }> = [];
   const defaultInstantEmail = await instantEmailFor(data.alice.publicSignKey);
   const emailByToken = new Map<string, string>([
     ["mock-instant-refresh-token", defaultInstantEmail],
@@ -187,6 +191,16 @@ export const setupBackendApiMock = async (
         }));
       return route.fulfill(json({ messages: msgs, hasMore: false }));
     }
+    if (endpoint === "setConversationMuted") {
+      const inner = isRecord(payload.payload) ? payload.payload : payload;
+      const conversationId = str(inner.conversationId);
+      const muted = Boolean(inner.muted);
+      if (conversationId) {
+        mutedCalls.push({ conversationId, muted });
+        options.onSetConversationMuted?.(conversationId, muted);
+      }
+      return route.fulfill(json({ success: true }));
+    }
     if (
       endpoint === "dismissNotifications" ||
       endpoint === "heartbeat" ||
@@ -228,5 +242,5 @@ export const setupBackendApiMock = async (
     },
   );
 
-  return { sentMessages };
+  return { sentMessages, mutedCalls };
 };

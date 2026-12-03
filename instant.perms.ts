@@ -51,10 +51,12 @@ const rules = {
       link: {
         archivedConversations: isIdentityOwner,
         pinnedConversations: isIdentityOwner,
+        mutedConversations: isIdentityOwner,
       },
       unlink: {
         archivedConversations: isIdentityOwner,
         pinnedConversations: isIdentityOwner,
+        mutedConversations: isIdentityOwner,
       },
     },
     fields: {

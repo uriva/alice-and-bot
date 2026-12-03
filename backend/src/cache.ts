@@ -93,6 +93,7 @@ export type CachedConversation = {
   id: string;
   title: string;
   participants: CachedConversationParticipant[];
+  mutedByIds: string[];
   hasCanvas: boolean;
 };
 
@@ -363,6 +364,7 @@ export const getCachedConversation = async (
           $: { where: { conversation: conversationId } },
         },
       },
+      mutedBy: { $: { fields: ["id"] } },
       canvas: {},
       $: { where: { id: conversationId } },
     },
@@ -381,6 +383,7 @@ export const getCachedConversation = async (
       ...(p.webhook !== undefined ? { webhook: p.webhook } : {}),
       ...(p.keys !== undefined ? { keys: p.keys } : {}),
     })),
+    mutedByIds: (raw.mutedBy ?? []).map((m) => m.id),
     hasCanvas: Boolean(
       raw.canvas && (Array.isArray(raw.canvas) ? raw.canvas.length > 0 : true),
     ),

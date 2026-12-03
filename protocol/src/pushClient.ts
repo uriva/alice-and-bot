@@ -3,6 +3,7 @@ import {
   getVapidPublicKey,
   heartbeatSigned,
   registerPushSubscription,
+  setConversationMutedSigned,
   unregisterPushSubscription,
 } from "../../backend/src/api.ts";
 import type { PushSubscriptionJSON } from "../../instant.schema.ts";
@@ -223,6 +224,24 @@ export const dismissConversationNotifications = async (
     conversationId,
     ...(excludeEndpoint ? { excludeEndpoint } : {}),
   }).catch(() => {});
+};
+
+export const setConversationPushMuted = async (
+  credentials: Credentials,
+  conversationId: string,
+  muted: boolean,
+) => {
+  if (muted) {
+    await closeLocalNotificationsForConversation(conversationId);
+  }
+  const excludeEndpoint = muted
+    ? await resolveCurrentPushEndpoint()
+    : undefined;
+  await setConversationMutedSigned(credentials, {
+    conversationId,
+    muted,
+    ...(excludeEndpoint ? { excludeEndpoint } : {}),
+  });
 };
 
 export const unregisterPush = async (credentials: Credentials) => {

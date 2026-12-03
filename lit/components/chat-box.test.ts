@@ -249,6 +249,10 @@ Deno.test(
       chatBoxCode,
       /data-testid="menu-toggle-mute-notifications"/,
     );
+    assertMatch(
+      chatBoxCode,
+      /data-testid="header-toggle-mute-button"/,
+    );
   },
 );
 

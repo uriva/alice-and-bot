@@ -10,6 +10,7 @@ import { type Conversation, sortConversations } from "./subscriptions.ts";
 export type CommandPaletteActionId =
   | "new-chat"
   | "new-folder"
+  | "toggle-mute-active"
   | "toggle-archived"
   | "settings"
   | "toggle-dark"

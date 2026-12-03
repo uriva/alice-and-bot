@@ -91,7 +91,10 @@ export const setupMessengerMocks = async (
   extraConversations: readonly ExtraConversation[] = [],
 ) => {
   const wsMock = await setupInstantWsMock(page, data, extraConversations);
-  const apiMock = await setupBackendApiMock(page, data, extraConversations);
+  const apiMock = await setupBackendApiMock(page, data, extraConversations, {
+    onSetConversationMuted: (convId, muted) =>
+      wsMock.setConversationMuted(convId, muted),
+  });
   await setupGcsMock(page);
   return { wsMock, apiMock };
 };

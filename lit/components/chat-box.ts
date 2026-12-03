@@ -27,6 +27,8 @@ import {
 } from "./design.ts";
 import {
   faArrowLeft,
+  faBell,
+  faBellSlash,
   faCamera,
   faChevronDown,
   faEllipsisV,
@@ -1588,6 +1590,37 @@ export class ChatBox extends LitElement {
     `;
   }
 
+  private _handleHeaderToggleNotificationsMute = (e: Event) => {
+    e.stopPropagation();
+    this.onToggleNotificationsMute?.();
+  };
+
+  private _renderHeaderMuteButton() {
+    if (!this.onToggleNotificationsMute) return nothing;
+    return html`
+      <button
+        data-testid="header-toggle-mute-button"
+        type="button"
+        aria-pressed="${this.notificationsMuted ? "true" : "false"}"
+        aria-label="${this.notificationsMuted
+          ? "Unmute notifications"
+          : "Mute notifications"}"
+        title="${this.notificationsMuted
+          ? "Notifications muted — click to unmute"
+          : "Mute notifications"}"
+        @mousedown="${(e: Event) => e.preventDefault()}"
+        @click="${this._handleHeaderToggleNotificationsMute}"
+        style="${headerButtonStyle}${this.notificationsMuted
+          ? ""
+          : ";opacity:0.7"}"
+        @mouseover="${this._hoverBtnIn}"
+        @mouseout="${this._hoverBtnOut}"
+      >
+        ${this.notificationsMuted ? faBellSlash : faBell}
+      </button>
+    `;
+  }
+
   private _renderHeaderMenu() {
     const isDark = this._effectiveDark;
     return html`
@@ -3080,7 +3113,9 @@ export class ChatBox extends LitElement {
                       </div>
                     `}
                 </div>
-                ${this._renderHeaderMenu()} ${this.onClose
+                ${this._renderHeaderMuteButton()} ${this
+                  ._renderHeaderMenu()} ${this
+                    .onClose
                   ? html`
                     <button
                       type="button"

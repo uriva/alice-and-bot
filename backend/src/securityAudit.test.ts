@@ -157,11 +157,15 @@ Deno.test("instant.perms.ts locks down sensitive entities, default attrs, writes
           "auth.email != null && auth.email == data.instantEmail",
         pinnedConversations:
           "auth.email != null && auth.email == data.instantEmail",
+        mutedConversations:
+          "auth.email != null && auth.email == data.instantEmail",
       },
       unlink: {
         archivedConversations:
           "auth.email != null && auth.email == data.instantEmail",
         pinnedConversations:
+          "auth.email != null && auth.email == data.instantEmail",
+        mutedConversations:
           "auth.email != null && auth.email == data.instantEmail",
       },
     },

@@ -635,6 +635,9 @@ Deno.test("conversationsQuery traverses from indexed identity with participant d
   assertEquals(q.identities.conversations.pinnedBy.$.where, {
     publicSignKey: "pk-self",
   });
+  assertEquals(q.identities.conversations.mutedBy.$.where, {
+    publicSignKey: "pk-self",
+  });
 });
 
 Deno.test("sortConversations places pinned conversations first and sorts each group by updatedAt descending", () => {

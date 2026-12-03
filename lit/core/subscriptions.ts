@@ -47,6 +47,7 @@ export type Conversation = {
   updatedAt?: number;
   archivedBy?: { publicSignKey: string }[];
   pinnedBy?: { publicSignKey: string }[];
+  mutedBy?: { publicSignKey: string }[];
 };
 
 const identityIdFields: ("id")[] = ["id"];
@@ -64,6 +65,10 @@ export const isConversationArchived = (
 export const isConversationPinned = (
   conv: Pick<Conversation, "pinnedBy">,
 ): boolean => conv.pinnedBy !== undefined && conv.pinnedBy.length > 0;
+
+export const isConversationMutedByServer = (
+  conv: Pick<Conversation, "mutedBy">,
+): boolean => conv.mutedBy !== undefined && conv.mutedBy.length > 0;
 
 export const sortConversations = <
   T extends Pick<Conversation, "updatedAt" | "pinnedBy">,
@@ -88,6 +93,9 @@ export const conversationsQuery = (publicSignKey: string) => ({
         $: { where: { publicSignKey }, fields: ownerKeyFields },
       },
       pinnedBy: {
+        $: { where: { publicSignKey }, fields: ownerKeyFields },
+      },
+      mutedBy: {
         $: { where: { publicSignKey }, fields: ownerKeyFields },
       },
     },
