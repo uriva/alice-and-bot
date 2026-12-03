@@ -21,7 +21,10 @@ import { issueNonceHelper } from "./auth.ts";
 import { query, transact, tx } from "./db.ts";
 import { cacheIdentity, setCachedPushSubscriptions } from "./cache.ts";
 import { endpoints, setRequestWaitUntil } from "./main.ts";
-import { resolvePushConversationTitle } from "./notificationService.ts";
+import {
+  buildMessagePushPayloadJson,
+  resolvePushConversationTitle,
+} from "./notificationService.ts";
 
 const toBase64Url = (buf: ArrayBuffer) =>
   base64ToBase64Url(btoa(String.fromCharCode(...new Uint8Array(buf))));
@@ -1290,4 +1293,36 @@ Deno.test("resolvePushConversationTitle uses other participants' names for unnam
     ),
     "",
   );
+});
+
+Deno.test("buildMessagePushPayloadJson preserves signed HTTPS avatar URLs up to 2048 chars within the 3.5KB push budget", () => {
+  const encoder = new TextEncoder();
+  const signedAvatarUrl =
+    `https://storage.googleapis.com/bucket/avatar.png?sig=${"a".repeat(650)}`;
+  const payloadJson = buildMessagePushPayloadJson({
+    messageId: "m-avatar-1",
+    conversationId: "conv-avatar-1",
+    conversationTitle: "Signed Avatar Bot",
+    senderName: "Bot",
+    senderAvatar: signedAvatarUrl,
+    isGroupChat: false,
+    encryptedMessage: "x".repeat(400),
+    timestamp: 1_700_000_000_000,
+  });
+  assertEquals(encoder.encode(payloadJson).byteLength <= 3500, true);
+  assertEquals(JSON.parse(payloadJson).senderAvatar, signedAvatarUrl);
+
+  const hugeCombinedJson = buildMessagePushPayloadJson({
+    messageId: "m-avatar-2",
+    conversationId: "conv-avatar-1",
+    conversationTitle: "T".repeat(2000),
+    senderName: "Bot",
+    senderAvatar: `https://storage.googleapis.com/bucket/a.png?sig=${
+      "b".repeat(1700)
+    }`,
+    isGroupChat: true,
+    timestamp: 1_700_000_000_000,
+  });
+  assertEquals(encoder.encode(hugeCombinedJson).byteLength <= 3500, true);
+  assertEquals(JSON.parse(hugeCombinedJson).senderAvatar, undefined);
 });

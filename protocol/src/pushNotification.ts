@@ -194,27 +194,50 @@ const renderOffscreenInitialsPng = async (
   return blobToDataUrl(blob, "image/png");
 };
 
+type RemoteAvatarRenderResult =
+  | { kind: "rendered"; icon: string }
+  | { kind: "raw" }
+  | { kind: "broken" };
+
+const avatarFetchTimeoutMs = 2500;
+
+const buildAvatarFetchInit = (): RequestInit =>
+  typeof AbortSignal !== "undefined" &&
+    typeof AbortSignal.timeout === "function"
+    ? { signal: AbortSignal.timeout(avatarFetchTimeoutMs) }
+    : {};
+
+const isNonImageContentType = (contentType: string) => {
+  const normalized = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return Boolean(normalized) && !normalized.startsWith("image/");
+};
+
 const renderOffscreenRemoteAvatarPng = async (
   avatarUrl: string,
   fetchFn: typeof fetch,
-): Promise<string | null> => {
+): Promise<RemoteAvatarRenderResult> => {
   if (
     typeof globalThis.OffscreenCanvas === "undefined" ||
     typeof globalThis.createImageBitmap === "undefined"
   ) {
-    return null;
+    return { kind: "raw" };
   }
   const canvas = new OffscreenCanvas(avatarSizePx, avatarSizePx);
   const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const res = await fetchFn(avatarUrl, {
-    signal: AbortSignal.timeout(2500),
-  }).catch(() => null);
-  if (!res || !res.ok) return null;
+  if (!ctx) return { kind: "raw" };
+  const res = await fetchFn(avatarUrl, buildAvatarFetchInit()).catch(
+    () => null,
+  );
+  if (!res) return { kind: "raw" };
+  if (!res.ok) return { kind: "broken" };
+  if (isNonImageContentType(res.headers?.get("content-type") ?? "")) {
+    return { kind: "broken" };
+  }
   const blob = await res.blob().catch(() => null);
-  if (!blob) return null;
+  if (!blob) return { kind: "raw" };
+  if (isNonImageContentType(blob.type)) return { kind: "broken" };
   const bitmap = await createImageBitmap(blob).catch(() => null);
-  if (!bitmap) return null;
+  if (!bitmap) return { kind: "raw" };
   const minSide = Math.min(bitmap.width, bitmap.height);
   const sx = (bitmap.width - minSide) / 2;
   const sy = (bitmap.height - minSide) / 2;
@@ -234,8 +257,14 @@ const renderOffscreenRemoteAvatarPng = async (
     avatarSizePx,
   );
   bitmap.close();
-  const outBlob = await canvas.convertToBlob({ type: "image/png" });
-  return blobToDataUrl(outBlob, "image/png");
+  const outBlob = await canvas.convertToBlob({ type: "image/png" }).catch(
+    () => null,
+  );
+  if (!outBlob) return { kind: "raw" };
+  return {
+    kind: "rendered",
+    icon: await blobToDataUrl(outBlob, "image/png"),
+  };
 };
 
 const isReservedAvatarIpv4 = (host: string): boolean => {
@@ -296,8 +325,9 @@ export const resolveSenderAvatarIcon = async ({
   fetchFn?: typeof fetch;
 }): Promise<string> => {
   if (senderAvatar && isSafeRemoteAvatarUrl(senderAvatar)) {
-    const cropped = await renderOffscreenRemoteAvatarPng(senderAvatar, fetchFn);
-    if (cropped) return cropped;
+    const remote = await renderOffscreenRemoteAvatarPng(senderAvatar, fetchFn);
+    if (remote.kind === "rendered") return remote.icon;
+    if (remote.kind === "raw") return senderAvatar;
   }
   const seed = senderPublicSignKey || label;
   const renderedPng = await renderOffscreenInitialsPng(seed, label);

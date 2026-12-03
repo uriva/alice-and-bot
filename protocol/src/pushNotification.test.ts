@@ -24,6 +24,7 @@ import {
   handleServiceWorkerPush,
   isConversationFocused,
   notificationBadgePath,
+  resolveSenderAvatarIcon,
   type ShownNotificationRecord,
   stripMarkdownForPreview,
 } from "./pushNotification.ts";
@@ -1456,4 +1457,165 @@ Deno.test("handleServiceWorkerPush suppresses notification if user focuses the a
   });
 
   assertEquals(active.has("conv-race"), false);
+});
+
+const withFakeOffscreenAvatarGlobals = async <T>(
+  {
+    createImageBitmapImpl,
+    pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+  }: {
+    createImageBitmapImpl: (
+      blob: Blob,
+    ) => Promise<{ width: number; height: number; close: () => void }>;
+    pngBytes?: Uint8Array<ArrayBuffer>;
+  },
+  fn: () => Promise<T>,
+): Promise<T> => {
+  const prevCanvas = Reflect.get(globalThis, "OffscreenCanvas");
+  const prevBitmap = Reflect.get(globalThis, "createImageBitmap");
+  const fakeOffscreenCanvas = function () {
+    return {
+      getContext: () => ({
+        beginPath: () => {},
+        arc: () => {},
+        closePath: () => {},
+        clip: () => {},
+        fill: () => {},
+        fillText: () => {},
+        drawImage: () => {},
+      }),
+      convertToBlob: () =>
+        Promise.resolve(new Blob([pngBytes], { type: "image/png" })),
+    };
+  };
+  Reflect.set(globalThis, "OffscreenCanvas", fakeOffscreenCanvas);
+  Reflect.set(globalThis, "createImageBitmap", createImageBitmapImpl);
+  try {
+    return await fn();
+  } finally {
+    if (prevCanvas === undefined) {
+      Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+    } else {
+      Reflect.set(globalThis, "OffscreenCanvas", prevCanvas);
+    }
+    if (prevBitmap === undefined) {
+      Reflect.deleteProperty(globalThis, "createImageBitmap");
+    } else {
+      Reflect.set(globalThis, "createImageBitmap", prevBitmap);
+    }
+  }
+};
+
+Deno.test("resolveSenderAvatarIcon preserves remote avatar URL on CORS error, SVG decode failure, or missing OffscreenCanvas, while falling back to initials on broken/unsafe URLs", async () => {
+  const gcsAvatar =
+    "https://storage.googleapis.com/prompt2bot-chat-images/bob-avatar/78ae4437d9b0161449ff36bf2a95e666ebe5f758b37c00a9a8e8f8078ee2e6a1.png";
+  const svgAvatar = "https://find-scene.com/favicon.svg";
+  const brokenAvatar = "https://cdn.example.com/missing.png";
+  const htmlAvatar = "https://cdn.example.com/soft-404.png";
+  const corsRasterAvatar = "https://cdn.example.com/avatar.png";
+
+  // Without OffscreenCanvas (e.g. runtimes without offscreen canvas), safe remote avatar URL must still be used
+  assertEquals(
+    await resolveSenderAvatarIcon({
+      senderAvatar: gcsAvatar,
+      senderPublicSignKey: "pk-bob",
+      label: "Bob",
+      fetchFn: () => Promise.reject(new TypeError("CORS blocked")),
+    }),
+    gcsAvatar,
+  );
+
+  await withFakeOffscreenAvatarGlobals(
+    {
+      createImageBitmapImpl: (blob) =>
+        blob.type === "image/svg+xml"
+          ? Promise.reject(new DOMException("Cannot decode SVG"))
+          : Promise.resolve({ width: 256, height: 256, close: () => {} }),
+    },
+    async () => {
+      // CORS-blocked remote avatar (like GCS without Access-Control-Allow-Origin) must fall back to raw URL
+      assertEquals(
+        await resolveSenderAvatarIcon({
+          senderAvatar: gcsAvatar,
+          senderPublicSignKey: "pk-bob",
+          label: "Bob",
+          fetchFn: () => Promise.reject(new TypeError("Failed to fetch")),
+        }),
+        gcsAvatar,
+      );
+
+      // SVG avatar where createImageBitmap fails must fall back to raw URL so browser decodes SVG natively
+      assertEquals(
+        await resolveSenderAvatarIcon({
+          senderAvatar: svgAvatar,
+          senderPublicSignKey: "pk-fs",
+          label: "find-scene.com",
+          fetchFn: () =>
+            Promise.resolve(
+              new Response("<svg xmlns='http://www.w3.org/2000/svg'/>", {
+                status: 200,
+                headers: { "content-type": "image/svg+xml" },
+              }),
+            ),
+        }),
+        svgAvatar,
+      );
+
+      // CORS-enabled raster image gets circularly cropped into a PNG data URL
+      assertStringIncludes(
+        await resolveSenderAvatarIcon({
+          senderAvatar: corsRasterAvatar,
+          senderPublicSignKey: "pk-cors",
+          label: "Alice",
+          fetchFn: () =>
+            Promise.resolve(
+              new Response(new Uint8Array([1, 2, 3]), {
+                status: 200,
+                headers: { "content-type": "image/png" },
+              }),
+            ),
+        }),
+        "data:image/png;base64,",
+      );
+
+      // Confirmed HTTP 404 falls back to initials avatar instead of broken URL
+      assertStringIncludes(
+        await resolveSenderAvatarIcon({
+          senderAvatar: brokenAvatar,
+          senderPublicSignKey: "pk-broken",
+          label: "Broken Bot",
+          fetchFn: () => Promise.resolve(new Response("nope", { status: 404 })),
+        }),
+        "data:image/png;base64,",
+      );
+
+      // Non-image content type (soft 404 HTML page) falls back to initials avatar
+      assertStringIncludes(
+        await resolveSenderAvatarIcon({
+          senderAvatar: htmlAvatar,
+          senderPublicSignKey: "pk-html",
+          label: "Html Bot",
+          fetchFn: () =>
+            Promise.resolve(
+              new Response("<html>not found</html>", {
+                status: 200,
+                headers: { "content-type": "text/html; charset=utf-8" },
+              }),
+            ),
+        }),
+        "data:image/png;base64,",
+      );
+
+      // Unsafe http:// or private IP URL never passes through raw
+      assertStringIncludes(
+        await resolveSenderAvatarIcon({
+          senderAvatar: "http://127.0.0.1/avatar.png",
+          senderPublicSignKey: "pk-unsafe",
+          label: "Unsafe",
+          fetchFn: () => Promise.reject(new TypeError("should not fetch")),
+        }),
+        "data:image/png;base64,",
+      );
+    },
+  );
 });

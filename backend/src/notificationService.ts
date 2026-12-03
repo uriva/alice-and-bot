@@ -122,7 +122,7 @@ export const callWebhooks = async (
 
 const maxInlinePushPayloadBytes = 3500;
 const maxTrackedNotifiedConversations = 64;
-const maxAvatarUrlLength = 512;
+const maxAvatarUrlLength = 2048;
 const textEncoder = new TextEncoder();
 
 const isHttpAvatarUrl = (avatar?: string): avatar is string =>
@@ -165,7 +165,10 @@ const withDismissedConversation = (
   };
 };
 
-const buildMessagePushPayloadJson = ({
+const fitsInlinePushBudget = (serialized: string) =>
+  textEncoder.encode(serialized).byteLength <= maxInlinePushPayloadBytes;
+
+export const buildMessagePushPayloadJson = ({
   messageId,
   conversationId,
   conversationTitle,
@@ -188,24 +191,38 @@ const buildMessagePushPayloadJson = ({
   encryptedMessage?: string;
   timestamp: number;
 }) => {
-  const base = {
+  const baseCore = {
     type: "message" as const,
     ...(messageId ? { messageId } : {}),
     conversationId,
     conversationTitle,
     ...(senderName ? { senderName } : {}),
-    ...(isHttpAvatarUrl(senderAvatar) ? { senderAvatar } : {}),
     ...(senderPublicSignKey ? { senderPublicSignKey } : {}),
     isGroupChat,
-    ...(conversationKey ? { conversationKey } : {}),
     timestamp,
   };
-  if (!encryptedMessage) return JSON.stringify(base);
-  const withCiphertext = JSON.stringify({ ...base, encryptedMessage });
-  return textEncoder.encode(withCiphertext).byteLength <=
-      maxInlinePushPayloadBytes
-    ? withCiphertext
-    : JSON.stringify(base);
+  const core = isHttpAvatarUrl(senderAvatar)
+    ? { ...baseCore, senderAvatar }
+    : baseCore;
+  const withKey = conversationKey ? { ...core, conversationKey } : core;
+  if (encryptedMessage) {
+    const full = JSON.stringify({ ...withKey, encryptedMessage });
+    if (fitsInlinePushBudget(full)) return full;
+  }
+  const keyOnly = JSON.stringify(withKey);
+  if (fitsInlinePushBudget(keyOnly)) return keyOnly;
+  if (encryptedMessage) {
+    const msgOnly = JSON.stringify({ ...core, encryptedMessage });
+    if (fitsInlinePushBudget(msgOnly)) return msgOnly;
+  }
+  const coreJson = JSON.stringify(core);
+  if (fitsInlinePushBudget(coreJson)) return coreJson;
+  const baseWithKey = conversationKey
+    ? JSON.stringify({ ...baseCore, conversationKey })
+    : JSON.stringify(baseCore);
+  return fitsInlinePushBudget(baseWithKey)
+    ? baseWithKey
+    : JSON.stringify(baseCore);
 };
 
 export const getVapidPublicKey = () => Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
