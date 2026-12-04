@@ -410,3 +410,21 @@ Deno.test(
     assertStringIncludes(chatBoxCode, 'data-testid="dismiss-txt-offer-button"');
   },
 );
+
+Deno.test(
+  "chat-box disables CSS scroll anchoring and keeps initial bottom-pinning across syncing history updates",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    const landingChatCode = Deno.readTextFileSync(
+      new URL("../../landing/src/chat.ts", import.meta.url).pathname,
+    );
+    assertStringIncludes(chatBoxCode, "overflow-anchor:none");
+    assertMatch(
+      chatBoxCode,
+      /if\s*\(\s*this\.messages\.length > 0 && !this\.isLoading && !this\.isSyncing\s*\)\s*\{\s*this\._initialLoad = false;/,
+    );
+    assertStringIncludes(landingChatCode, "pendingNotificationScroll");
+  },
+);

@@ -2934,4 +2934,214 @@ test.describe("Messenger (landing /chat)", () => {
 
     await context.close();
   });
+
+  test("clicking a notification with cached push messages and full history lands on the last message", async ({ browser }) => {
+    const now = Date.now();
+    const history = await Promise.all(
+      Array.from({ length: 60 }, async (_, i) => {
+        const isLongBotReply = i >= 55;
+        const text = isLongBotReply
+          ? `Bot reply #${i + 1}\n\n` +
+            Array.from(
+              { length: 8 },
+              (_, p) =>
+                `Paragraph ${
+                  p + 1
+                } of a detailed assistant reply explaining the architecture and next steps.`,
+            ).join("\n\n")
+          : `History message #${
+            i + 1
+          } with enough copy to fill vertical height in the chat viewport`;
+        return {
+          id: crypto.randomUUID(),
+          payload: await makeEncryptedMessage(
+            data.conversationKey,
+            i % 2 === 0 ? data.bob : data.alice,
+            text,
+          ),
+          text,
+          timestamp: now - (65 - i) * 1_000,
+          senderPublicSignKey: i % 2 === 0
+            ? data.bob.publicSignKey
+            : data.alice.publicSignKey,
+        };
+      }),
+    );
+    const cachedPushMsgs = history.slice(55, 59);
+    const longData: TestData = { ...data, messages: history };
+
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await setupMessengerMocks(page, longData);
+    await page.route("**/api.aliceandbot.com/**", async (route) => {
+      const parsed = JSON.parse(route.request().postData() ?? "{}");
+      if (parsed.endpoint === "getMessages") {
+        await new Promise((r) => setTimeout(r, 350));
+        const msgs = [...history]
+          .sort((a, b) => b.timestamp - a.timestamp)
+          .map(({ id, payload, timestamp }) => ({ id, payload, timestamp }));
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ messages: msgs, hasMore: true }),
+        });
+      }
+      if (parsed.endpoint === "mintInstantToken") {
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      return route.fallback();
+    });
+
+    await injectMessengerCredentials(page, longData, credKey);
+    await page.goto("/");
+    await page.evaluate(
+      async ({ convId, convKey, storedMsgs }) => {
+        await new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open("alicebot_push_store", 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains("kv")) {
+              req.result.createObjectStore("kv");
+            }
+          };
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const tx = req.result.transaction("kv", "readwrite");
+            const store = tx.objectStore("kv");
+            store.put(convKey, `conv_key:${convId}`);
+            store.put(storedMsgs, `conv_msgs:${convId}`);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          };
+        });
+      },
+      {
+        convId: longData.conversationId,
+        convKey: longData.conversationKey,
+        storedMsgs: cachedPushMsgs.map(({ id, payload, timestamp }) => ({
+          id,
+          payload,
+          timestamp,
+        })),
+      },
+    );
+
+    // 1. Cold open from notification click (/chat?c=...) with cached push messages -> delayed full history
+    await page.goto(`/chat?c=${encodeURIComponent(longData.conversationId)}`);
+    const list = page.getByTestId("message-list");
+    await expect(list.getByText("Bot reply #59")).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(list.getByText("Bot reply #60")).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(list.getByText("History message #1 with")).toBeAttached({
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId("messages-syncing-indicator")).toHaveCount(
+      0,
+      { timeout: 10_000 },
+    );
+    await expect.poll(
+      () =>
+        list.evaluate((el) =>
+          Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+        ),
+      { timeout: 5_000 },
+    ).toBeLessThan(5);
+
+    // 2. Single-shot history replacement after cached push messages (prepends older messages AND appends newer last message)
+    // must not be hijacked by browser scroll anchoring and must land at the very bottom.
+    const singleShotDist = await page.evaluate(async () => {
+      const box = document.querySelector("chat-box") as
+        & HTMLElement
+        & {
+          conversationId: string;
+          messages: unknown[];
+          canLoadMore: boolean;
+          isLoading: boolean;
+          isSyncing: boolean;
+          updateComplete: Promise<boolean>;
+        };
+      const el = box.querySelector(
+        '[data-testid="message-list"]',
+      ) as HTMLElement;
+      const mkMsg = (i: number, tall = false) => ({
+        id: `notif-repro-${i}`,
+        authorId: "bob",
+        authorName: "Bob",
+        text: tall
+          ? `Message #${i}\n\n` +
+            Array.from(
+              { length: 8 },
+              (_, p) => `Line ${p + 1} of a detailed bot response.`,
+            ).join("\n\n")
+          : `Message #${i} with enough text to take up vertical space in the viewport`,
+        timestamp: Date.now() - (100 - i) * 1000,
+      });
+      const allMsgs = Array.from(
+        { length: 60 },
+        (_, i) => mkMsg(i + 1, i >= 55),
+      );
+
+      box.conversationId = "conv-notif-repro";
+      box.isLoading = false;
+      box.isSyncing = true;
+      box.canLoadMore = false;
+      box.messages = allMsgs.slice(55, 59);
+      await box.updateComplete;
+      await new Promise((r) => setTimeout(r, 250));
+
+      box.isSyncing = false;
+      box.messages = allMsgs;
+      await box.updateComplete;
+      await new Promise((r) => setTimeout(r, 400));
+      return Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
+    });
+    expect(singleShotDist).toBeLessThan(5);
+
+    // 3. Notification click arriving while tab is hidden re-scrolls to bottom when window becomes visible
+    await list.evaluate((el) => {
+      el.scrollTop = 80;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await page.waitForTimeout(50);
+    await page.evaluate((convId) => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "hidden",
+      });
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "alice:select-conversation", conversationId: convId },
+        }),
+      );
+      // Simulate scroll position still away from bottom while hidden, then becoming visible
+      const el = document.querySelector<HTMLElement>(
+        '[data-testid="message-list"]',
+      );
+      if (el) {
+        el.scrollTop = 80;
+        el.dispatchEvent(new Event("scroll"));
+      }
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, longData.conversationId);
+    await expect.poll(
+      () =>
+        list.evaluate((el) =>
+          Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+        ),
+      { timeout: 5_000 },
+    ).toBeLessThan(5);
+
+    await context.close();
+  });
 });

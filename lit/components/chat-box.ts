@@ -662,7 +662,7 @@ const inlineTitleInputStyle = (headerIsLight: boolean) =>
   };color:inherit;font:inherit;letter-spacing:inherit;text-align:center;outline:none;line-height:1.35`;
 
 const messageContainerStyle = (isDark: boolean, custom?: CustomColors) =>
-  `flex-grow:1;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-color:${
+  `flex-grow:1;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;min-height:0;scrollbar-color:${
     custom?.scrollbarColor ?? (isDark ? "#2a2a2a #111" : "#cbd5e1 #e2e8f0")
   };scrollbar-width:thin`;
 
@@ -1145,7 +1145,7 @@ export class ChatBox extends LitElement {
     this._stuckToBottom = true;
     this._userTouchingMessages = false;
     this._showScrollDownButton = false;
-    if (this.isLoading || this.messages.length === 0) {
+    if (this.isLoading || this.isSyncing || this.messages.length === 0) {
       this._initialLoad = true;
     }
     this.updateComplete.then(() => {
@@ -1731,10 +1731,13 @@ export class ChatBox extends LitElement {
   private _handleScroll = () => {
     const el = this._messagesContainerEl;
     if (!el) return;
+    if (this.isLoading) {
+      this._lastProgrammaticScrollTop = null;
+      return;
+    }
     if (
       isProgrammaticScrollEvent(el.scrollTop, this._lastProgrammaticScrollTop)
     ) {
-      this._lastProgrammaticScrollTop = null;
       if (
         this._stuckToBottom &&
         !this._userTouchingMessages &&
@@ -1745,11 +1748,15 @@ export class ChatBox extends LitElement {
       return;
     }
     this._lastProgrammaticScrollTop = null;
-    this._stuckToBottom = isNearBottom(
+    const nearBottom = isNearBottom(
       el.scrollHeight,
       el.scrollTop,
       el.clientHeight,
     );
+    this._stuckToBottom = nearBottom;
+    if (!nearBottom) {
+      this._initialLoad = false;
+    }
     this._showScrollDownButton = shouldShowScrollDownButton(
       el.scrollHeight,
       el.scrollTop,
@@ -1759,6 +1766,7 @@ export class ChatBox extends LitElement {
       !this._loadingMore &&
       !this._initialLoad &&
       !this.isLoading &&
+      !this.isSyncing &&
       el.scrollTop === 0 &&
       this.canLoadMore
     ) {
@@ -2563,7 +2571,15 @@ export class ChatBox extends LitElement {
       this._loadingMore = false;
       this._fetchingMore = false;
       this._userTouchingMessages = false;
-      this._lastProgrammaticScrollTop = null;
+      if (
+        this._messagesContainerEl &&
+        this._messagesContainerEl.scrollTop > 0
+      ) {
+        this._messagesContainerEl.scrollTop = 0;
+        this._lastProgrammaticScrollTop = 0;
+      } else {
+        this._lastProgrammaticScrollTop = null;
+      }
       this._prevMessageCount = 0;
       this._prevActiveSpinnerIds = new Set();
       this._isEditingTitle = false;
@@ -2762,7 +2778,7 @@ export class ChatBox extends LitElement {
           this._scrollToBottom();
         }
       });
-      if (this.messages.length > 0 && !this.isLoading) {
+      if (this.messages.length > 0 && !this.isLoading && !this.isSyncing) {
         this._initialLoad = false;
       }
     } else if (this._messagesContainerEl) {

@@ -1754,6 +1754,9 @@ const syncStateFromUrl = () => {
   }
   if (!initializedFromQuery) initializedFromQuery = true;
   rerenderChat();
+  if (parsed.conversationId) {
+    scrollActiveChatToBottom();
+  }
 };
 
 const handleChatWithInvite = async () => {
@@ -7666,6 +7669,8 @@ const acknowledgeActiveConversation = (
   });
 };
 
+const pendingNotificationScroll = { active: false };
+
 const onWindowFocusOrVisible = () => {
   if (globalThis.document?.visibilityState === "hidden") {
     blurActiveInputOnMobile();
@@ -7673,6 +7678,10 @@ const onWindowFocusOrVisible = () => {
   }
   acknowledgeActiveConversation(true, true);
   rerenderChat();
+  if (pendingNotificationScroll.active) {
+    pendingNotificationScroll.active = false;
+    scrollActiveChatToBottom();
+  }
 };
 
 const onPageHide = () => {
@@ -7778,6 +7787,9 @@ const onServiceWorkerMessage = (event: MessageEvent) => {
     "conversationId" in data &&
     typeof data.conversationId === "string"
   ) {
+    if (globalThis.document?.visibilityState === "hidden") {
+      pendingNotificationScroll.active = true;
+    }
     view = "chats";
     selectConversation(data.conversationId);
     return;
@@ -7911,6 +7923,7 @@ const cleanup = () => {
   rowSwipe.reset();
   mobileSwipeBack.reset();
   mobileSwipeBackState.skipUrlSync = false;
+  pendingNotificationScroll.active = false;
   selectedChatIds.clear();
   pendingMuteChanges.clear();
   setActiveConversationGetter(null);
