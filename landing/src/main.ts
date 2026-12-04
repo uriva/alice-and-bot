@@ -19,6 +19,7 @@ import {
   manifestoPath,
   mcpGuidePath,
   privacyPath,
+  securityPath,
   termsPath,
 } from "./paths.ts";
 import { routeMetaByPath } from "./route-meta.ts";
@@ -151,6 +152,11 @@ initRouter({
       path: mcpGuidePath,
       component: () => import("./mcp-guide.ts").then((m) => m.mcpGuide()),
       meta: routeMetaByPath[mcpGuidePath],
+    },
+    {
+      path: securityPath,
+      component: () => import("./security.ts").then((m) => m.security()),
+      meta: routeMetaByPath[securityPath],
     },
   ],
   notFound,

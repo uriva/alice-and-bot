@@ -10,6 +10,7 @@ import {
   manifestoPath,
   mcpGuidePath,
   privacyPath,
+  securityPath,
   termsPath,
 } from "./paths.ts";
 import {
@@ -768,6 +769,10 @@ const landingTemplate = (): TemplateResult =>
               href="${comparePath}"
               class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
             >Compare</a>
+            <a
+              href="${securityPath}"
+              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
+            >Security</a>
             <a
               href="${manifestoPath}"
               class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"

@@ -5,6 +5,7 @@ import {
   manifestoPath,
   mcpGuidePath,
   privacyPath,
+  securityPath,
   termsPath,
 } from "./paths.ts";
 
@@ -21,6 +22,7 @@ export const siteFooter = (): TemplateResult =>
           <a href="${docsPath}" class="${footerLinkClass}">Docs</a>
           <a href="${mcpGuidePath}" class="${footerLinkClass}">MCP</a>
           <a href="${comparePath}" class="${footerLinkClass}">Compare</a>
+          <a href="${securityPath}" class="${footerLinkClass}">Security</a>
           <a href="${manifestoPath}" class="${footerLinkClass}">Manifesto</a>
           <a href="${privacyPath}" class="${footerLinkClass}">Privacy Policy</a>
           <a href="${termsPath}" class="${footerLinkClass}">Terms of Service</a>

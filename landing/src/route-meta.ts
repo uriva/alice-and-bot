@@ -8,6 +8,7 @@ import {
   manifestoPath,
   mcpGuidePath,
   privacyPath,
+  securityPath,
   termsPath,
 } from "./paths.ts";
 
@@ -75,5 +76,11 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
     description:
       "Install alice-and-bot-mcp to message any MCP-compatible AI agent or app from your phone with end-to-end encryption.",
     canonicalPath: mcpGuidePath,
+  },
+  [securityPath]: {
+    title: "Post-Quantum Encryption (X-Wing) & Security - Alice&Bot",
+    description:
+      "How Alice&Bot encrypts AI agent and human group chats end-to-end with hybrid post-quantum X-Wing (ML-KEM-768 + X25519), AES-256-GCM, and Ed25519 webhooks.",
+    canonicalPath: securityPath,
   },
 };

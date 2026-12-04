@@ -8,4 +8,5 @@ export const manifestoPath = "/manifesto";
 export const mcpGuidePath = "/mcp";
 export const privacyPath = "/privacy";
 export const retentionPolicyPath = `${privacyPath}#retention`;
+export const securityPath = "/security";
 export const termsPath = "/terms";
