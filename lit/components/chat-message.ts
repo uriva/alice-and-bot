@@ -66,6 +66,7 @@ import {
   renderEmojiPickerPanel,
   renderQuickEmojiBar,
 } from "./reaction-picker.ts";
+import { createMessageSwipeReplyController } from "./message-swipe-reply.ts";
 
 const clearSelection = () => globalThis.getSelection?.()?.removeAllRanges();
 
@@ -154,6 +155,21 @@ const sheetDismissThresholdPx = 72;
 
 const msgEntranceCss =
   `@keyframes msg-enter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`;
+
+const swipeReplyCss =
+  `.msg-swipe-content{display:flex;gap:6px;align-items:flex-start;flex-direction:row;min-width:0;width:100%}.msg-swipe-content-own{flex-direction:row-reverse}[data-swipe-reply-badge]{position:absolute;right:6px;top:50%;width:32px;height:32px;pointer-events:none;opacity:0;transform:translate3d(12px,-50%,0) scale(0.6);display:flex;align-items:center;justify-content:center}[data-swipe-reply-badge-inner]{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-sizing:border-box;transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease}[data-swipe-reply-badge][data-armed="true"] [data-swipe-reply-badge-inner]{background:var(--swipe-reply-armed-bg) !important;color:var(--swipe-reply-armed-fg) !important;border-color:transparent !important}`;
+
+const swipeReplyBadgeInnerStyle = (
+  isDark: boolean,
+  customColors: CustomColors | undefined,
+) => {
+  const armedBg = quoteBarColor(isDark, customColors);
+  const armedFg = isLightColor(armedBg, isDark) ? "#181715" : "#ffffff";
+  const bg = isDark ? "rgba(255,255,255,0.10)" : "rgba(24,23,21,0.08)";
+  const border = isDark ? "rgba(255,255,255,0.10)" : "rgba(24,23,21,0.08)";
+  const fg = isDark ? "#d6d3cb" : "#57534e";
+  return `background:${bg};color:${fg};border:1px solid ${border};--swipe-reply-armed-bg:${armedBg};--swipe-reply-armed-fg:${armedFg}`;
+};
 
 const liveCursorCss =
   `@keyframes msg-live-cursor{0%,100%{opacity:.35;transform:scaleY(.9)}50%{opacity:1;transform:scaleY(1)}}`;
@@ -545,6 +561,22 @@ export class ChatMessage extends LitElement {
   private _longPressHighlightTimer = 0;
   private _sheetDragStartY = 0;
   private _emojiPickerFocused = false;
+  private _swipeReply = createMessageSwipeReplyController({
+    getElements: () => ({
+      row: this.querySelector<HTMLElement>('[data-testid="message"]'),
+      content: this.querySelector<HTMLElement>("[data-swipe-reply-content]"),
+      badge: this.querySelector<HTMLElement>("[data-swipe-reply-badge]"),
+    }),
+    canSwipe: () =>
+      this.isMobile &&
+      Boolean(this.onReply) &&
+      !this._isEditing &&
+      !this._showMobileContext &&
+      !this._showEmojiPicker &&
+      !this._showHistory,
+    onLockHorizontal: () => this._longPressEnd(),
+    onCommitReply: () => this.onReply?.(),
+  });
 
   constructor() {
     super();
@@ -595,6 +627,7 @@ export class ChatMessage extends LitElement {
       () => this._updateTimeAgo(),
       30000,
     ) as unknown as number;
+    this.addEventListener("click", this._swipeReply.onClickCapture, true);
     this.addEventListener("click", this._handleCopyCode);
     this.addEventListener("click", this._handleQuickReplyClick);
     this.addEventListener("copy", this._handleCopy);
@@ -607,8 +640,10 @@ export class ChatMessage extends LitElement {
     clearTimeout(this._streamTimer);
     clearTimeout(this._longPressTimer);
     clearTimeout(this._longPressHighlightTimer);
+    this._swipeReply.reset();
     this._removeQuickEmojiListeners();
     this._removeOutsideClick();
+    this.removeEventListener("click", this._swipeReply.onClickCapture, true);
     this.removeEventListener("click", this._handleCopyCode);
     this.removeEventListener("click", this._handleQuickReplyClick);
     this.removeEventListener("copy", this._handleCopy);
@@ -1198,7 +1233,7 @@ export class ChatMessage extends LitElement {
 
     return html`
       <style>
-      ${kebabHoverCss}${fencedCodeHoverCss}${smileyTriggerCss}${longPressHighlightCss}${msgEntranceCss}${liveCursorCss}${highlightCss}${reactionPickerCss(
+      ${kebabHoverCss}${fencedCodeHoverCss}${smileyTriggerCss}${longPressHighlightCss}${msgEntranceCss}${swipeReplyCss}${liveCursorCss}${highlightCss}${reactionPickerCss(
         isDark,
       )}${secretBlurCss(
         isDark,
@@ -1212,15 +1247,22 @@ export class ChatMessage extends LitElement {
       <div
         data-testid="message"
         data-message-id="${this.msg.id}"
+        data-swipe-reply-state="idle"
         ?data-keyboard-selected="${this.isKeyboardSelected}"
-        style="display:flex;gap:6px;align-items:flex-start;flex-direction:${isOwn
-          ? "row-reverse"
-          : "row"};min-width:0${isLiveNew
+        @touchstart="${this._swipeReply.onTouchStart}"
+        @touchmove="${this._swipeReply.onTouchMove}"
+        @touchend="${this._swipeReply.onTouchEnd}"
+        @touchcancel="${this._swipeReply.onTouchCancel}"
+        style="position:relative;width:100%;min-width:0${isLiveNew
           ? ";animation:msg-enter .22s cubic-bezier(0.16, 1, 0.3, 1)"
           : ""}${this.isKeyboardSelected
           ? keyboardSelectedRowStyle(isDark)
           : ""}"
       >
+        <div
+          data-swipe-reply-content
+          class="msg-swipe-content${isOwn ? " msg-swipe-content-own" : ""}"
+        >
         ${showAvatar
           ? html`
             <chat-avatar
@@ -1537,6 +1579,22 @@ export class ChatMessage extends LitElement {
             `
             : nothing}
         </div>
+        </div>
+        ${this.isMobile && this.onReply
+          ? html`
+            <div
+              data-testid="swipe-reply-badge"
+              data-swipe-reply-badge
+              data-armed="false"
+              aria-hidden="true"
+            >
+              <span
+                data-swipe-reply-badge-inner
+                style="${swipeReplyBadgeInnerStyle(isDark, customColors)}"
+              >${faReply}</span>
+            </div>
+          `
+          : nothing}
         ${this._showMobileContext && mobileLayout
           ? html`
             <div

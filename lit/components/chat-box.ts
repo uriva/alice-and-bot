@@ -435,7 +435,7 @@ const renderReplyBar = (
 ) => {
   const lightSurface = inputSurfaceIsLight(isDark, custom);
   return html`
-    <div style="${replyBarStyle(isDark, custom)}">
+    <div data-testid="reply-bar" style="${replyBarStyle(isDark, custom)}">
       <span style="color:${lightSurface
         ? "#6b7280"
         : "#9ca3af"};font-size:16px;display:flex;align-items:center"
@@ -2179,6 +2179,7 @@ export class ChatBox extends LitElement {
       authorName: msg.authorName,
       text: msg.text,
     };
+    this._inputEl?.focus();
     setTimeout(() => this._inputEl?.focus(), 0);
   };
 

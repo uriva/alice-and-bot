@@ -2720,4 +2720,218 @@ test.describe("Messenger (landing /chat)", () => {
 
     await mobileContext.close();
   });
+
+  test("mobile swipe left on a message quotes it without interfering with swipe right back", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    await expect(page.getByPlaceholder("Search chats...")).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.getByText("Test Conversation").first().click();
+    await expect(page.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 10_000,
+    });
+    const targetMsg = data.messages[0];
+    const msgRow = page.locator(`[data-message-id="${targetMsg.id}"]`);
+    await expect(msgRow).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("#mobile-chat-panel")).toHaveAttribute(
+      "data-swipe-back-state",
+      "idle",
+    );
+
+    // 1. Short slow leftward drag reveals badge without arming, then springs back with no reply bar
+    const shortSwipe = await page.evaluate(async (id) => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-message-id="${id}"]`,
+      )!;
+      const content = row.querySelector<HTMLElement>(
+        "[data-swipe-reply-content]",
+      )!;
+      const badge = row.querySelector<HTMLElement>(
+        "[data-swipe-reply-badge]",
+      )!;
+      const rect = row.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 41,
+          target: row,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      row.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(260)],
+        }),
+      );
+      row.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(240)],
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 80));
+      row.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(224)],
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 80));
+      row.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(223)],
+        }),
+      );
+      const state = row.dataset.swipeReplyState;
+      const armed = badge.dataset.armed;
+      const badgeOpacity = Number(getComputedStyle(badge).opacity);
+      const m = getComputedStyle(content).transform.match(
+        /matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*([-\d.]+)/,
+      );
+      const tx = m ? Number(m[1]) : 0;
+      row.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+      return { state, armed, badgeOpacity, tx };
+    }, targetMsg.id);
+
+    expect(shortSwipe.state).toBe("dragging");
+    expect(shortSwipe.armed).toBe("false");
+    expect(shortSwipe.badgeOpacity).toBeGreaterThan(0.5);
+    expect(shortSwipe.tx).toBeLessThan(-20);
+    await expect(msgRow).toHaveAttribute("data-swipe-reply-state", "idle");
+    await expect(page.getByTestId("reply-bar")).toHaveCount(0);
+
+    // 2. Full leftward swipe arms badge, springs back, and opens quote reply bar
+    const fullSwipe = await page.evaluate((id) => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-message-id="${id}"]`,
+      )!;
+      const badge = row.querySelector<HTMLElement>(
+        "[data-swipe-reply-badge]",
+      )!;
+      const rect = row.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 42,
+          target: row,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      row.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(280)],
+        }),
+      );
+      row.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(240)],
+        }),
+      );
+      row.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(185)],
+        }),
+      );
+      const armed = badge.dataset.armed;
+      row.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+      return { armed };
+    }, targetMsg.id);
+
+    expect(fullSwipe.armed).toBe("true");
+    const replyBar = page.getByTestId("reply-bar");
+    await expect(replyBar).toBeVisible({ timeout: 3_000 });
+    await expect(replyBar).toContainText(targetMsg.text);
+    await expect(msgRow).toHaveAttribute("data-swipe-reply-state", "idle");
+
+    // 3. Swipe right starting on the same message still navigates back to chats list
+    await page.evaluate((id) => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-message-id="${id}"]`,
+      )!;
+      const rect = row.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 43,
+          target: row,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      row.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(30)],
+        }),
+      );
+      row.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(80)],
+        }),
+      );
+      row.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(240)],
+        }),
+      );
+      row.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+    }, targetMsg.id);
+
+    await expect(page.locator("#mobile-chat-panel")).toHaveCount(0, {
+      timeout: 5_000,
+    });
+    await expect(page.getByPlaceholder("Search chats...")).toBeVisible();
+
+    await context.close();
+  });
 });
