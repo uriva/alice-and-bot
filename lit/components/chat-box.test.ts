@@ -428,3 +428,23 @@ Deno.test(
     assertStringIncludes(landingChatCode, "pendingNotificationScroll");
   },
 );
+
+Deno.test(
+  "chat-box renders typing indicator in a non-shifting overlay and preserves auto-scroll across child renders and shrink-clamped scroll events",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    const typingCode = Deno.readTextFileSync(
+      new URL("./chat-typing-indicator.ts", import.meta.url).pathname,
+    );
+    assertStringIncludes(chatBoxCode, 'data-testid="typing-indicator-overlay"');
+    assertStringIncludes(chatBoxCode, "typingSlotPaddingPx");
+    assertStringIncludes(chatBoxCode, "_pendingAutoScroll");
+    assertStringIncludes(chatBoxCode, "lastLitChild");
+    assertStringIncludes(chatBoxCode, "_onMessagesWheel");
+    assertStringIncludes(chatBoxCode, "_onMessagesPointerDown");
+    assertStringIncludes(typingCode, "typingFadeIn");
+    assertStringIncludes(typingCode, "backdrop-filter:blur(6px)");
+  },
+);

@@ -501,17 +501,102 @@ test.describe("AbstractChatBox (example app)", () => {
     await expect(inputArea.getByText("You", { exact: true })).not.toBeVisible();
   });
 
-  test("transient stack animates to a pixel max-height when typing indicator appears", async ({ page }) => {
+  test("typing indicator overlays above input without moving messages, and spinner-to-long-message scrolls to end", async ({ page }) => {
+    const list = page.locator(tid("message-list"));
+    const distanceFromBottom = () =>
+      list.evaluate((el) =>
+        Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      );
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    const beforeTyping = await list.evaluate((el) => {
+      const bubbles = el.querySelectorAll(".msg-bubble");
+      const last = bubbles[bubbles.length - 1] as HTMLElement;
+      return {
+        top: last.getBoundingClientRect().top,
+        scrollHeight: el.scrollHeight,
+      };
+    });
+
     await page.evaluate(() => {
       const chatBox = document.querySelector("chat-box") as
         & HTMLElement
         & Record<string, unknown>;
       chatBox.typingUsers = ["Alice"];
     });
-    const stack = page.locator("[data-transient-stack]");
-    await expect(stack).toHaveAttribute("style", /max-height:\s*\d+px/, {
-      timeout: 2000,
+    const overlay = page.locator('[data-testid="typing-indicator-overlay"]');
+    await expect(overlay).toBeVisible({ timeout: 2_000 });
+    await expect(overlay).toContainText("Alice is typing");
+
+    const duringTyping = await list.evaluate((el) => {
+      const bubbles = el.querySelectorAll(".msg-bubble");
+      const last = bubbles[bubbles.length - 1] as HTMLElement;
+      return {
+        top: last.getBoundingClientRect().top,
+        scrollHeight: el.scrollHeight,
+      };
     });
+    expect(Math.abs(duringTyping.top - beforeTyping.top)).toBeLessThan(1);
+    expect(Math.abs(duringTyping.scrollHeight - beforeTyping.scrollHeight))
+      .toBeLessThan(1);
+
+    // Spinner cleared simultaneously with a long message arriving -> scrolls all the way to end
+    await page.evaluate(() => {
+      const chatBox = document.querySelector("chat-box") as
+        & HTMLElement
+        & Record<string, unknown>;
+      chatBox.typingUsers = [];
+      chatBox.activeSpinners = [{
+        elementId: "spin-standalone-1",
+        text: "Thinking through a long answer...",
+        active: true,
+        timestamp: Date.now(),
+        authorName: "Alice",
+      }];
+    });
+    await expect(page.getByText("Thinking through a long answer..."))
+      .toBeVisible({ timeout: 2_000 });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    const longBody = Array.from(
+      { length: 24 },
+      (_, i) => `Standalone long paragraph ${i + 1} with extra detail.`,
+    ).join("\n\n") + "\n\nSTANDALONE_END_MARKER";
+    await page.evaluate((text) => {
+      const chatBox = document.querySelector("chat-box") as
+        & HTMLElement
+        & { activeSpinners: unknown[]; messages: unknown[] };
+      const el = document.querySelector(
+        '[data-testid="message-list"]',
+      ) as HTMLElement;
+      const content = el.querySelector("[data-content-inner]")!;
+      const mo = new MutationObserver(() => {
+        if (content.textContent?.includes("STANDALONE_END_MARKER")) {
+          mo.disconnect();
+          el.dispatchEvent(new Event("scroll"));
+        }
+      });
+      mo.observe(content, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      chatBox.activeSpinners = [];
+      chatBox.messages = [
+        ...chatBox.messages,
+        {
+          id: "standalone-long-msg",
+          authorId: "alice",
+          authorName: "Alice",
+          text,
+          timestamp: Date.now() + 1_000,
+        },
+      ];
+    }, longBody);
+    await expect(page.getByText("STANDALONE_END_MARKER")).toBeVisible({
+      timeout: 5_000,
+    });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
   });
 
   test("messages render in chronological order (oldest first)", async ({ page }) => {

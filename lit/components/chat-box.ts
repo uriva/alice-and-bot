@@ -277,32 +277,52 @@ const renderProgressIndicator = (
   `;
 };
 
-const renderTypingIndicatorEntry = (typingUsers: string[], isDark: boolean) =>
+const typingSlotPaddingPx = 24;
+
+const typingOverlayWrapperStyle =
+  "position:absolute;left:0;right:0;bottom:100%;pointer-events:none;z-index:1;padding:0 14px 2px";
+
+const typingOverlayInnerStyle = (custom?: CustomColors) =>
+  `display:flex;align-items:center;min-width:0;${
+    custom?.inputMaxWidth
+      ? `max-width:${custom.inputMaxWidth};margin:0 auto;width:100%;box-sizing:border-box`
+      : contentMaxWidthStyle(custom)
+  }`;
+
+const renderTypingIndicatorOverlay = (
+  typingUsers: string[],
+  isDark: boolean,
+  custom?: CustomColors,
+) =>
   empty(typingUsers) ? nothing : html`
-    <chat-typing-indicator
-      .names="${typingUsers}"
-      .isDark="${isDark}"
-    ></chat-typing-indicator>
+    <div
+      data-testid="typing-indicator-overlay"
+      style="${typingOverlayWrapperStyle}"
+    >
+      <div style="${typingOverlayInnerStyle(custom)}">
+        <chat-typing-indicator
+          .names="${typingUsers}"
+          .isDark="${isDark}"
+        ></chat-typing-indicator>
+      </div>
+    </div>
   `;
 
-const timelineWithTransientEvents = (
-  timelineMessages: AbstracChatMessage[],
-  activeSpinners: ActiveSpinner[],
-  activeProgress: ActiveProgress[],
-  activeStreams: ActiveStream[],
-  typingUsers: string[],
-) => {
-  const typingTimestamp = Date.now();
-  return buildTimeline(
-    timelineMessages,
-    activeSpinners,
-    activeProgress,
-    activeStreams,
-  ).concat(
-    empty(typingUsers)
-      ? []
-      : [{ kind: "typing" as const, timestamp: typingTimestamp }],
-  );
+const lastLitChild = (el: HTMLElement | null): LitElement | null => {
+  if (!el) return null;
+  if (el.lastElementChild instanceof LitElement) return el.lastElementChild;
+  const msgs = el.querySelectorAll("chat-message");
+  const last = msgs[msgs.length - 1];
+  return last instanceof LitElement ? last : null;
+};
+
+const isPointerOnVerticalScrollbar = (
+  el: HTMLElement,
+  clientX: number,
+): boolean => {
+  if (el.scrollHeight <= el.clientHeight) return false;
+  const rect = el.getBoundingClientRect();
+  return clientX >= rect.left + el.clientWidth || clientX <= rect.left;
 };
 
 const activeQuickReplyEntryId = (
@@ -1084,7 +1104,7 @@ export class ChatBox extends LitElement {
     this._fetchingMore = false;
     this._textareaHeight = minTextareaHeight;
     this._textareaOverflow = "hidden";
-    this._inputAreaHeight = 72;
+    this._inputAreaHeight = 88;
     this._replyingTo = null;
     this._autocompleteState = null;
     this._selectedMessageId = null;
@@ -1119,6 +1139,8 @@ export class ChatBox extends LitElement {
   private _pendingEditLastOwn = false;
   private _stuckToBottom = true;
   private _lastProgrammaticScrollTop: number | null = null;
+  private _pendingAutoScroll = false;
+  private _autoScrollRafId: number | null = null;
   private _userTouchingMessages = false;
   private _loadingMore = false;
   private _prevScrollHeight = 0;
@@ -1149,12 +1171,7 @@ export class ChatBox extends LitElement {
       this._initialLoad = true;
     }
     this.updateComplete.then(() => {
-      this._scrollToBottom();
-      requestAnimationFrame(() => {
-        if (!this._userTouchingMessages && this._stuckToBottom) {
-          this._scrollToBottom();
-        }
-      });
+      this._scheduleAutoScroll();
     }).catch(() => {});
   };
 
@@ -1189,6 +1206,7 @@ export class ChatBox extends LitElement {
       this._inputResizeObserver.disconnect();
       this._inputResizeObserver = null;
     }
+    this._cancelPendingAutoScroll();
     this._removeAttachOutside();
     if (this._recordingInterval) clearInterval(this._recordingInterval);
     this._revokeAllLocalAttachmentUrls();
@@ -1708,24 +1726,70 @@ export class ChatBox extends LitElement {
     }
   }
 
+  private _cancelPendingAutoScroll() {
+    this._pendingAutoScroll = false;
+    if (this._autoScrollRafId !== null) {
+      cancelAnimationFrame(this._autoScrollRafId);
+      this._autoScrollRafId = null;
+    }
+  }
+
   private _scrollToBottom() {
     const el = this._messagesContainerEl;
     if (!el) return;
-    const prevScrollTop = el.scrollTop;
     el.scrollTop = el.scrollHeight;
-    if (el.scrollTop !== prevScrollTop) {
-      this._lastProgrammaticScrollTop = el.scrollTop;
-    }
+    this._lastProgrammaticScrollTop = el.scrollTop;
     this._stuckToBottom = true;
     this._showScrollDownButton = false;
   }
 
+  private _scheduleAutoScroll(forceInitial = false) {
+    this._scrollToBottom();
+    this._pendingAutoScroll = true;
+    lastLitChild(this._contentEl)?.updateComplete.then(() => {
+      if (
+        !this._userTouchingMessages &&
+        (this._pendingAutoScroll || this._stuckToBottom || forceInitial)
+      ) {
+        this._scrollToBottom();
+      }
+    }).catch(() => {});
+    if (this._autoScrollRafId !== null) {
+      cancelAnimationFrame(this._autoScrollRafId);
+    }
+    this._autoScrollRafId = requestAnimationFrame(() => {
+      this._autoScrollRafId = null;
+      if (
+        !this._userTouchingMessages &&
+        (this._pendingAutoScroll || this._stuckToBottom || forceInitial)
+      ) {
+        this._scrollToBottom();
+      }
+      this._pendingAutoScroll = false;
+    });
+  }
+
   private _onMessagesTouchStart = () => {
     this._userTouchingMessages = true;
+    this._cancelPendingAutoScroll();
+    this._lastProgrammaticScrollTop = null;
   };
 
   private _onMessagesTouchEnd = (e: TouchEvent) => {
     if (e.touches.length === 0) this._userTouchingMessages = false;
+  };
+
+  private _onMessagesWheel = () => {
+    this._cancelPendingAutoScroll();
+    this._lastProgrammaticScrollTop = null;
+  };
+
+  private _onMessagesPointerDown = (e: PointerEvent) => {
+    const el = this._messagesContainerEl;
+    if (el && isPointerOnVerticalScrollbar(el, e.clientX)) {
+      this._cancelPendingAutoScroll();
+      this._lastProgrammaticScrollTop = null;
+    }
   };
 
   private _handleScroll = () => {
@@ -1736,6 +1800,7 @@ export class ChatBox extends LitElement {
       return;
     }
     if (
+      (this._pendingAutoScroll && !this._userTouchingMessages) ||
       isProgrammaticScrollEvent(el.scrollTop, this._lastProgrammaticScrollTop)
     ) {
       if (
@@ -1999,8 +2064,7 @@ export class ChatBox extends LitElement {
       .catch(() => {
         this._removeOptimisticMessage(optId);
       });
-    this._scrollToBottom();
-    requestAnimationFrame(() => this._scrollToBottom());
+    this._scheduleAutoScroll();
   };
 
   private _handleQuickReply = async (rawText: string, entryId?: string) => {
@@ -2056,8 +2120,7 @@ export class ChatBox extends LitElement {
           this._inputEl.style.height = `${minTextareaHeight}px`;
         }
       }
-      this._scrollToBottom();
-      requestAnimationFrame(() => this._scrollToBottom());
+      this._scheduleAutoScroll();
     }, 0);
   }
 
@@ -2571,6 +2634,7 @@ export class ChatBox extends LitElement {
       this._loadingMore = false;
       this._fetchingMore = false;
       this._userTouchingMessages = false;
+      this._cancelPendingAutoScroll();
       if (
         this._messagesContainerEl &&
         this._messagesContainerEl.scrollTop > 0
@@ -2661,7 +2725,7 @@ export class ChatBox extends LitElement {
 
     if (this._inputAreaEl && this._contentEl && !this._inputResizeObserver) {
       this._inputResizeObserver = new ResizeObserver(([entry]) => {
-        this._inputAreaHeight = entry.contentRect.height + 8;
+        this._inputAreaHeight = entry.contentRect.height + typingSlotPaddingPx;
         if (this._stuckToBottom && !this._userTouchingMessages) {
           this._scrollToBottom();
         }
@@ -2761,23 +2825,17 @@ export class ChatBox extends LitElement {
 
     const isInitial = this._initialLoad || this.isLoading;
     if (this._loadingMore && this._messagesContainerEl) {
+      this._cancelPendingAutoScroll();
       this._messagesContainerEl.scrollTop =
         this._messagesContainerEl.scrollHeight - this._prevScrollHeight;
+      this._lastProgrammaticScrollTop = this._messagesContainerEl.scrollTop;
       this._loadingMore = false;
       if (this._fetchingMore) this._fetchingMore = false;
     } else if (
       (this._stuckToBottom || this._initialLoad) && !this._userTouchingMessages
     ) {
       const wasInitialLoad = this._initialLoad;
-      this._scrollToBottom();
-      requestAnimationFrame(() => {
-        if (
-          !this._userTouchingMessages &&
-          (this._stuckToBottom || wasInitialLoad)
-        ) {
-          this._scrollToBottom();
-        }
-      });
+      this._scheduleAutoScroll(wasInitialLoad);
       if (this.messages.length > 0 && !this.isLoading && !this.isSyncing) {
         this._initialLoad = false;
       }
@@ -2828,12 +2886,11 @@ export class ChatBox extends LitElement {
     const isDark = this._effectiveDark;
     const { customColors } = this;
     const allMsgs = this._effectiveMessages();
-    const timeline = timelineWithTransientEvents(
+    const timeline = buildTimeline(
       allMsgs,
       this.activeSpinners,
       this.activeProgress,
       this.activeStreams,
-      this.typingUsers,
     );
     const quickReplyEntryId = activeQuickReplyEntryId(
       timeline,
@@ -3235,6 +3292,8 @@ export class ChatBox extends LitElement {
             @touchstart="${this._onMessagesTouchStart}"
             @touchend="${this._onMessagesTouchEnd}"
             @touchcancel="${this._onMessagesTouchEnd}"
+            @wheel="${this._onMessagesWheel}"
+            @pointerdown="${this._onMessagesPointerDown}"
             style="${messageContainerStyle(isDark, customColors)}"
           >
           <div
@@ -3360,6 +3419,11 @@ export class ChatBox extends LitElement {
           data-input-area
           style="position:absolute;bottom:0;left:0;right:0;z-index:10"
         >
+          ${renderTypingIndicatorOverlay(
+            this.typingUsers,
+            isDark,
+            customColors,
+          )}
           ${reactionPreview
             ? renderReactionPreviewBar({
               emoji: reactionPreview.emoji,
@@ -3892,7 +3956,7 @@ export class ChatBox extends LitElement {
       );
     }
     if (entry.kind === "typing") {
-      return renderTypingIndicatorEntry(this.typingUsers, isDark);
+      return nothing;
     }
     const streamMsg: AbstracChatMessage = {
       id: entry.stream.elementId,

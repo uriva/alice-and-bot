@@ -1,9 +1,19 @@
 import { html, LitElement } from "lit";
 
+const typingFadeInKeyframes =
+  `@keyframes typingFadeIn{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:translateY(0)}}`;
+
 const typingIndicatorStyle = (isDark: boolean) =>
-  `padding:0 8px 6px 44px;color:${
-    isDark ? "#cbd5e1" : "#475569"
-  };font-size:12px`;
+  `display:inline-flex;align-items:center;max-width:100%;box-sizing:border-box;padding:2px 10px;border-radius:999px;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${
+    isDark ? "#b8b2a6" : "#57534a"
+  };background:${
+    isDark ? "rgba(20,20,18,0.88)" : "rgba(246,244,238,0.9)"
+  };border:1px solid ${
+    isDark ? "rgba(255,255,255,0.08)" : "rgba(24,23,21,0.08)"
+  };backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:typingFadeIn 140ms ease-out`;
+
+const typingDotsStyle =
+  "display:inline-block;width:18px;letter-spacing:2px;flex-shrink:0";
 
 const typingLabel = (names: string[]) =>
   names.length === 1
@@ -37,6 +47,8 @@ export class ChatTypingIndicator extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    this.style.display = "inline-flex";
+    this.style.maxWidth = "100%";
     this._interval = globalThis.setInterval(() => {
       this._dots = (this._dots + 1) % 4;
     }, 400) as unknown as number;
@@ -49,11 +61,13 @@ export class ChatTypingIndicator extends LitElement {
 
   override render() {
     return html`
+      <style>
+      ${typingFadeInKeyframes}
+      </style>
       <div style="${typingIndicatorStyle(this.isDark)}">
         ${typingLabel(
           this.names,
-        )}<span style="display:inline-block;width:18px;letter-spacing:2px"
-        >${".".repeat(this._dots)}</span>
+        )}<span style="${typingDotsStyle}">${".".repeat(this._dots)}</span>
       </div>
     `;
   }
