@@ -27,11 +27,32 @@ export const isValidCredentials = (value: unknown): value is Credentials =>
     (typeof value.privatePqEncryptKey === "string" &&
       value.privatePqEncryptKey.length > 0));
 
+const storedPublicSignKey = (existingStored: string): string | null => {
+  try {
+    const parsed: unknown = JSON.parse(existingStored);
+    return typeof parsed === "object" &&
+        parsed !== null &&
+        "publicSignKey" in parsed &&
+        typeof parsed.publicSignKey === "string"
+      ? parsed.publicSignKey
+      : null;
+  } catch {
+    return null;
+  }
+};
+
 export const shouldOverwriteCredentials = (
   existingStored: string | null,
   confirmFn: (message: string) => boolean = (msg) => globalThis.confirm(msg),
+  incomingPublicSignKey?: string,
 ): boolean => {
   if (!existingStored) return true;
+  if (
+    incomingPublicSignKey &&
+    storedPublicSignKey(existingStored) === incomingPublicSignKey
+  ) {
+    return true;
+  }
   return confirmFn(
     "You already have an identity on this device. Importing this transfer link will permanently replace it. Continue?",
   );

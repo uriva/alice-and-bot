@@ -538,3 +538,13 @@ Deno.test("connected-chat dispatches optimistic rename before network and reconc
 
   assertEquals(code.includes("notifyOptimisticConversationPreview("), true);
 });
+
+Deno.test("connected-chat surfaces key decryption errors instead of spinning forever and wires import-identity-success in landing chat", async () => {
+  const connectedChatCode = await Deno.readTextFile(
+    "./lit/components/connected-chat.ts",
+  );
+  const landingChatCode = await Deno.readTextFile("./landing/src/chat.ts");
+  assertEquals(connectedChatCode.includes("keyDecryptErrorHtml"), true);
+  assertEquals(connectedChatCode.includes("isMissingPqKeyError"), true);
+  assertEquals(landingChatCode.includes("@import-identity-success"), true);
+});

@@ -97,4 +97,31 @@ Deno.test("isValidCredentials and shouldOverwriteCredentials guard against silen
     shouldOverwriteCredentials('{"publicSignKey":"existing"}', () => true),
     true,
   );
+
+  // Same publicSignKey (e.g. syncing updated PQ keys for the same identity) -> allow without destructive warning
+  assertEquals(
+    shouldOverwriteCredentials(
+      '{"publicSignKey":"existing"}',
+      () => {
+        throw new Error("Should not prompt for same-identity upgrade");
+      },
+      "existing",
+    ),
+    true,
+  );
+
+  // Different publicSignKey -> still prompt to prevent identity fixation
+  const diffPrompts: string[] = [];
+  assertEquals(
+    shouldOverwriteCredentials(
+      '{"publicSignKey":"existing"}',
+      (msg) => {
+        diffPrompts.push(msg);
+        return false;
+      },
+      "different",
+    ),
+    false,
+  );
+  assertEquals(diffPrompts.length, 1);
 });

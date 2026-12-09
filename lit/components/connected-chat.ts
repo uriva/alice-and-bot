@@ -342,13 +342,14 @@ const sidebarHoverStyles = `
   .alice-sidebar-desktop .alice-sidebar-item .alice-sidebar-rename-btn:hover { opacity: 1; }
 `;
 
-const sameCredentials = (
+export const sameCredentials = (
   a: Credentials | null,
   b: Credentials | null,
 ): boolean =>
   a === b || !!a && !!b && a.publicSignKey === b.publicSignKey &&
     a.privateSignKey === b.privateSignKey &&
-    a.privateEncryptKey === b.privateEncryptKey;
+    a.privateEncryptKey === b.privateEncryptKey &&
+    a.privatePqEncryptKey === b.privatePqEncryptKey;
 
 type ReactionMsg = DecipheredMessage & {
   type: "reaction";
@@ -666,6 +667,91 @@ const notFoundHtml = (customColors?: CustomColors, isDark?: boolean) =>
     </div>
   `;
 
+const missingPqKeyErrorMarker = "Missing PQ private key";
+
+export const isMissingPqKeyError = (error: unknown): boolean =>
+  error instanceof Error && error.message.includes(missingPqKeyErrorMarker);
+
+const keyDecryptErrorContainerStyle = (
+  customColors?: CustomColors,
+  isDark?: boolean,
+) =>
+  `display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;width:100%;padding:24px;box-sizing:border-box;text-align:center;color:${
+    customColors?.text ?? (isDark ? "#d4d4d8" : "#4b5563")
+  };background:${
+    customColors?.background ?? (isDark ? "#111" : "#f9fafb")
+  };font-family:sans-serif`;
+
+const keyDecryptErrorActionsStyle =
+  "display:flex;gap:0.75rem;margin-top:1.5rem;flex-wrap:wrap;justify-content:center";
+
+const keyDecryptPrimaryButtonStyle = (
+  customColors?: CustomColors,
+  isDark?: boolean,
+) =>
+  `padding:0.55rem 1.1rem;background:${
+    customColors?.primary ?? (isDark ? "#f3f1ea" : "#1a1a1a")
+  };color:${
+    customColors?.primary ? "#ffffff" : isDark ? "#181715" : "#ffffff"
+  };border-radius:0.5rem;border:none;cursor:pointer;font-weight:500;font-size:0.9rem`;
+
+const keyDecryptSecondaryButtonStyle = (isDark?: boolean) =>
+  `padding:0.55rem 1.1rem;background:transparent;color:${
+    isDark ? "#d4d4d8" : "#374151"
+  };border-radius:0.5rem;border:1px solid ${
+    isDark ? "#3f3f46" : "#d1d5db"
+  };cursor:pointer;font-weight:500;font-size:0.9rem`;
+
+const keyDecryptErrorHtml = (
+  error: Error,
+  onImportIdentity: () => void,
+  onClose: (() => void) | undefined,
+  customColors?: CustomColors,
+  isDark?: boolean,
+) => {
+  const missingPq = isMissingPqKeyError(error);
+  const title = missingPq
+    ? "Missing Encryption Key on This Device"
+    : "Unable to Decrypt Conversation";
+  const body = missingPq
+    ? "This conversation uses post-quantum encryption enabled on another device. Import your updated identity from that device to read it."
+    : "The encryption key for this conversation could not be decrypted with the credentials on this device.";
+  return html`
+    <div
+      data-testid="conversation-key-decrypt-error"
+      style="${keyDecryptErrorContainerStyle(customColors, isDark)}"
+    >
+      <div style="font-size:2.75rem;margin-bottom:0.85rem">&#128274;</div>
+      <div style="font-size:1.15rem;font-weight:600;margin-bottom:0.5rem">
+        ${title}
+      </div>
+      <div style="font-size:0.9rem;max-width:420px;line-height:1.5;opacity:0.85">
+        ${body}
+      </div>
+      <div style="${keyDecryptErrorActionsStyle}">
+        <button
+          type="button"
+          @click="${onImportIdentity}"
+          style="${keyDecryptPrimaryButtonStyle(customColors, isDark)}"
+        >
+          Import Updated Identity
+        </button>
+        ${onClose
+          ? html`
+            <button
+              type="button"
+              @click="${onClose}"
+              style="${keyDecryptSecondaryButtonStyle(isDark)}"
+            >
+              Go Back
+            </button>
+          `
+          : nothing}
+      </div>
+    </div>
+  `;
+};
+
 const accessDeniedHtml = (
   onClose: (() => void) | undefined,
   customColors?: CustomColors,
@@ -881,6 +967,7 @@ export class ConnectedChat extends LitElement {
   private _ephemeralStreams: EphemeralStreamEvent[] = [];
   private _uiElements: UiElement[] = [];
   private _hasAccess = true;
+  private _keyDecryptError: Error | null = null;
   private _convNotFound = false;
   private _conversationTitle = "";
   private _isGroupChat = false;
@@ -1066,6 +1153,7 @@ export class ConnectedChat extends LitElement {
     this._uiElements = [];
     this._typingNames = [];
     this._hasAccess = true;
+    this._keyDecryptError = null;
     this._convNotFound = false;
     this._conversationTitle = "";
     this._subscribedConversationId = "";
@@ -1411,6 +1499,7 @@ export class ConnectedChat extends LitElement {
         this.credentials,
         (key) => {
           const resolved = nextConversationKey(this._conversationKey, key);
+          if (resolved) this._keyDecryptError = null;
           if (resolved === this._lastMessageSubscriptionKey) return;
           this._lastMessageSubscriptionKey = resolved;
           this._conversationKey = resolved;
@@ -1422,6 +1511,13 @@ export class ConnectedChat extends LitElement {
             this._hasAccess = hasAccess;
             this.requestUpdate();
           }
+        },
+        (error) => {
+          if (this._conversationKey) return;
+          this._keyDecryptError = error instanceof Error
+            ? error
+            : new Error(String(error));
+          this.requestUpdate();
         },
       ),
     );
@@ -2436,6 +2532,15 @@ export class ConnectedChat extends LitElement {
     }
     if (!this._hasAccess) {
       return accessDeniedHtml(
+        this.onClose ?? this.onBack,
+        this.customColors,
+        isDark,
+      );
+    }
+    if (this._keyDecryptError && !this._conversationKey) {
+      return keyDecryptErrorHtml(
+        this._keyDecryptError,
+        this._handleImportIdentity,
         this.onClose ?? this.onBack,
         this.customColors,
         isDark,

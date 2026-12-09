@@ -27,7 +27,11 @@ import {
   generateSymmetricKey,
   sign,
 } from "../../protocol/src/crypto.ts";
-import { msgToStr } from "../../protocol/src/clientApi.ts";
+import { encryptPq, generatePqKeyPair } from "../../protocol/src/pqCrypto.ts";
+import {
+  type EncryptedConversationKey,
+  msgToStr,
+} from "../../protocol/src/clientApi.ts";
 import { createMemoryPushKeyStore } from "../../protocol/src/pushKeyStore.ts";
 
 type TypingState = {
@@ -1322,4 +1326,96 @@ Deno.test("focus catch-up syncs messages silently without flashing isSyncing", a
   assertEquals(snapshots.at(-1)?.isSyncing, false);
 
   stream.unsubscribe();
+});
+
+Deno.test("makeSubscribeConversationKey surfaces missing PQ key decryption error via onError instead of hanging", async () => {
+  const keyStore = createMemoryPushKeyStore();
+  const [signPair, encPair] = await Promise.all([
+    generateKeyPair("sign"),
+    generateKeyPair("encrypt"),
+  ]);
+  const rsaOnlyCredentials = {
+    publicSignKey: signPair.publicKey,
+    privateSignKey: signPair.privateKey,
+    privateEncryptKey: encPair.privateKey,
+  };
+  const pqPair = generatePqKeyPair();
+  const symKey = await generateSymmetricKey();
+  const pqEncryptedKey = await encryptPq(pqPair.publicKey, symKey);
+  const conversationId = crypto.randomUUID();
+
+  const subscribeKey = makeSubscribeConversationKey({
+    subscribeQuery: (_creds, _query, cb) => {
+      queueMicrotask(() => cb({ data: { keys: [{ key: pqEncryptedKey }] } }));
+      return () => {};
+    },
+    keyStore,
+    canFetchDirect: () => false,
+  });
+
+  const keys: (string | null)[] = [];
+  const errors: unknown[] = [];
+  const unsub = subscribeKey(
+    conversationId,
+    rsaOnlyCredentials,
+    (k) => keys.push(k),
+    undefined,
+    (err) => errors.push(err),
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+  unsub();
+
+  assertEquals(keys, []);
+  assertEquals(errors.length, 1);
+  assertEquals(
+    errors[0] instanceof Error &&
+      errors[0].message.includes("Missing PQ private key"),
+    true,
+  );
+});
+
+Deno.test("makeSubscribeConversationKey ignores subsequent decrypt errors after key has already resolved", async () => {
+  const keyStore = createMemoryPushKeyStore();
+  const [signPair, encPair] = await Promise.all([
+    generateKeyPair("sign"),
+    generateKeyPair("encrypt"),
+  ]);
+  const credentials = {
+    publicSignKey: signPair.publicKey,
+    privateSignKey: signPair.privateKey,
+    privateEncryptKey: encPair.privateKey,
+  };
+  const symKey = await generateSymmetricKey();
+  const conversationId = crypto.randomUUID();
+  await keyStore.setConversationKey(conversationId, symKey);
+
+  let pushLiveRow!: (key: EncryptedConversationKey) => void;
+  const subscribeKey = makeSubscribeConversationKey({
+    subscribeQuery: (_creds, _query, cb) => {
+      pushLiveRow = (key) => cb({ data: { keys: [{ key }] } });
+      return () => {};
+    },
+    keyStore,
+    canFetchDirect: () => false,
+  });
+
+  const keys: (string | null)[] = [];
+  const errors: unknown[] = [];
+  const unsub = subscribeKey(
+    conversationId,
+    credentials,
+    (k) => keys.push(k),
+    undefined,
+    (err) => errors.push(err),
+  );
+
+  await new Promise((r) => setTimeout(r, 20));
+  const pqPair = generatePqKeyPair();
+  pushLiveRow(await encryptPq(pqPair.publicKey, symKey));
+  await new Promise((r) => setTimeout(r, 20));
+  unsub();
+
+  assertEquals(keys, [symKey]);
+  assertEquals(errors, []);
 });

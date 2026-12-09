@@ -148,12 +148,14 @@ export const decryptKeySafely = (
   decrypt: () => Promise<string>,
   onChange: (key: string | null) => void,
   report: (eventName: string) => void,
+  onError?: (error: unknown) => void,
 ): Promise<void> =>
   decrypt()
     .then(onChange)
     .catch((error) => {
       console.error("Failed to decrypt conversation key", error);
       report("conversation_key_decrypt_failed");
+      onError?.(error);
     });
 
 export const conversationKeyQuery = (
@@ -290,6 +292,7 @@ export const makeSubscribeConversationKey = ({
   credentials: Credentials,
   onChange: (key: string | null) => void,
   onAccessChange?: (hasAccess: boolean) => void,
+  onError?: (error: unknown) => void,
 ): () => void => {
   registerCredentials(credentials);
   const { publicSignKey } = credentials;
@@ -357,6 +360,10 @@ export const makeSubscribeConversationKey = ({
         onChange(decryptedKey);
       },
       reportError,
+      (error) => {
+        if (state.cancelled || state.resolved) return;
+        onError?.(error);
+      },
     );
   };
 

@@ -1640,7 +1640,13 @@ const handleTransferImport = async () => {
       throw new Error("Invalid transfer credentials");
     }
     const existingStored = localStorage.getItem("alicebot_credentials");
-    if (!shouldOverwriteCredentials(existingStored)) {
+    if (
+      !shouldOverwriteCredentials(
+        existingStored,
+        undefined,
+        creds.publicSignKey,
+      )
+    ) {
       transferImportInFlight = false;
       credentialsChecked = true;
       showToast("Identity import cancelled");
@@ -7056,6 +7062,18 @@ const chatPanelTemplate = () => {
             writeCachedConversations(credentials.publicSignKey, conversations);
           }
           rerenderChat();
+        }
+      }}"
+      @import-identity-success="${(e: Event) => {
+        const detail = e instanceof CustomEvent ? e.detail : undefined;
+        const imported = detail?.credentials;
+        if (isValidCredentials(imported)) {
+          localStorage.setItem(
+            "alicebot_credentials",
+            JSON.stringify(imported),
+          );
+          setCredentials_(imported);
+          showToast("Credentials imported", "success");
         }
       }}"
     ></alice-connected-chat>
