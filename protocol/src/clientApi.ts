@@ -377,10 +377,10 @@ const isEncryptedConversationKey = (
   value: unknown,
 ): value is EncryptedConversationKey => typeof value === "string";
 
-export const getConversationKey = async (
+const fetchEncryptedConversationKey = async (
   creds: Credentials,
   convo: string,
-): Promise<string> => {
+): Promise<EncryptedConversationKey | null> => {
   registerCredentials(creds);
   const signed = (await canSignWithPrivateKey(creds.privateSignKey))
     ? await buildSignedRequest(creds, "conversationKey", {
@@ -397,15 +397,21 @@ export const getConversationKey = async (
         : {}),
     },
   });
-  if (
-    "error" in result || !isEncryptedConversationKey(result.conversationKey)
-  ) {
+  return "error" in result ||
+      !isEncryptedConversationKey(result.conversationKey)
+    ? null
+    : result.conversationKey;
+};
+
+export const getConversationKey = async (
+  creds: Credentials,
+  convo: string,
+): Promise<string> => {
+  const encryptedKey = await fetchEncryptedConversationKey(creds, convo);
+  if (!encryptedKey) {
     throw new Error("No keys found for conversation");
   }
-  const decryptedKey = await unwrapConversationKey(
-    creds,
-    result.conversationKey,
-  );
+  const decryptedKey = await unwrapConversationKey(creds, encryptedKey);
   registerConversationKeyCredentials(decryptedKey, creds);
   return decryptedKey;
 };
@@ -923,6 +929,52 @@ export const upgradeCredentialsToPq = async (
     credentials: { ...updated, privatePqEncryptKey: pair.privateKey },
     publicPqEncryptKey: pair.publicKey,
   };
+};
+
+export const rewrapConversationKey = async ({
+  conversationId,
+  credentials,
+  currentEncryptedKey,
+}: {
+  conversationId: string;
+  credentials: Credentials;
+  currentEncryptedKey?: EncryptedConversationKey;
+}): Promise<
+  | { success: true; alreadyPq: boolean }
+  | {
+    success: false;
+    error: "missing-pq-key" | "not-found" | "invalid-auth" | "invalid-key";
+  }
+> => {
+  const pqPrivateKey = isPqPrivateKey(credentials.privatePqEncryptKey)
+    ? credentials.privatePqEncryptKey
+    : isPqPrivateKey(credentials.privateEncryptKey)
+    ? credentials.privateEncryptKey
+    : undefined;
+  if (!pqPrivateKey) {
+    return { success: false, error: "missing-pq-key" };
+  }
+  const existingKey = currentEncryptedKey ??
+    await fetchEncryptedConversationKey(credentials, conversationId);
+  if (!existingKey) {
+    return { success: false, error: "not-found" };
+  }
+  if (isPqCiphertext(existingKey)) {
+    return { success: true, alreadyPq: true };
+  }
+  const symmetricKey = await unwrapConversationKey(credentials, existingKey);
+  const encryptedConversationKey = await encryptPq(
+    derivePqPublicKey(pqPrivateKey),
+    symmetricKey,
+  );
+  const res = await apiClient({
+    endpoint: "rewrapConversationKey",
+    payload: await buildSignedRequest(credentials, "rewrapConversationKey", {
+      conversationId,
+      encryptedConversationKey,
+    }),
+  });
+  return res.success ? { success: true, alreadyPq: false } : res;
 };
 
 export const renameConversation = async ({

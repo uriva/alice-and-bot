@@ -8,11 +8,15 @@ import {
   shortIdFromPublicSignKey,
   shortIdLength,
 } from "../../protocol/src/shortId.ts";
-import type { EncryptedMessage } from "../../protocol/src/clientApi.ts";
+import type {
+  EncryptedConversationKey,
+  EncryptedMessage,
+} from "../../protocol/src/clientApi.ts";
 import type { EncryptedSymmetric } from "../../protocol/src/crypto.ts";
 import { type BackendApiImpl, backendApiSchema } from "./api.ts";
 import { issueNonceHelper, verifyAuthToken } from "./auth.ts";
 import {
+  cacheConversationKey,
   getCachedConversation,
   getCachedConversationKey,
   getCachedIdentitiesByPublicSignKeys,
@@ -114,16 +118,27 @@ const resolveAvailableAlias = async (
 
 const pqPublicKeyPrefix = "pq1:";
 const pqPublicKeyByteLength = 1216;
+const pqCiphertextMinByteLength = 1120 + 12 + 16;
 const base64FormatPattern = /^[A-Za-z0-9+/]+={0,2}$/;
 
-const isValidPqPublicKeyFormat = (value: string): boolean => {
-  if (!value.startsWith(pqPublicKeyPrefix)) return false;
+const decodedPqPayloadByteLength = (value: string): number | null => {
+  if (!value.startsWith(pqPublicKeyPrefix)) return null;
   const body = value.slice(pqPublicKeyPrefix.length);
   if (!body || body.length % 4 !== 0 || !base64FormatPattern.test(body)) {
-    return false;
+    return null;
   }
   const padding = body.endsWith("==") ? 2 : body.endsWith("=") ? 1 : 0;
-  return (body.length / 4) * 3 - padding === pqPublicKeyByteLength;
+  return (body.length / 4) * 3 - padding;
+};
+
+const isValidPqPublicKeyFormat = (value: string): boolean =>
+  decodedPqPayloadByteLength(value) === pqPublicKeyByteLength;
+
+const isValidPqCiphertextFormat = (
+  value: string,
+): value is EncryptedConversationKey => {
+  const byteLength = decodedPqPayloadByteLength(value);
+  return byteLength !== null && byteLength >= pqCiphertextMinByteLength;
 };
 
 const isMissingSchemaAttrError = (err: unknown): boolean =>
@@ -825,6 +840,42 @@ export const endpoints: BackendApiImpl = {
         tx.identities[identity.id].update({ publicPqEncryptKey }),
       );
       invalidateIdentity(publicSignKey);
+      return { success: true };
+    },
+    rewrapConversationKey: async (
+      { payload, publicSignKey, nonce, authToken },
+    ) => {
+      const authOk = await verifyAuthToken({
+        action: "rewrapConversationKey",
+        payload,
+        publicSignKey,
+        nonce,
+        authToken,
+      });
+      if (!authOk) return { success: false, error: "invalid-auth" };
+      const { conversationId, encryptedConversationKey } = payload;
+      if (!isValidPqCiphertextFormat(encryptedConversationKey)) {
+        return { success: false, error: "invalid-key" };
+      }
+      const { identities } = await query({
+        identities: {
+          $: { where: { publicSignKey } },
+          keys: { $: { where: { conversation: conversationId } } },
+        },
+      });
+      const keyRow = identities[0]?.keys?.[0];
+      if (!keyRow) {
+        return { success: false, error: "not-found" };
+      }
+      await transact(
+        tx.keys[keyRow.id].update({ key: encryptedConversationKey }),
+      );
+      cacheConversationKey(
+        publicSignKey,
+        conversationId,
+        encryptedConversationKey,
+      );
+      invalidateConversation(conversationId);
       return { success: true };
     },
     setPriceTag: async ({ payload, publicSignKey, nonce, authToken }) => {

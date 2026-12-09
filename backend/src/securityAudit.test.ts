@@ -16,6 +16,7 @@ import {
   instantAppId,
   type InternalMessage,
   msgToStr,
+  unwrapConversationKey,
   type WebhookUpdate,
 } from "../../protocol/src/clientApi.ts";
 import {
@@ -25,7 +26,11 @@ import {
   generateSymmetricKey,
   sign,
 } from "../../protocol/src/crypto.ts";
-import { generatePqKeyPair } from "../../protocol/src/pqCrypto.ts";
+import {
+  encryptPq,
+  generatePqKeyPair,
+  isPqCiphertext,
+} from "../../protocol/src/pqCrypto.ts";
 import {
   instantEmailFromPublicSignKey,
   registerCredentials,
@@ -1832,4 +1837,113 @@ Deno.test("setPqEncryptKey enforces signed auth, validates PQ key format, and re
   });
 
   await transact(tx.identities[user.identityId].delete());
+});
+
+Deno.test("rewrapConversationKey enforces signed auth, PQ ciphertext format, participant ownership, and updates cached key", async () => {
+  const [alice, stranger] = await Promise.all([
+    makeTestIdentity("RewrapAlice"),
+    makeTestIdentity("RewrapStranger"),
+  ]);
+  const convId = id();
+  const keyId = id();
+  const symKey = await generateSymmetricKey();
+  const rsaWrappedKey = await encryptAsymmetric(alice.publicEncryptKey, symKey);
+  const pq = generatePqKeyPair();
+  const pqWrappedKey = await encryptPq(pq.publicKey, symKey);
+
+  await transact([
+    tx.conversations[convId].update({ title: "Rewrap Test" }).link({
+      participants: [alice.identityId],
+    }),
+    tx.keys[keyId].update({ key: rsaWrappedKey }).link({
+      conversation: convId,
+      owner: alice.identityId,
+    }),
+  ]);
+
+  const initialAuth = await signAuthPayload(alice.creds, "conversationKey", {
+    conversationId: convId,
+  });
+  const initialKeyRes = await endpoints.handlers.conversationKey({
+    conversationId: convId,
+    publicSignKey: alice.creds.publicSignKey,
+    auth: { nonce: initialAuth.nonce, authToken: initialAuth.authToken },
+  });
+  assertEquals(initialKeyRes, { conversationKey: rsaWrappedKey });
+
+  const badAuth = await endpoints.handlers.rewrapConversationKey({
+    payload: { conversationId: convId, encryptedConversationKey: pqWrappedKey },
+    publicSignKey: alice.creds.publicSignKey,
+    nonce: "bad",
+    authToken: "forged",
+  });
+  assertEquals(badAuth, { success: false, error: "invalid-auth" });
+
+  const badKeys = [
+    rsaWrappedKey,
+    "pq1:short",
+    "pq1:!!!not-base64!!!",
+    pq.publicKey.slice(0, 40),
+  ];
+  await Promise.all(
+    badKeys.map(async (badKey) => {
+      const signed = await signAuthPayload(
+        alice.creds,
+        "rewrapConversationKey",
+        {
+          conversationId: convId,
+          encryptedConversationKey: badKey,
+        },
+      );
+      assertEquals(await endpoints.handlers.rewrapConversationKey(signed), {
+        success: false,
+        error: "invalid-key",
+      });
+    }),
+  );
+
+  const strangerSigned = await signAuthPayload(
+    stranger.creds,
+    "rewrapConversationKey",
+    { conversationId: convId, encryptedConversationKey: pqWrappedKey },
+  );
+  assertEquals(await endpoints.handlers.rewrapConversationKey(strangerSigned), {
+    success: false,
+    error: "not-found",
+  });
+
+  const validSigned = await signAuthPayload(
+    alice.creds,
+    "rewrapConversationKey",
+    { conversationId: convId, encryptedConversationKey: pqWrappedKey },
+  );
+  assertEquals(await endpoints.handlers.rewrapConversationKey(validSigned), {
+    success: true,
+  });
+
+  const updatedAuth = await signAuthPayload(alice.creds, "conversationKey", {
+    conversationId: convId,
+  });
+  const updatedKeyRes = await endpoints.handlers.conversationKey({
+    conversationId: convId,
+    publicSignKey: alice.creds.publicSignKey,
+    auth: { nonce: updatedAuth.nonce, authToken: updatedAuth.authToken },
+  });
+  assertEquals(updatedKeyRes, { conversationKey: pqWrappedKey });
+  assert(
+    "conversationKey" in updatedKeyRes &&
+      isPqCiphertext(updatedKeyRes.conversationKey),
+  );
+  const unwrapped = await unwrapConversationKey(
+    { privateEncryptKey: "", privatePqEncryptKey: pq.privateKey },
+    pqWrappedKey,
+  );
+  assertEquals(unwrapped, symKey);
+
+  await transact([
+    tx.keys[keyId].delete(),
+    tx.conversations[convId].delete(),
+    tx.identities[alice.identityId].delete(),
+    tx.identities[stranger.identityId].delete(),
+  ]);
 });

@@ -54,6 +54,7 @@ export {
   parseChatWithUrl,
   renameConversation,
   resolveHandle,
+  rewrapConversationKey,
   sendMessage,
   sendMessageWithKey,
   setAlias,
