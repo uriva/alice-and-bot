@@ -706,6 +706,30 @@ test.describe("Chat (full encryption pipeline)", () => {
       { timeout: 15_000 },
     );
     await page.locator(tid("menu-button")).click();
+    const menuContainer = page.locator(tid("menu-container"));
+    await expect(menuContainer).toBeVisible();
+    const menuHitCheck = await page.evaluate(() => {
+      const menu = document.querySelector<HTMLElement>(
+        '[data-testid="menu-container"]',
+      )!;
+      const titleBar = document.querySelector<HTMLElement>(
+        '[data-testid="title-bar"]',
+      )!;
+      const menuRect = menu.getBoundingClientRect();
+      const titleRect = titleBar.getBoundingClientRect();
+      const probeX = menuRect.left + menuRect.width / 2;
+      const probeY = menuRect.top + menuRect.height / 2;
+      const hitEl = document.elementFromPoint(probeX, probeY);
+      return {
+        titleOverflow: getComputedStyle(titleBar).overflow,
+        menuBottom: menuRect.bottom,
+        titleBottom: titleRect.bottom,
+        menuContainsHit: Boolean(hitEl && menu.contains(hitEl)),
+      };
+    });
+    expect(menuHitCheck.titleOverflow).toBe("visible");
+    expect(menuHitCheck.menuBottom).toBeGreaterThan(menuHitCheck.titleBottom);
+    expect(menuHitCheck.menuContainsHit).toBe(true);
     await expect(page.locator(tid("menu-rename-chat"))).toHaveCount(0);
     await page.locator(tid("title-text")).click();
     const renameInput = page.locator(tid("rename-conversation-input"));

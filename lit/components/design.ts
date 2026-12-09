@@ -208,14 +208,14 @@ export const shouldShowName = (
 
 export const titleStyle = (isDark: boolean, custom?: CustomColors) => {
   if (custom?.headerBackground) {
-    return `display:flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;overflow:hidden;font-weight:600;padding:13px 0;font-size:15px;letter-spacing:-0.01em;background:${custom.headerBackground};color:${
+    return `display:flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;font-weight:600;padding:13px 0;font-size:15px;letter-spacing:-0.01em;background:${custom.headerBackground};color:${
       isLightColor(custom.headerBackground, isDark) ? "#222" : "#fff"
     };transition:background 0.2s,color 0.2s`;
   }
   const bg = isDark ? "#141412" : "#faf9f5";
   const fg = isDark ? "#f3f1ea" : "#181715";
   const border = isDark ? "rgba(255,255,255,0.07)" : "rgba(24,23,21,0.08)";
-  return `display:flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;overflow:hidden;font-weight:600;padding:13px 0;font-size:15px;letter-spacing:-0.01em;background:${bg};color:${fg};border-bottom:1px solid ${border};transition:background 0.2s,color 0.2s,border-color 0.2s`;
+  return `display:flex;align-items:center;justify-content:center;width:100%;max-width:100%;box-sizing:border-box;font-weight:600;padding:13px 0;font-size:15px;letter-spacing:-0.01em;background:${bg};color:${fg};border-bottom:1px solid ${border};transition:background 0.2s,color 0.2s,border-color 0.2s`;
 };
 
 export const emptySuggestionsWrapStyle =

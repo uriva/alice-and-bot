@@ -55,6 +55,19 @@ Deno.test("chat header uses clean neutral surface even with custom primary and s
   assertMatch(customHeaderCss, /color:#fff/);
 });
 
+Deno.test("titleStyle does not clip dropdown menus rendered inside the header", () => {
+  const cases = [
+    titleStyle(false),
+    titleStyle(true),
+    titleStyle(false, { headerBackground: "#181715" }),
+    titleStyle(true, { headerBackground: "#faf9f5" }),
+  ];
+  cases.forEach((css) => {
+    assertFalse(css.includes("overflow:hidden"));
+    assertFalse(css.includes("overflow-y:hidden"));
+  });
+});
+
 Deno.test("avatar palette avoids harsh green hues", () => {
   const sampleColors = ["alice", "bob", "coder", "qa", "deploy", "ops"].map(
     (name) => avatarColor(name, false),

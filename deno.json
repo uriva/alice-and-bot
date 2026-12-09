@@ -83,7 +83,7 @@
   },
   "license": "MIT",
   "name": "@alice-and-bot/core",
-  "version": "1.0.111",
+  "version": "1.0.112",
   "publish": {
     "include": [
       "README.md",

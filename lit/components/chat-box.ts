@@ -3117,7 +3117,7 @@ export class ChatBox extends LitElement {
               <div
                 style="${contentMaxWidthStyle(customColors)
                   ? contentMaxWidthStyle(customColors) + ";"
-                  : ""}width:100%;display:flex;align-items:center;padding:0 ${this
+                  : ""}width:100%;box-sizing:border-box;min-width:0;display:flex;align-items:center;padding:0 ${this
                     .onClose || this.onBack
                   ? "16px"
                   : "44px"} 0 16px"
