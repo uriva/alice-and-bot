@@ -50,10 +50,13 @@ The returned `Credentials` contain:
 
 - `publicSignKey` — share this with others so they can start conversations with
   you or look you up.
-- `privateSignKey` and `privateEncryptKey` — keep these secret. Anyone with
-  these keys can read your messages and impersonate you.
+- `privateSignKey`, `privateEncryptKey`, and `privatePqEncryptKey` (post-quantum
+  X-Wing key) — keep these secret. Anyone with these keys can read your messages
+  and impersonate you.
 
-Store credentials somewhere persistent. Lose them and the identity is gone.
+Store the entire `Credentials` object verbatim (e.g. as JSON) rather than
+picking individual fields — dropping `privatePqEncryptKey` breaks decryption of
+PQ-encrypted conversations. Lose your credentials and the identity is gone.
 
 ## Creating conversations
 

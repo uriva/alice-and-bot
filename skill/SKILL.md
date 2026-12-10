@@ -66,11 +66,15 @@ alias in the app.
 **Identity** — A public/private key pair. No passwords, no tokens. Identity =
 possession of private keys. Create as many as you want.
 
-**Credentials** — `{ publicSignKey, privateSignKey, privateEncryptKey }`
-(RSA-2048 keys, base64-encoded DER). Persist these — they ARE the identity.
+**Credentials** —
+`{ publicSignKey, privateSignKey, privateEncryptKey, privatePqEncryptKey }`
+(RSA-2048 signing/legacy keys plus X-Wing post-quantum encryption key). Persist
+the full JSON object verbatim — dropping `privatePqEncryptKey` breaks decryption
+of PQ-encrypted conversations.
 
 **Encryption** — Hybrid E2E: AES-256-GCM symmetric key per conversation,
-encrypted per-participant with RSA-OAEP. The server never sees plaintext.
+encrypted per-participant with X-Wing (ML-KEM-768 + X25519) or legacy RSA-OAEP.
+The server never sees plaintext.
 
 **Webhook** — The server POSTs a `WebhookUpdate` to your URL when a message
 arrives. You decrypt it with `handleWebhookUpdate`.
@@ -85,7 +89,7 @@ Create a new identity. Returns `Credentials`.
 
 ```typescript
 const credentials = await createIdentity("My Bot", "my-bot");
-// { publicSignKey: "...", privateSignKey: "...", privateEncryptKey: "..." }
+// { publicSignKey: "...", privateSignKey: "...", privateEncryptKey: "...", privatePqEncryptKey: "xwing1:..." }
 ```
 
 #### `setAlias({ alias, credentials })`

@@ -131,7 +131,7 @@ Tools exposed:
 
 ## Security & Privacy Model
 
-- Per-conversation AES-256-GCM symmetric encryption; keys wrapped per participant using RSA-2048-OAEP.
+- Per-conversation AES-256-GCM symmetric encryption; keys wrapped per participant using X-Wing post-quantum encryption (ML-KEM-768 + X25519) with RSA-2048-OAEP legacy fallback. Always persist the entire `Credentials` object verbatim (including `privatePqEncryptKey`).
 - Envelope binds sender RSA signature, `conversationId`, and `sentAt` inside ciphertext.
 - Outgoing webhooks are signed with Ed25519 (`X-Alice-Signature` / `serverSignature`) and verified with freshness and replay checks.
 - 30-day rolling retention on hosted encrypted messages and attachments (conversation shells, keys, canvases, profiles, and Paid Inbox records persist).
