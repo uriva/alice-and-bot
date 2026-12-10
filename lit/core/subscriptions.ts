@@ -144,6 +144,11 @@ export const nextConversationKey = (
   incoming: string | null,
 ): string | null => incoming ?? current;
 
+const missingPqPrivateKeyMarker = "Missing PQ private key";
+
+const isMissingPqPrivateKeyError = (error: unknown): boolean =>
+  error instanceof Error && error.message.includes(missingPqPrivateKeyMarker);
+
 export const decryptKeySafely = (
   decrypt: () => Promise<string>,
   onChange: (key: string | null) => void,
@@ -155,6 +160,9 @@ export const decryptKeySafely = (
     .catch((error) => {
       console.error("Failed to decrypt conversation key", error);
       report("conversation_key_decrypt_failed");
+      if (isMissingPqPrivateKeyError(error)) {
+        report("missing_pq_private_key");
+      }
       onError?.(error);
     });
 

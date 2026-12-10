@@ -106,6 +106,10 @@ export {
 } from "./protocol/src/webhookAuth.ts";
 export { setDarkModeOverride } from "./lit/core/dark-mode.ts";
 export {
+  type ErrorReporter,
+  setErrorReporter,
+} from "./lit/core/error-reporter.ts";
+export {
   type Conversation,
   getOrCreateConversation,
   subscribeConversations,

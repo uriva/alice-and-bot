@@ -461,6 +461,64 @@ Deno.test("decryptKeySafely reports failure without emitting on rejection", asyn
   assertEquals(reported, ["conversation_key_decrypt_failed"]);
 });
 
+Deno.test("decryptKeySafely reports missing_pq_private_key when PQ private key is missing", async () => {
+  const changes: (string | null)[] = [];
+  const reported: string[] = [];
+  await decryptKeySafely(
+    () =>
+      Promise.reject(
+        new Error("Missing PQ private key for PQ-encrypted conversation key"),
+      ),
+    (key) => changes.push(key),
+    (name) => reported.push(name),
+  );
+  assertEquals(changes, []);
+  assertEquals(reported, [
+    "conversation_key_decrypt_failed",
+    "missing_pq_private_key",
+  ]);
+});
+
+Deno.test("setErrorReporter is exported from mod.ts and receives missing PQ key decrypt errors", async () => {
+  const mod = await import("../../mod.ts");
+  assertEquals(typeof mod.setErrorReporter, "function");
+  const reported: string[] = [];
+  mod.setErrorReporter((name: string) => reported.push(name));
+  const keyStore = createMemoryPushKeyStore();
+  const [signPair, encPair] = await Promise.all([
+    generateKeyPair("sign"),
+    generateKeyPair("encrypt"),
+  ]);
+  const rsaOnlyCredentials = {
+    publicSignKey: signPair.publicKey,
+    privateSignKey: signPair.privateKey,
+    privateEncryptKey: encPair.privateKey,
+  };
+  const pqPair = generatePqKeyPair();
+  const symKey = await generateSymmetricKey();
+  const pqEncryptedKey = await encryptPq(pqPair.publicKey, symKey);
+  const subscribeKey = makeSubscribeConversationKey({
+    subscribeQuery: (_creds, _query, cb) => {
+      queueMicrotask(() => cb({ data: { keys: [{ key: pqEncryptedKey }] } }));
+      return () => {};
+    },
+    keyStore,
+    canFetchDirect: () => false,
+  });
+  const unsub = subscribeKey(
+    crypto.randomUUID(),
+    rsaOnlyCredentials,
+    () => {},
+  );
+  await new Promise((r) => setTimeout(r, 30));
+  unsub();
+  mod.setErrorReporter(() => {});
+  assertEquals(reported, [
+    "conversation_key_decrypt_failed",
+    "missing_pq_private_key",
+  ]);
+});
+
 Deno.test("decryptKeySafely emits the key on success without reporting", async () => {
   const changes: (string | null)[] = [];
   const reported: string[] = [];
