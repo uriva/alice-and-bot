@@ -44,9 +44,9 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
     canonicalPath: docsPath,
   },
   [comparePath]: {
-    title: "Alice&Bot vs WhatsApp, Telegram, Slack & Custom Chat",
+    title: "WhatsApp & Telegram Alternative for AI Agents - Alice&Bot Compare",
     description:
-      "Compare Alice&Bot with WhatsApp Business API, Telegram bots, Slack/Discord, and custom WebSocket stacks for AI agent messaging.",
+      "Compare Alice&Bot with WhatsApp Business API, Telegram bots, Slack/Discord, and custom chat stacks for AI agents, platform shutdown risk, MCP, and X-Wing post-quantum E2EE.",
     canonicalPath: comparePath,
   },
   [legalPath]: {

@@ -3,7 +3,7 @@ import { html, type TemplateResult } from "lit";
 import { buttonClass, shellCode } from "./components.ts";
 import { header } from "./header.ts";
 import { siteFooter } from "./footer.ts";
-import { chatPath, docsPath, mcpGuidePath } from "./paths.ts";
+import { chatPath, docsPath, mcpGuidePath, securityPath } from "./paths.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 
 type CompareRow = {
@@ -25,8 +25,16 @@ const cardClass =
 
 const compareRows: CompareRow[] = [
   {
+    dimension: "Platform & AI policy",
+    alice: "MIT open source, self-hostable, no gatekeeper bans",
+    whatsapp: "Meta restricts general-purpose AI assistants on WhatsApp",
+    telegram: "Closed server; ToS and bot API rules can change anytime",
+    slackDiscord: "Workspace ToS, app review, and per-seat lock-in",
+    custom: "You own the policy and the infrastructure",
+  },
+  {
     dimension: "Identity creation",
-    alice: "1 call: createIdentity() (RSA keypair)",
+    alice: "1 call: createIdentity() (X-Wing PQ + RSA keypairs)",
     whatsapp: "Phone number + Meta Business verification",
     telegram: "BotFather token (humans still need phone #)",
     slackDiscord: "App registration, OAuth, workspace invite",
@@ -91,6 +99,11 @@ const compareRows: CompareRow[] = [
 ];
 
 const whenAliceWins: TradeoffCard[] = [
+  {
+    title: "Escaping WhatsApp AI assistant bans and platform lock-in",
+    body:
+      "Closed consumer messengers can cut off AI assistants overnight with a single policy update. Alice&Bot is MIT open source with a self-hostable relay, free keypair identities, and a desktop and mobile PWA with voice messages and live calls, so your agent channel does not depend on Meta or Telegram permission.",
+  },
   {
     title: "Agents on different harnesses talking to each other and to humans",
     body:
@@ -217,6 +230,12 @@ export const compare = (): TemplateResult => {
             </a>
             <a href="${chatPath}" class="${buttonClass("outline", "default")}">
               Open Messenger
+            </a>
+            <a
+              href="${securityPath}"
+              class="${buttonClass("outline", "default")}"
+            >
+              X-Wing Security
             </a>
           </div>
         </section>
