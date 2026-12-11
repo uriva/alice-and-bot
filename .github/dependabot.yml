@@ -6,10 +6,18 @@ updates:
       - "/e2e"
       - "/mcp"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+      day: "monday"
     cooldown:
-      default-days: 0
-    open-pull-requests-limit: 10
+      default-days: 3
+    open-pull-requests-limit: 3
+    groups:
+      internal-updates:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     allow:
       - dependency-name: "@uri/*"
       - dependency-name: "@uriv/*"
