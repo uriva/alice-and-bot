@@ -11,7 +11,7 @@
     "@noble/post-quantum/hybrid.js": "npm:@noble/post-quantum@0.5.4/hybrid.js",
     "@uri/gamla": "jsr:@uri/gamla@0.0.14",
     "safe-stable-stringify": "npm:safe-stable-stringify@2.5.0",
-    "typed-api": "jsr:@uri/typed-api@0.0.10",
+    "typed-api": "jsr:@uri/typed-api@0.0.16",
     "zod": "npm:zod@3.25.57",
     "buffer": "npm:buffer@6.0.3"
   }
