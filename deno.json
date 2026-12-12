@@ -73,12 +73,14 @@
   },
   "fmt": {
     "exclude": [
-      "landing/public/sw.js"
+      "landing/public/sw.js",
+      "scripts/explainer"
     ]
   },
   "lint": {
     "exclude": [
-      "landing/public/sw.js"
+      "landing/public/sw.js",
+      "scripts/explainer"
     ]
   },
   "license": "MIT",

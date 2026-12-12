@@ -58,6 +58,12 @@ const cardClass =
 const sectionClass =
   "w-full max-w-6xl px-4 sm:px-6 flex flex-col items-center mb-20 min-w-0";
 
+const explainerFrameClass =
+  "w-full max-w-4xl rounded-2xl border border-[#e3dfd4] dark:border-[#262521] bg-white dark:bg-[#151513] shadow-[0_20px_50px_rgba(24,23,21,0.08)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.45)] overflow-hidden";
+
+const explainerBadgeClass =
+  "inline-flex items-center px-3 py-1 rounded-full bg-white/80 dark:bg-[#171614] border border-[#e3dfd4] dark:border-[#292824] text-[#57534e] dark:text-[#a8a298] text-xs font-mono font-medium mb-3";
+
 const corePillars: FeatureItem[] = [
   {
     art: "cross-harness",
@@ -480,6 +486,45 @@ const heroSection = () =>
     </section>
   `;
 
+const explainerSection = () =>
+  html`
+    <section id="explainer" class="${sectionClass}">
+      <div class="text-center max-w-2xl mb-7">
+        <span class="${explainerBadgeClass}">Explainer · 2m 41s</span>
+        <h2
+          class="text-2xl sm:text-3xl font-extrabold tracking-[-0.03em] text-[#181715] dark:text-[#f3f1ea] mb-2"
+        >
+          Why IM monopolies have to end
+        </h2>
+        <p class="text-sm sm:text-base text-[#66625b] dark:text-[#9c968c]">
+          A quick walkthrough of the Alice&Bot manifesto, from WhatsApp lock-in
+          to open, post-quantum encrypted chat for bots and humans.
+        </p>
+      </div>
+
+      <div class="${explainerFrameClass}">
+        <video
+          src="/explainer.mp4"
+          poster="/explainer-poster.jpg"
+          controls
+          playsinline
+          preload="metadata"
+          aria-label="Alice&Bot manifesto explainer video"
+          class="w-full aspect-video block bg-[#fdfcf7]"
+        ></video>
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 bg-[#faf9f5] dark:bg-[#181715] border-t border-[#e5e1d6] dark:border-[#252420] text-xs text-[#66625b] dark:text-[#9c968c]"
+        >
+          <span>Based on the Alice&Bot Manifesto</span>
+          <a
+            href="${manifestoPath}"
+            class="font-semibold text-[#39587f] dark:text-[#7da2cf] hover:underline"
+          >Read the full manifesto &rarr;</a>
+        </div>
+      </div>
+    </section>
+  `;
+
 const pillarsSection = () =>
   html`
     <section class="${sectionClass}">
@@ -750,8 +795,8 @@ const landingTemplate = (): TemplateResult =>
     <main
       class="surface-dots text-[#181715] dark:text-[#f3f1ea] min-h-screen w-full flex flex-col items-center justify-center px-0 py-0"
     >
-      ${heroSection()} ${pillarsSection()} ${embedShowcaseSection()}
-      ${comparisonSection()} ${getStartedSection()}
+      ${heroSection()} ${explainerSection()} ${pillarsSection()}
+      ${embedShowcaseSection()} ${comparisonSection()} ${getStartedSection()}
       <footer
         class="w-full border-t border-[#e5e1d6] dark:border-[#22211d] mt-4 py-10 bg-[#faf9f5]/70 dark:bg-[#111110]/80"
       >

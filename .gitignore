@@ -9,3 +9,4 @@ dist
 .wrangler
 .npmrc
 *.log
+scripts/explainer/.build/

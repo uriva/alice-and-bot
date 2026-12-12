@@ -31,10 +31,18 @@ Deno.test("landing page keeps warm palette clean and includes chat network and d
   );
   assertStringIncludes(landingTs, "Post-quantum E2E");
   assertStringIncludes(landingTs, "X-Wing");
+  assertStringIncludes(landingTs, "/explainer.mp4");
+  assertStringIncludes(landingTs, "/explainer-poster.jpg");
   assertStringIncludes(
     indexHtml,
     "without giving anyone access to your data",
   );
+  const [videoStat, posterStat] = await Promise.all([
+    Deno.stat(new URL("./public/explainer.mp4", import.meta.url)),
+    Deno.stat(new URL("./public/explainer-poster.jpg", import.meta.url)),
+  ]);
+  assertEquals(videoStat.isFile && videoStat.size > 0, true);
+  assertEquals(posterStat.isFile && posterStat.size > 0, true);
   assertEquals(manifest.theme_color, "#141412");
   assertEquals(manifest.background_color, "#0c0c0b");
   assertFalse(chatTs.includes("emerald-"));
