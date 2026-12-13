@@ -1,5 +1,6 @@
 import { assertEquals, assertExists } from "@std/assert";
 import { id } from "@instantdb/admin";
+import { dbTest } from "./dbTest.ts";
 import webpush from "web-push";
 import {
   handleWebhookUpdate,
@@ -185,7 +186,8 @@ const buildSignedSendMessageArgs = async ({
   };
 };
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "sendPushToParticipants delivers high-urgency push to recently active recipient while skipping sender",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
@@ -349,7 +351,8 @@ const makeEd25519KeyPairBase64 = async () => {
   };
 };
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "sendMessage delivers signed HTTP webhooks (including safe 307 redirects while blocking SSRF redirects) and Web Push under Cloudflare Workers fetch constraints",
   async () => {
     resetSeenWebhookMessages();
@@ -515,7 +518,8 @@ Deno.test(
   },
 );
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "Web Push includes E2EE preview keys and sender avatar under 3.5KB, omits oversized ciphertext, and auto-dismisses when recipient replies",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
@@ -699,7 +703,8 @@ const buildSignedDismissArgs = async ({
   return { payload, publicSignKey, nonce, authToken };
 };
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "dismissNotifications sends cross-device dismiss push only to other notified devices and is idempotent",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
@@ -834,7 +839,8 @@ Deno.test(
   },
 );
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "dismissNotifications refreshes stale isolate push cache so mobile notifications dismiss even without desktop push subscription",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
@@ -956,7 +962,8 @@ Deno.test(
   },
 );
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "sendPushToParticipants commits notifiedConversations even when isolate cache still lists the conversation after another isolate dismissed it",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
@@ -1115,7 +1122,8 @@ Deno.test(
   },
 );
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "dismissNotifications refreshes stale isolate cache when another device subscription is still cached as unnotified",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
@@ -1380,7 +1388,8 @@ Deno.test("buildMessagePushPayloadJson preserves signed HTTPS avatar URLs up to 
   assertEquals(JSON.parse(hugeCombinedJson).senderAvatar, undefined);
 });
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "sendPushToParticipants skips participants who muted the conversation while still notifying unmuted participants",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
@@ -1516,7 +1525,8 @@ const buildSignedSetConversationMutedArgs = async ({
   return { payload, publicSignKey, nonce, authToken };
 };
 
-Deno.test(
+// deno-fmt-ignore
+dbTest(
   "setConversationMuted suppresses push across devices immediately, dismisses active notifications on mute, and resumes on unmute",
   async () => {
     const vapid = webpush.generateVAPIDKeys();
