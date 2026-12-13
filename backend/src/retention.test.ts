@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { id } from "@instantdb/admin";
+import { dbTest } from "./dbTest.ts";
 import { retentionDays, retentionMs } from "../../protocol/src/retention.ts";
 import {
   encryptAsymmetric,
@@ -33,7 +34,8 @@ Deno.test("retention constants define 30-day rolling retention", () => {
   assertEquals(retentionMs, 30 * 24 * 60 * 60 * 1000);
 });
 
-Deno.test("pruneExpiredMessages deletes expired messages while keeping fresh messages, conversations, and keys", async () => {
+// deno-fmt-ignore
+dbTest("pruneExpiredMessages deletes expired messages while keeping fresh messages, conversations, and keys", async () => {
   const signKeys = await generateKeyPair("sign");
   const encKeys = await generateKeyPair("encrypt");
   const symKey = await generateSymmetricKey();
@@ -102,7 +104,8 @@ Deno.test("pruneExpiredMessages deletes expired messages while keeping fresh mes
   ]);
 });
 
-Deno.test("pruneExpiredMessages paginates across batches and respects maxBatches", async () => {
+// deno-fmt-ignore
+dbTest("pruneExpiredMessages paginates across batches and respects maxBatches", async () => {
   const signKeys = await generateKeyPair("sign");
   const encKeys = await generateKeyPair("encrypt");
   const symKey = await generateSymmetricKey();

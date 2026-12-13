@@ -92,10 +92,12 @@ const readDotEnvToken = (): string | undefined => {
   }
 };
 
-const resolveAdminToken = (): string =>
-  Deno.env.get("INSTANT_ADMIN_TOKEN") ||
-  readDotEnvToken() ||
-  "dummy-admin-token";
+const readAdminToken = (): string | undefined =>
+  Deno.env.get("INSTANT_ADMIN_TOKEN") || readDotEnvToken();
+
+const resolveAdminToken = (): string => readAdminToken() || "dummy-admin-token";
+
+export const hasInstantAdminToken = (): boolean => Boolean(readAdminToken());
 
 export const getDb = (): Db => {
   const token = coerce(resolveAdminToken());

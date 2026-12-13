@@ -1,0 +1,39 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Format, lint and type check
+        run: deno task check
+      # Playwright end-to-end specs in e2e/ are left out on purpose: they need
+      # browser binaries and a running app, which would push this job well past
+      # its time budget for no extra signal on plain unit-level regressions.
+      # landing/build.test.ts is also skipped because it reads the HTML emitted
+      # by `deno task build-landing`, i.e. it needs a full Vite build first.
+      # InstantDB integration tests need the project admin token and a live database.
+      # Locally they skip themselves when INSTANT_ADMIN_TOKEN is missing; on the
+      # runner the token comes from Actions secrets and they must all run, so a
+      # missing token fails the job instead of quietly dropping 38 tests.
+      - name: Unit tests
+        env:
+          INSTANT_ADMIN_TOKEN: ${{ secrets.INSTANT_ADMIN_TOKEN }}
+        run: deno test -A backend canvas landing lit protocol widget --ignore='**/build.test.ts'
+      - name: Bridge tests
+        working-directory: bridge
+        run: deno test -A main_test.ts
+      - name: MCP server tests
+        working-directory: mcp
+        run: deno test -A mcp.test.ts
