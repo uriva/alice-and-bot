@@ -1901,6 +1901,9 @@ export const handleRequest = async (req: Request): Promise<Response> => {
       return jsonCorsResponse(await relayDrain(relay.token));
     }
     if (url.pathname === "/stats/real-conversations") {
+      if (req.method !== "GET") {
+        return jsonCorsResponse({ error: "Method not allowed" }, 405);
+      }
       if (!hasValidServerSecret(req)) {
         return jsonCorsResponse({ error: "forbidden" }, 401);
       }

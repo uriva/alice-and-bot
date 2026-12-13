@@ -65,14 +65,20 @@ export const workerHandler = {
     ctx?: { waitUntil?(promise: Promise<unknown>): void },
   ): Promise<void> {
     syncEnv(env);
-    const task = Promise.all([
+    const task = Promise.allSettled([
       pruneExpiredMessages().then((result) => {
         console.log("[retention] pruned expired messages", result);
       }),
       rollUpRecentWeeks().then((rows) => {
         console.log("[stats] rolled up weekly conversation totals", rows);
       }),
-    ]);
+    ]).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.error("[scheduled] task failed", result.reason);
+        }
+      }
+    });
     if (ctx && typeof ctx.waitUntil === "function") {
       ctx.waitUntil(task);
     }

@@ -11,6 +11,7 @@ import {
   weekStartMs,
 } from "./conversationStats.ts";
 import { query, transact, tx } from "./db.ts";
+import { dbTest } from "./dbTest.ts";
 import { handleRequest } from "./main.ts";
 
 // A week far enough back that the live data has nothing there, and a fresh one
@@ -85,65 +86,86 @@ Deno.test("each week always gets the same uuid", async () => {
   assertEquals(first === await statsIdForWeek(testWeekStart + weekMs), false);
 });
 
-Deno.test("rolling up a week stores only the two weekly counts", async () => {
+dbTest("rolling up a week stores only the two weekly counts", async () => {
   const alice = await makeStatsIdentity("StatsAlice");
   const bob = await makeStatsIdentity("StatsBob");
   const helper = await makeStatsIdentity(
     "StatsHelper",
     "https://example.com/stats-hook",
   );
+  const statsId = await statsIdForWeek(testWeekStart);
+  const createdConversationIds: string[] = [];
 
-  await makeStatsConversation("Stats chat", testWeekStart + 3600 * 1000, [
-    alice,
-    bob,
-  ]);
-  await makeStatsConversation(
-    "Stats helper chat",
-    testWeekStart + 2 * 3600 * 1000,
-    [alice, helper],
-  );
-  await makeStatsConversation(
-    "Stats solo chat",
-    testWeekStart + 3 * 3600 * 1000,
-    [
-      alice,
-    ],
-  );
-  await makeStatsConversation("Stats next week chat", testWeekStart + weekMs, [
-    alice,
-    bob,
-  ]);
+  try {
+    createdConversationIds.push(
+      await makeStatsConversation("Stats chat", testWeekStart + 3600 * 1000, [
+        alice,
+        bob,
+      ]),
+      await makeStatsConversation(
+        "Stats helper chat",
+        testWeekStart + 2 * 3600 * 1000,
+        [alice, helper],
+      ),
+      await makeStatsConversation(
+        "Stats solo chat",
+        testWeekStart + 3 * 3600 * 1000,
+        [alice],
+      ),
+      await makeStatsConversation(
+        "Stats next week chat",
+        testWeekStart + weekMs,
+        [alice, bob],
+      ),
+    );
 
-  const nowMs = testWeekStart + 3 * 24 * 3600 * 1000;
-  const row = await rollUpWeek(testWeekStart, nowMs);
-  assertEquals(row.weekStart, testWeekStart);
-  assertEquals(row.conversations, 2);
-  assertEquals(row.conversationsWithAgent, 1);
+    const nowMs = testWeekStart + 3 * 24 * 3600 * 1000;
+    const row = await rollUpWeek(testWeekStart, nowMs);
+    assertEquals(row.weekStart, testWeekStart);
+    assertEquals(row.conversations, 2);
+    assertEquals(row.conversationsWithAgent, 1);
 
-  const { conversationStats } = await query({
-    conversationStats: { $: { where: { weekStart: testWeekStart } } },
-  });
-  assertEquals(conversationStats.length, 1);
-  assertEquals(Object.keys(conversationStats[0]).sort(), [
-    "computedAt",
-    "conversations",
-    "conversationsWithAgent",
-    "id",
-    "weekStart",
-  ]);
+    const { conversationStats } = await query({
+      conversationStats: { $: { where: { weekStart: testWeekStart } } },
+    });
+    assertEquals(conversationStats.length, 1);
+    assertEquals(Object.keys(conversationStats[0]).sort(), [
+      "computedAt",
+      "conversations",
+      "conversationsWithAgent",
+      "id",
+      "weekStart",
+    ]);
 
-  const stored = await readRecentStats({ nowMs, weeks: 2 });
-  assertEquals(stored.length, 1);
-  assertEquals(stored[0].conversations, 2);
-  assertEquals(stored[0].conversationsWithAgent, 1);
+    const stored = await readRecentStats({ nowMs, weeks: 2 });
+    assertEquals(stored.length, 1);
+    assertEquals(stored[0].conversations, 2);
+    assertEquals(stored[0].conversationsWithAgent, 1);
+  } finally {
+    await transact([
+      tx.conversationStats[statsId].delete(),
+      ...createdConversationIds.map((cid) => tx.conversations[cid].delete()),
+      tx.identities[alice].delete(),
+      tx.identities[bob].delete(),
+      tx.identities[helper].delete(),
+    ]);
+  }
 });
 
-Deno.test(
-  "the weekly count route answers only with the server secret",
+dbTest(
+  "the weekly count route answers only GET with the server secret",
   async () => {
     const originalSecret = Deno.env.get("RELAY_WEBHOOK_SECRET");
     Deno.env.set("RELAY_WEBHOOK_SECRET", "stats-test-secret");
     try {
+      const wrongMethod = await handleRequest(
+        new Request("http://localhost/stats/real-conversations", {
+          method: "POST",
+          headers: { Authorization: "Bearer stats-test-secret" },
+        }),
+      );
+      assertEquals(wrongMethod.status, 405);
+
       const forbidden = await handleRequest(
         new Request("http://localhost/stats/real-conversations"),
       );
