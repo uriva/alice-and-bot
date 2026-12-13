@@ -8,16 +8,20 @@ import {
 const indexUrl = new URL("./index.html", import.meta.url);
 const manifestUrl = new URL("./public/manifest.json", import.meta.url);
 const landingTsUrl = new URL("./src/landing.ts", import.meta.url);
+const appCssUrl = new URL("./src/app.css", import.meta.url);
 const chatTsUrl = new URL("./src/chat.ts", import.meta.url);
 const chatBoxTsUrl = new URL("../lit/components/chat-box.ts", import.meta.url);
 
 Deno.test("landing page keeps warm palette clean and includes chat network and data privacy copy", async () => {
-  const [indexHtml, manifestRaw, landingTs, chatTs] = await Promise.all([
-    Deno.readTextFile(indexUrl),
-    Deno.readTextFile(manifestUrl),
-    Deno.readTextFile(landingTsUrl),
-    Deno.readTextFile(chatTsUrl),
-  ]);
+  const [indexHtml, manifestRaw, landingTs, appCss, chatTs] = await Promise.all(
+    [
+      Deno.readTextFile(indexUrl),
+      Deno.readTextFile(manifestUrl),
+      Deno.readTextFile(landingTsUrl),
+      Deno.readTextFile(appCssUrl),
+      Deno.readTextFile(chatTsUrl),
+    ],
+  );
   const manifest = JSON.parse(manifestRaw);
 
   assertFalse(landingTs.includes("emerald-"));
@@ -32,17 +36,26 @@ Deno.test("landing page keeps warm palette clean and includes chat network and d
   assertStringIncludes(landingTs, "Post-quantum E2E");
   assertStringIncludes(landingTs, "X-Wing");
   assertStringIncludes(landingTs, "/explainer.mp4");
-  assertStringIncludes(landingTs, "/explainer-poster.jpg");
+  assertFalse(landingTs.includes('poster="/explainer-poster.jpg"'));
+  assertMatch(
+    appCss,
+    /\.dark\s+#explainer\s+video\s*\{[^}]*filter:\s*brightness\(0\.\d+\)/,
+  );
+  assertEquals(
+    landingTs.indexOf("${heroSection()}") <
+        landingTs.indexOf("${pillarsSection()}") &&
+      landingTs.indexOf("${pillarsSection()}") <
+        landingTs.indexOf("${explainerSection()}"),
+    true,
+  );
   assertStringIncludes(
     indexHtml,
     "without giving anyone access to your data",
   );
-  const [videoStat, posterStat] = await Promise.all([
-    Deno.stat(new URL("./public/explainer.mp4", import.meta.url)),
-    Deno.stat(new URL("./public/explainer-poster.jpg", import.meta.url)),
-  ]);
+  const videoStat = await Deno.stat(
+    new URL("./public/explainer.mp4", import.meta.url),
+  );
   assertEquals(videoStat.isFile && videoStat.size > 0, true);
-  assertEquals(posterStat.isFile && posterStat.size > 0, true);
   assertEquals(manifest.theme_color, "#141412");
   assertEquals(manifest.background_color, "#0c0c0b");
   assertFalse(chatTs.includes("emerald-"));

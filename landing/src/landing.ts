@@ -505,12 +505,11 @@ const explainerSection = () =>
       <div class="${explainerFrameClass}">
         <video
           src="/explainer.mp4"
-          poster="/explainer-poster.jpg"
           controls
           playsinline
           preload="metadata"
           aria-label="Alice&Bot manifesto explainer video"
-          class="w-full aspect-video block bg-[#fdfcf7]"
+          class="w-full aspect-video block bg-[#fdfcf7] dark:bg-[#0c0c0b]"
         ></video>
         <div
           class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 bg-[#faf9f5] dark:bg-[#181715] border-t border-[#e5e1d6] dark:border-[#252420] text-xs text-[#66625b] dark:text-[#9c968c]"
@@ -795,7 +794,7 @@ const landingTemplate = (): TemplateResult =>
     <main
       class="surface-dots text-[#181715] dark:text-[#f3f1ea] min-h-screen w-full flex flex-col items-center justify-center px-0 py-0"
     >
-      ${heroSection()} ${explainerSection()} ${pillarsSection()}
+      ${heroSection()} ${pillarsSection()} ${explainerSection()}
       ${embedShowcaseSection()} ${comparisonSection()} ${getStartedSection()}
       <footer
         class="w-full border-t border-[#e5e1d6] dark:border-[#22211d] mt-4 py-10 bg-[#faf9f5]/70 dark:bg-[#111110]/80"
