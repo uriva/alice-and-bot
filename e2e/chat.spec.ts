@@ -438,6 +438,20 @@ test.describe("Chat (full encryption pipeline)", () => {
       (el) => el.getBoundingClientRect(),
     );
     expect(typingRect.top).toBeGreaterThanOrEqual(duringTyping.bottom - 1);
+
+    // Disappearing typing indicator must also not shift or move messages
+    wsMock.pushTypingSnapshot(0);
+    await expect(page.getByText("Bob is typing")).toHaveCount(0, {
+      timeout: 10_000,
+    });
+    await page.waitForTimeout(100);
+    const afterTyping = await snapshotGeometry();
+    expect(Math.abs(afterTyping.top - beforeTyping.top)).toBeLessThan(1);
+    expect(Math.abs(afterTyping.bottom - beforeTyping.bottom)).toBeLessThan(1);
+    expect(Math.abs(afterTyping.scrollHeight - beforeTyping.scrollHeight))
+      .toBeLessThan(1);
+    expect(Math.abs(afterTyping.scrollTop - beforeTyping.scrollTop))
+      .toBeLessThan(1);
   });
 
   test("desktop: long incoming message scrolls all the way to its end after typing indicator, spinner, quick replies, or manual scroll to bottom", async ({ page }) => {
@@ -785,7 +799,7 @@ test.describe("Chat (full encryption pipeline)", () => {
     await waitForChat(page);
 
     wsMock.pushTypingSnapshot(Date.now());
-    await expect(page.getByText("Bob is typing...")).toBeVisible({
+    await expect(page.getByText("Bob is typing")).toBeVisible({
       timeout: 10_000,
     });
 
@@ -804,7 +818,7 @@ test.describe("Chat (full encryption pipeline)", () => {
     });
 
     await expect(page.getByText(realtimeText)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("Bob is typing...")).toHaveCount(0);
+    await expect(page.getByText("Bob is typing")).toHaveCount(0);
   });
 
   test("typing indicator stays cleared after re-emitted typing snapshot", async ({ page }) => {
@@ -814,7 +828,7 @@ test.describe("Chat (full encryption pipeline)", () => {
 
     const typingTime = Date.now();
     wsMock.pushTypingSnapshot(typingTime);
-    await expect(page.getByText("Bob is typing...")).toBeVisible({
+    await expect(page.getByText("Bob is typing")).toBeVisible({
       timeout: 10_000,
     });
 
@@ -833,11 +847,11 @@ test.describe("Chat (full encryption pipeline)", () => {
     });
 
     await expect(page.getByText(realtimeText)).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText("Bob is typing...")).toHaveCount(0);
+    await expect(page.getByText("Bob is typing")).toHaveCount(0);
 
     wsMock.pushTypingSnapshot(typingTime);
     await page.waitForTimeout(500);
-    await expect(page.getByText("Bob is typing...")).toHaveCount(0);
+    await expect(page.getByText("Bob is typing")).toHaveCount(0);
   });
 
   test("transient empty snapshot does not flash empty state", async ({ page }) => {

@@ -445,6 +445,9 @@ Deno.test(
     assertStringIncludes(chatBoxCode, "_onMessagesWheel");
     assertStringIncludes(chatBoxCode, "_onMessagesPointerDown");
     assertStringIncludes(typingCode, "typingFadeIn");
-    assertStringIncludes(typingCode, "backdrop-filter:blur(6px)");
+    assertStringIncludes(typingCode, "typingDotWave");
+    assertStringIncludes(typingCode, "prefers-reduced-motion");
+    assertEquals(typingCode.includes("backdrop-filter"), false);
+    assertEquals(typingCode.includes("border:1px"), false);
   },
 );

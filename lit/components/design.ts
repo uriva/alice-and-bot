@@ -413,6 +413,20 @@ export const suggestedMessageButtonStyle = (
   ].join(";");
 };
 
+export const typingAccentColor = (isDark: boolean, custom?: CustomColors) =>
+  suggestionAccentColor(custom?.primary ?? defaultPrimary(isDark), isDark);
+
+export const typingTextColor = (isDark: boolean, custom?: CustomColors) =>
+  custom?.text
+    ? `color-mix(in srgb, ${custom.text} 74%, transparent)`
+    : (isDark ? "#b8b2a6" : "#57534a");
+
+export const typingHaloColor = (isDark: boolean, custom?: CustomColors) => {
+  const bg = custom?.background;
+  if (bg === "transparent") return "";
+  return bg ?? (isDark ? "#0c0c0b" : "#f6f4ee");
+};
+
 export const quickReplyButtonStyle = (
   isDark: boolean,
   primary = defaultPrimary(isDark),

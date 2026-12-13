@@ -1,44 +1,79 @@
 import { html, LitElement } from "lit";
+import {
+  typingAccentColor,
+  typingHaloColor,
+  typingTextColor,
+} from "./design.ts";
 
-const typingFadeInKeyframes =
-  `@keyframes typingFadeIn{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:translateY(0)}}`;
+const typingIndicatorCss = `
+@keyframes typingFadeIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes typingDotWave {
+  0%, 60%, 100% { opacity: 0.42; transform: translateY(0) scale(0.88); }
+  30% { opacity: 1; transform: translateY(-2.5px) scale(1.06); }
+}
+chat-typing-indicator .typing-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  animation: typingDotWave 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+chat-typing-indicator .typing-dot:nth-child(2) { animation-delay: 0.16s; }
+chat-typing-indicator .typing-dot:nth-child(3) { animation-delay: 0.32s; }
+@media (prefers-reduced-motion: reduce) {
+  chat-typing-indicator .typing-root { animation: none !important; }
+  chat-typing-indicator .typing-dot {
+    animation: none !important;
+    opacity: 0.75;
+    transform: none;
+  }
+}
+`;
 
-const typingIndicatorStyle = (isDark: boolean) =>
-  `display:inline-flex;align-items:center;max-width:100%;box-sizing:border-box;padding:2px 10px;border-radius:999px;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${
-    isDark ? "#b8b2a6" : "#57534a"
-  };background:${
-    isDark ? "rgba(20,20,18,0.88)" : "rgba(246,244,238,0.9)"
-  };border:1px solid ${
-    isDark ? "rgba(255,255,255,0.08)" : "rgba(24,23,21,0.08)"
-  };backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:typingFadeIn 140ms ease-out`;
+const typingRootStyle = (color: string, halo: string) =>
+  `display:inline-flex;align-items:center;gap:7px;max-width:100%;min-width:0;box-sizing:border-box;padding:1px 0;font-size:12.5px;line-height:18px;letter-spacing:-0.005em;color:${color};${
+    halo ? `text-shadow:0 1px 6px ${halo},0 0 10px ${halo};` : ""
+  }animation:typingFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1)`;
 
-const typingDotsStyle =
-  "display:inline-block;width:18px;letter-spacing:2px;flex-shrink:0";
+const typingDotsRowStyle =
+  "display:inline-flex;align-items:center;gap:3.5px;height:14px;flex-shrink:0";
 
-const typingLabel = (names: string[]) =>
+const typingLabelStyle =
+  "min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+
+const typingNamesText = (names: string[]) =>
   names.length === 1
-    ? `${names[0]} is typing`
-    : `${names.slice(0, 2).join(", ")}${
-      names.length > 2 ? " and others" : ""
-    } are typing`;
+    ? names[0]
+    : `${names.slice(0, 2).join(", ")}${names.length > 2 ? " and others" : ""}`;
+
+const typingVerbText = (names: string[]) =>
+  names.length === 1 ? " is typing" : " are typing";
 
 export class ChatTypingIndicator extends LitElement {
   static override properties = {
     names: { type: Array },
     isDark: { type: Boolean },
-    _dots: { state: true },
+    accentColor: { type: String },
+    textColor: { type: String },
+    haloColor: { type: String },
   };
 
   declare names: string[];
   declare isDark: boolean;
-  declare private _dots: number;
-  private _interval = 0;
+  declare accentColor: string;
+  declare textColor: string;
+  declare haloColor: string | undefined;
 
   constructor() {
     super();
     this.names = [];
     this.isDark = false;
-    this._dots = 0;
+    this.accentColor = "";
+    this.textColor = "";
+    this.haloColor = undefined;
   }
 
   override createRenderRoot() {
@@ -49,25 +84,34 @@ export class ChatTypingIndicator extends LitElement {
     super.connectedCallback();
     this.style.display = "inline-flex";
     this.style.maxWidth = "100%";
-    this._interval = globalThis.setInterval(() => {
-      this._dots = (this._dots + 1) % 4;
-    }, 400) as unknown as number;
-  }
-
-  override disconnectedCallback() {
-    super.disconnectedCallback();
-    clearInterval(this._interval);
   }
 
   override render() {
+    const dotColor = this.accentColor || typingAccentColor(this.isDark);
+    const fgColor = this.textColor || typingTextColor(this.isDark);
+    const halo = this.haloColor ?? typingHaloColor(this.isDark);
+    const dotStyle = `background:${dotColor}`;
     return html`
       <style>
-      ${typingFadeInKeyframes}
+      ${typingIndicatorCss}
       </style>
-      <div style="${typingIndicatorStyle(this.isDark)}">
-        ${typingLabel(
-          this.names,
-        )}<span style="${typingDotsStyle}">${".".repeat(this._dots)}</span>
+      <div
+        class="typing-root"
+        role="status"
+        aria-live="polite"
+        style="${typingRootStyle(fgColor, halo)}"
+      >
+        <span style="${typingDotsRowStyle}" aria-hidden="true">
+          <span class="typing-dot" style="${dotStyle}"></span>
+          <span class="typing-dot" style="${dotStyle}"></span>
+          <span class="typing-dot" style="${dotStyle}"></span>
+        </span>
+        <span
+          style="${typingLabelStyle}"><span style="font-weight:500">${typingNamesText(
+            this.names,
+          )}</span><span style="opacity:0.82">${typingVerbText(
+            this.names,
+          )}</span></span>
       </div>
     `;
   }
