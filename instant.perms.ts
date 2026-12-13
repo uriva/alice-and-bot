@@ -44,6 +44,7 @@ const rules = {
   $users: { allow: { ...lockedAllow } },
   pushSubscriptions: { allow: { ...lockedAllow } },
   $files: { allow: { ...lockedAllow } },
+  conversationStats: { allow: { ...lockedAllow } },
   identities: {
     allow: {
       view: "true",

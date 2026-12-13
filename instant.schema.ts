@@ -100,6 +100,14 @@ const _schema = i.schema({
       order: i.number().optional(),
       createdAt: i.number(),
     }),
+    // Weekly totals only: one row per week with how many conversations carried
+    // more than one participant and how many of those had an agent.
+    conversationStats: i.entity({
+      weekStart: i.number().unique().indexed(),
+      conversations: i.number(),
+      conversationsWithAgent: i.number(),
+      computedAt: i.number(),
+    }),
   },
   links: {
     conversationMessages: {
