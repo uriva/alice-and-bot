@@ -1,1 +1,39 @@
-bmFtZTogQ2hlY2tzCgpvbjoKICBwdWxsX3JlcXVlc3Q6CiAgcHVzaDoKICAgIGJyYW5jaGVzOiBbbWFpbl0KCnBlcm1pc3Npb25zOgogIGNvbnRlbnRzOiByZWFkCgpqb2JzOgogIGNoZWNrczoKICAgIHJ1bnMtb246IHVidW50dS1sYXRlc3QKICAgIHN0ZXBzOgogICAgICAtIHVzZXM6IGFjdGlvbnMvY2hlY2tvdXRAdjQKICAgICAgLSB1c2VzOiBkZW5vbGFuZC9zZXR1cC1kZW5vQHYyCiAgICAgICAgd2l0aDoKICAgICAgICAgIGRlbm8tdmVyc2lvbjogdjIueAogICAgICAtIG5hbWU6IEZvcm1hdCwgbGludCBhbmQgdHlwZSBjaGVjawogICAgICAgIHJ1bjogZGVubyB0YXNrIGNoZWNrCiAgICAgICMgUGxheXdyaWdodCBlbmQtdG8tZW5kIHNwZWNzIGluIGUyZS8gYXJlIGxlZnQgb3V0IG9uIHB1cnBvc2U6IHRoZXkgbmVlZAogICAgICAjIGJyb3dzZXIgYmluYXJpZXMgYW5kIGEgcnVubmluZyBhcHAsIHdoaWNoIHdvdWxkIHB1c2ggdGhpcyBqb2Igd2VsbCBwYXN0CiAgICAgICMgaXRzIHRpbWUgYnVkZ2V0IGZvciBubyBleHRyYSBzaWduYWwgb24gcGxhaW4gdW5pdC1sZXZlbCByZWdyZXNzaW9ucy4KICAgICAgIyBsYW5kaW5nL2J1aWxkLnRlc3QudHMgaXMgYWxzbyBza2lwcGVkIGJlY2F1c2UgaXQgcmVhZHMgdGhlIEhUTUwgZW1pdHRlZAogICAgICAjIGJ5IGBkZW5vIHRhc2sgYnVpbGQtbGFuZGluZ2AsIGkuZS4gaXQgbmVlZHMgYSBmdWxsIFZpdGUgYnVpbGQgZmlyc3QuCiAgICAgICMgSW5zdGFudERCIGludGVncmF0aW9uIHRlc3RzIG5lZWQgdGhlIHByb2plY3QgYWRtaW4gdG9rZW4gYW5kIGEgbGl2ZSBkYXRhYmFzZS4KICAgICAgIyBMb2NhbGx5IHRoZXkgc2tpcCB0aGVtc2VsdmVzIHdoZW4gSU5TVEFOVF9BRE1JTl9UT0tFTiBpcyBtaXNzaW5nOyBvbiB0aGUKICAgICAgIyBydW5uZXIgdGhlIHRva2VuIGNvbWVzIGZyb20gQWN0aW9ucyBzZWNyZXRzIGFuZCB0aGV5IG11c3QgYWxsIHJ1biwgc28gYQogICAgICAjIG1pc3NpbmcgdG9rZW4gZmFpbHMgdGhlIGpvYiBpbnN0ZWFkIG9mIHF1aWV0bHkgZHJvcHBpbmcgMzggdGVzdHMuCiAgICAgIC0gbmFtZTogVW5pdCB0ZXN0cwogICAgICAgIGVudjoKICAgICAgICAgIElOU1RBTlRfQURNSU5fVE9LRU46ICR7eyBzZWNyZXRzLklOU1RBTlRfQURNSU5fVE9LRU4gfX0KICAgICAgICBydW46IGRlbm8gdGVzdCAtQSBiYWNrZW5kIGNhbnZhcyBsYW5kaW5nIGxpdCBwcm90b2NvbCB3aWRnZXQgLS1pZ25vcmU9JyoqL2J1aWxkLnRlc3QudHMnCiAgICAgIC0gbmFtZTogQnJpZGdlIHRlc3RzCiAgICAgICAgd29ya2luZy1kaXJlY3Rvcnk6IGJyaWRnZQogICAgICAgIHJ1bjogZGVubyB0ZXN0IC1BIG1haW5fdGVzdC50cwogICAgICAtIG5hbWU6IE1DUCBzZXJ2ZXIgdGVzdHMKICAgICAgICB3b3JraW5nLWRpcmVjdG9yeTogbWNwCiAgICAgICAgcnVuOiBkZW5vIHRlc3QgLUEgbWNwLnRlc3QudHMK
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Format, lint and type check
+        run: deno task check
+      # Playwright end-to-end specs in e2e/ are left out on purpose: they need
+      # browser binaries and a running app, which would push this job well past
+      # its time budget for no extra signal on plain unit-level regressions.
+      # landing/build.test.ts is also skipped because it reads the HTML emitted
+      # by `deno task build-landing`, i.e. it needs a full Vite build first.
+      # InstantDB integration tests need the project admin token and a live database.
+      # Locally they skip themselves when INSTANT_ADMIN_TOKEN is missing; on the
+      # runner the token comes from Actions secrets and they must all run, so a
+      # missing token fails the job instead of quietly dropping 38 tests.
+      - name: Unit tests
+        env:
+          INSTANT_ADMIN_TOKEN: ${{ secrets.INSTANT_ADMIN_TOKEN }}
+        run: deno test -A backend canvas landing lit protocol widget --ignore='**/build.test.ts'
+      - name: Bridge tests
+        working-directory: bridge
+        run: deno test -A main_test.ts
+      - name: MCP server tests
+        working-directory: mcp
+        run: deno test -A mcp.test.ts
