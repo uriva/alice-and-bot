@@ -1,0 +1,24 @@
+{
+  "nodeModulesDir": "auto",
+  "imports": {
+    "@playwright/test": "npm:@playwright/test@^1.49.0",
+    "safe-stable-stringify": "npm:safe-stable-stringify@2.5.0",
+    "@deno/vite-plugin": "npm:@deno/vite-plugin@^1.0.5",
+    "vite": "npm:vite@^7.0.2",
+    "@instantdb/admin": "npm:@instantdb/admin@1.0.65",
+    "@instantdb/core": "npm:@instantdb/core@1.0.65",
+    "@uri/gamla": "jsr:@uri/gamla@0.0.18",
+    "@uri/silly-nlp": "jsr:@uri/silly-nlp@^0.2.16",
+    "@uri/crypto-utils": "jsr:@uri/crypto-utils@^0.0.2",
+    "buffer": "npm:buffer@6.0.3",
+    "typed-api": "jsr:@uri/typed-api@0.0.16",
+    "lit": "npm:lit@3.3.2",
+    "marked": "npm:marked@15.0.7",
+    "zod": "npm:zod@3.25.57"
+  },
+  "compilerOptions": {
+    "lib": ["deno.window", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "react"
+  }
+}
