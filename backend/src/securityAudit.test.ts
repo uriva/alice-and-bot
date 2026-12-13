@@ -1,4 +1,5 @@
 import { id, init as adminInit } from "@instantdb/admin";
+import { dbTest } from "./dbTest.ts";
 import {
   assert,
   assertEquals,
@@ -239,7 +240,8 @@ Deno.test("instant.perms.ts locks down sensitive entities, default attrs, writes
   });
 });
 
-Deno.test("[CRITICAL-02] requestPayout and prepareCryptoPayment schemas and handlers reject non-positive or non-finite amounts", async () => {
+// deno-fmt-ignore
+dbTest("[CRITICAL-02] requestPayout and prepareCryptoPayment schemas and handlers reject non-positive or non-finite amounts", async () => {
   const badAmounts = [0, -1, -1000, Number.NaN, Number.POSITIVE_INFINITY];
   badAmounts.forEach((amount) => {
     assertEquals(
@@ -280,7 +282,8 @@ Deno.test("[CRITICAL-02] requestPayout and prepareCryptoPayment schemas and hand
   ]);
 });
 
-Deno.test("[CRITICAL-02] concurrent requestPayout calls are serialized per identity to prevent double-spend", async () => {
+// deno-fmt-ignore
+dbTest("[CRITICAL-02] concurrent requestPayout calls are serialized per identity to prevent double-spend", async () => {
   const user = await makeTestIdentity("PayoutRace", { balance: 500 });
   const [req1, req2] = await Promise.all([
     signAuthPayload(user.creds, "requestPayout", {
@@ -324,7 +327,8 @@ Deno.test("[CRITICAL-02] concurrent requestPayout calls are serialized per ident
   ]);
 });
 
-Deno.test("[MEDIUM-03] createConversation does NOT waive priceTag when sender and recipient only share a group chat", async () => {
+// deno-fmt-ignore
+dbTest("[MEDIUM-03] createConversation does NOT waive priceTag when sender and recipient only share a group chat", async () => {
   const sender = await makeTestIdentity("GroupBypassSender", { balance: 0 });
   const paidRecipient = await makeTestIdentity("PaidVIP", { priceTag: 250 });
   const bystander = await makeTestIdentity("Bystander");
@@ -374,7 +378,8 @@ Deno.test("[MEDIUM-03] createConversation does NOT waive priceTag when sender an
   ]);
 });
 
-Deno.test("[CRITICAL-03] setWebhook blocks SSRF URLs and requires signed auth even for first-time registration", async () => {
+// deno-fmt-ignore
+dbTest("[CRITICAL-03] setWebhook blocks SSRF URLs and requires signed auth even for first-time registration", async () => {
   const bot = await makeTestIdentity("WebhookBot");
 
   const ssrfUrls = [
@@ -469,7 +474,8 @@ Deno.test("[CRITICAL-03] setWebhook blocks SSRF URLs and requires signed auth ev
   await transact(tx.identities[bot.identityId].delete());
 });
 
-Deno.test("[CRITICAL-03] registerPushSubscription rejects private and non-HTTPS endpoints", async () => {
+// deno-fmt-ignore
+dbTest("[CRITICAL-03] registerPushSubscription rejects private and non-HTTPS endpoints", async () => {
   const user = await makeTestIdentity("PushUser");
   const badSub = {
     subscription: {
@@ -489,7 +495,8 @@ Deno.test("[CRITICAL-03] registerPushSubscription rejects private and non-HTTPS 
   await transact(tx.identities[user.identityId].delete());
 });
 
-Deno.test("[HIGH-03] sendMessage rejects non-participants and handleWebhookUpdate rejects non-participant signatures", async () => {
+// deno-fmt-ignore
+dbTest("[HIGH-03] sendMessage rejects non-participants and handleWebhookUpdate rejects non-participant signatures", async () => {
   const alice = await makeTestIdentity("Alice");
   const bob = await makeTestIdentity("Bob");
   const outsider = await makeTestIdentity("Outsider");
@@ -602,7 +609,8 @@ Deno.test("[HIGH-03] sendMessage rejects non-participants and handleWebhookUpdat
   ]);
 });
 
-Deno.test("renameConversation allows any participant even when admins exist and rejects outsiders", async () => {
+// deno-fmt-ignore
+dbTest("renameConversation allows any participant even when admins exist and rejects outsiders", async () => {
   const admin = await makeTestIdentity("AdminUser");
   const member = await makeTestIdentity("RegularMember");
   const outsider = await makeTestIdentity("Outsider");
@@ -889,7 +897,8 @@ const makeEd25519SigningPair = async () => {
   };
 };
 
-Deno.test("callWebhooks signs HTTP and local-relay webhook updates with Ed25519 origin signature and headers", async () => {
+// deno-fmt-ignore
+dbTest("callWebhooks signs HTTP and local-relay webhook updates with Ed25519 origin signature and headers", async () => {
   resetSeenWebhookMessages();
   const edKeys = await makeEd25519SigningPair();
   Deno.env.set("WEBHOOK_SIGNING_PRIVATE_KEY", edKeys.privateKey);
@@ -1034,7 +1043,8 @@ Deno.test("callWebhooks signs HTTP and local-relay webhook updates with Ed25519 
   assertEquals(verifiedRelay.message.text, "verified server origin");
 });
 
-Deno.test("mintInstantToken verifies auth, backfills instantEmail on legacy identities, and mints a working InstantDB user token", async () => {
+// deno-fmt-ignore
+dbTest("mintInstantToken verifies auth, backfills instantEmail on legacy identities, and mints a working InstantDB user token", async () => {
   const legacyUser = await makeTestIdentity("LegacyNoInstantEmail");
   const anonSign = await generateKeyPair("sign");
   const anonEnc = await generateKeyPair("encrypt");
@@ -1147,7 +1157,8 @@ Deno.test("mintInstantToken verifies auth, backfills instantEmail on legacy iden
   ]);
 });
 
-Deno.test("getConversations, getConversationInfo, conversationKey, and getCanvasRow enforce participant auth unconditionally", async () => {
+// deno-fmt-ignore
+dbTest("getConversations, getConversationInfo, conversationKey, and getCanvasRow enforce participant auth unconditionally", async () => {
   const alice = await makeTestIdentity("MetaAlice");
   const bob = await makeTestIdentity("MetaBob");
   const outsider = await makeTestIdentity("MetaOutsider");
@@ -1328,7 +1339,8 @@ Deno.test("getConversations, getConversationInfo, conversationKey, and getCanvas
   ]);
 });
 
-Deno.test("mintInstantToken returns cold-start bootstrap conversations, key, and messages for participant and blocks non-participants", async () => {
+// deno-fmt-ignore
+dbTest("mintInstantToken returns cold-start bootstrap conversations, key, and messages for participant and blocks non-participants", async () => {
   const alice = await makeTestIdentity("BootstrapAlice");
   const bob = await makeTestIdentity("BootstrapBob");
   const outsider = await makeTestIdentity("BootstrapOutsider");
@@ -1434,7 +1446,8 @@ Deno.test("per-key nonce quota prevents one attacker key from evicting another u
   );
 });
 
-Deno.test("createConversation rejects price-tag TOCTOU increase above signed maxTotalCost", async () => {
+// deno-fmt-ignore
+dbTest("createConversation rejects price-tag TOCTOU increase above signed maxTotalCost", async () => {
   const sender = await makeTestIdentity("ToctouSender", { balance: 10_000 });
   const recipient = await makeTestIdentity("ToctouVip", { priceTag: 500 });
   const symKey = await generateSymmetricKey();
@@ -1464,7 +1477,8 @@ Deno.test("createConversation rejects price-tag TOCTOU increase above signed max
   ]);
 });
 
-Deno.test("setAvatar rejects non-HTTPS and private/internal URLs", async () => {
+// deno-fmt-ignore
+dbTest("setAvatar rejects non-HTTPS and private/internal URLs", async () => {
   const user = await makeTestIdentity("AvatarUser");
   const badAvatars = [
     "http://127.0.0.1/avatar.png",
@@ -1526,7 +1540,8 @@ Deno.test("deposit helpers reject unconfirmed 0-conf transactions and convert BT
   assertEquals(satoshisToCents(100_000, 100_000), 10_000);
 });
 
-Deno.test("sendMessage rejects unsigned or forged auth unconditionally", async () => {
+// deno-fmt-ignore
+dbTest("sendMessage rejects unsigned or forged auth unconditionally", async () => {
   const alice = await makeTestIdentity("MsgAuthAlice");
   const bob = await makeTestIdentity("MsgAuthBob");
   const convoId = id();
@@ -1575,7 +1590,8 @@ Deno.test("sendMessage rejects unsigned or forged auth unconditionally", async (
   ]);
 });
 
-Deno.test("sendTyping signs requests using explicit or registered credentials under strict message auth", async () => {
+// deno-fmt-ignore
+dbTest("sendTyping signs requests using explicit or registered credentials under strict message auth", async () => {
   const alice = await makeTestIdentity("TypingAlice");
   const bob = await makeTestIdentity("TypingBob");
   const convoId = id();
@@ -1630,7 +1646,8 @@ Deno.test("sendTyping signs requests using explicit or registered credentials un
   ]);
 });
 
-Deno.test("/ui-update rejects invalid types/percentages, unsigned requests, and non-participant signed requests", async () => {
+// deno-fmt-ignore
+dbTest("/ui-update rejects invalid types/percentages, unsigned requests, and non-participant signed requests", async () => {
   const alice = await makeTestIdentity("UiAlice");
   const outsider = await makeTestIdentity("UiOutsider");
   const convoId = id();
@@ -1759,7 +1776,8 @@ Deno.test("fetchSafeWebhook blocks redirects when allowRedirects is false and st
   await Promise.all([redirector.shutdown(), target.shutdown()]);
 });
 
-Deno.test("getTurnCredentials requires signed auth, mints ephemeral HMAC-SHA1 TURN credentials, and no hardcoded TURN secrets remain in source", async () => {
+// deno-fmt-ignore
+dbTest("getTurnCredentials requires signed auth, mints ephemeral HMAC-SHA1 TURN credentials, and no hardcoded TURN secrets remain in source", async () => {
   const user = await makeTestIdentity("TurnUser");
 
   const unauthRes = await endpoints.handlers.getTurnCredentials({
@@ -1792,7 +1810,8 @@ Deno.test("getTurnCredentials requires signed auth, mints ephemeral HMAC-SHA1 TU
   await transact(tx.identities[user.identityId].delete());
 });
 
-Deno.test("setPqEncryptKey enforces signed auth, validates PQ key format, and rejects unknown identities", async () => {
+// deno-fmt-ignore
+dbTest("setPqEncryptKey enforces signed auth, validates PQ key format, and rejects unknown identities", async () => {
   const user = await makeTestIdentity("PqKeyUser");
   const pq = generatePqKeyPair();
 
@@ -1839,7 +1858,8 @@ Deno.test("setPqEncryptKey enforces signed auth, validates PQ key format, and re
   await transact(tx.identities[user.identityId].delete());
 });
 
-Deno.test("rewrapConversationKey enforces signed auth, PQ ciphertext format, participant ownership, and updates cached key", async () => {
+// deno-fmt-ignore
+dbTest("rewrapConversationKey enforces signed auth, PQ ciphertext format, participant ownership, and updates cached key", async () => {
   const [alice, stranger] = await Promise.all([
     makeTestIdentity("RewrapAlice"),
     makeTestIdentity("RewrapStranger"),

@@ -23,6 +23,8 @@ jobs:
       # its time budget for no extra signal on plain unit-level regressions.
       # landing/build.test.ts is also skipped because it reads the HTML emitted
       # by `deno task build-landing`, i.e. it needs a full Vite build first.
+      # InstantDB integration tests need the project admin token and a live database;
+      # they are ignored by the tests when INSTANT_ADMIN_TOKEN is not available.
       - name: Unit tests
         run: deno test -A backend canvas landing lit protocol widget --ignore='**/build.test.ts'
       - name: Bridge tests

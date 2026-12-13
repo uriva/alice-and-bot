@@ -1,8 +1,0 @@
-{
-  "name": "alice-and-bot-e2e",
-  "private": true,
-  "devDependencies": {
-    "@playwright/test": "^1.49.0",
-    "safe-stable-stringify": "^2.5.0"
-  }
-}

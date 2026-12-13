@@ -1,6 +1,0 @@
-{
-  "deno.enable": true,
-  "search.exclude": {
-    "**/.vite": true
-  }
-}

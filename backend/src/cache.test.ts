@@ -1,4 +1,5 @@
 import { id } from "@instantdb/admin";
+import { dbTest } from "./dbTest.ts";
 import { assert, assertEquals } from "@std/assert";
 import webpush from "web-push";
 import type { Credentials } from "../../protocol/src/clientApi.ts";
@@ -161,7 +162,8 @@ Deno.test("createTtlCache enforces TTL, LRU maxEntries, empty array caching, del
   assertEquals(cache.get("a"), { hit: false });
 });
 
-Deno.test("heartbeat executes zero InstantDB queries and zero transacts", async () => {
+// deno-fmt-ignore
+dbTest("heartbeat executes zero InstantDB queries and zero transacts", async () => {
   clearBackendCaches();
   const user = await makeTestIdentity("HeartbeatUser");
   const signed = await signV2(user.creds, "heartbeat", {});
@@ -176,7 +178,8 @@ Deno.test("heartbeat executes zero InstantDB queries and zero transacts", async 
   await transact(tx.identities[user.identityId].delete());
 });
 
-Deno.test("ui-update stream chunks cache verifyParticipant so repeated chunks make zero InstantDB queries", async () => {
+// deno-fmt-ignore
+dbTest("ui-update stream chunks cache verifyParticipant so repeated chunks make zero InstantDB queries", async () => {
   clearBackendCaches();
   const alice = await makeTestIdentity("StreamAlice");
   const convoId = id();
@@ -230,7 +233,8 @@ Deno.test("ui-update stream chunks cache verifyParticipant so repeated chunks ma
   ]);
 });
 
-Deno.test("getConversationInfo, conversationKey, getProfile, and getMessages use caches and invalidate on mutations", async () => {
+// deno-fmt-ignore
+dbTest("getConversationInfo, conversationKey, getProfile, and getMessages use caches and invalidate on mutations", async () => {
   clearBackendCaches();
   const uniqueAlias = `cache_${crypto.randomUUID().slice(0, 8)}`;
   const alice = await makeTestIdentity("CacheAlice", { alias: uniqueAlias });
@@ -388,7 +392,8 @@ Deno.test("getConversationInfo, conversationKey, getProfile, and getMessages use
   ]);
 });
 
-Deno.test("registerPushSubscription skips transact when unchanged and unregisterPushSubscription runs 1 query", async () => {
+// deno-fmt-ignore
+dbTest("registerPushSubscription skips transact when unchanged and unregisterPushSubscription runs 1 query", async () => {
   clearBackendCaches();
   const user = await makeTestIdentity("PushDedupUser");
   const endpoint =
@@ -432,7 +437,8 @@ Deno.test("registerPushSubscription skips transact when unchanged and unregister
   await transact(tx.identities[user.identityId].delete());
 });
 
-Deno.test("mintInstantToken combines identity and conversation bootstrap into 1 query", async () => {
+// deno-fmt-ignore
+dbTest("mintInstantToken combines identity and conversation bootstrap into 1 query", async () => {
   clearBackendCaches();
   const alice = await makeTestIdentity("MintCombinedAlice");
   const convoId = id();
@@ -467,7 +473,8 @@ Deno.test("mintInstantToken combines identity and conversation bootstrap into 1 
   ]);
 });
 
-Deno.test("sendMessage caches empty pushSubscriptions for bots and batches multi-device push updates/deletes into 1 transact", async () => {
+// deno-fmt-ignore
+dbTest("sendMessage caches empty pushSubscriptions for bots and batches multi-device push updates/deletes into 1 transact", async () => {
   clearBackendCaches();
   const vapid = webpush.generateVAPIDKeys();
   Deno.env.set("VAPID_PUBLIC_KEY", vapid.publicKey);
@@ -576,7 +583,8 @@ Deno.test("sendMessage caches empty pushSubscriptions for bots and batches multi
   Deno.env.delete("ALLOW_LOCAL_WEBHOOKS");
 });
 
-Deno.test("createConversation hoists sender conversations query out of priced recipients loop", async () => {
+// deno-fmt-ignore
+dbTest("createConversation hoists sender conversations query out of priced recipients loop", async () => {
   clearBackendCaches();
   const sender = await makeTestIdentity("HoistSender", { balance: 1_000 });
   const vip1 = await makeTestIdentity("HoistVip1", { priceTag: 100 });
@@ -623,7 +631,8 @@ Deno.test("createConversation hoists sender conversations query out of priced re
   ]);
 });
 
-Deno.test("createConversation supports empty and omitted title (unnamed by default)", async () => {
+// deno-fmt-ignore
+dbTest("createConversation supports empty and omitted title (unnamed by default)", async () => {
   clearBackendCaches();
   const alice = await makeTestIdentity("UnnamedAlice");
   const bob = await makeTestIdentity("UnnamedBob");
