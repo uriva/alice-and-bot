@@ -56,23 +56,31 @@ export const countConversations = (
 };
 
 // A conversation carries the time of its last message, so the week it falls in
-// is the week it was actually used. The query takes a single lower bound and the
-// upper bound is applied here, because this database drops one of two
-// comparators on the same field.
+// is the week it was actually used. InstantDB accepts only one range comparator
+// per field, so load the matching timestamps first and fetch participants only
+// for conversations inside this week.
 const conversationsActiveInWeek = async (
   weekStart: number,
 ): Promise<CountedConversation[]> => {
   const { conversations } = await query({
     conversations: {
-      participants: { $: { fields: ["webhook"] } },
       $: { where: { updatedAt: { $gte: weekStart } }, fields: ["updatedAt"] },
     },
   });
-  return conversations.filter(
-    (conversation) =>
+  const boundedIds = conversations
+    .filter((conversation) =>
       conversation.updatedAt != null &&
-      conversation.updatedAt < weekStart + weekMs,
-  );
+      conversation.updatedAt < weekStart + weekMs
+    )
+    .map(({ id }) => id);
+  if (boundedIds.length === 0) return [];
+  const { conversations: boundedConversations } = await query({
+    conversations: {
+      participants: { $: { fields: ["webhook"] } },
+      $: { where: { id: { $in: boundedIds } }, fields: ["updatedAt"] },
+    },
+  });
+  return boundedConversations;
 };
 
 // InstantDB ids are uuids, so each week gets the same uuid on every run: the

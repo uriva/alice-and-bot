@@ -14,11 +14,9 @@ import { query, transact, tx } from "./db.ts";
 import { dbTest } from "./dbTest.ts";
 import { handleRequest } from "./main.ts";
 
-// A week far enough back that the live data has nothing there, and a fresh one
-// per run so repeated runs never count each other's synthetic conversations.
-const testWeekStart = weekStartMs(
-  Date.now() - (400 + Math.floor(Math.random() * 200)) * weekMs,
-);
+// The last completed week keeps the live query selective while exercising the
+// same database path used by the scheduled roll-up.
+const testWeekStart = weekStartMs(Date.now()) - weekMs;
 
 const makeStatsIdentity = async (name: string, webhook?: string) => {
   const [signKeyPair, encryptKeyPair] = await Promise.all([
@@ -87,16 +85,27 @@ Deno.test("each week always gets the same uuid", async () => {
 });
 
 dbTest("rolling up a week stores only the two weekly counts", async () => {
-  const alice = await makeStatsIdentity("StatsAlice");
-  const bob = await makeStatsIdentity("StatsBob");
-  const helper = await makeStatsIdentity(
-    "StatsHelper",
-    "https://example.com/stats-hook",
-  );
   const statsId = await statsIdForWeek(testWeekStart);
+  const { conversationStats: previousRows } = await query({
+    conversationStats: { $: { where: { weekStart: testWeekStart } } },
+  });
+  const previousRow = previousRows[0];
   const createdConversationIds: string[] = [];
+  const createdIdentityIds: string[] = [];
+  const nowMs = testWeekStart + 3 * 24 * 3600 * 1000;
 
   try {
+    const alice = await makeStatsIdentity("StatsAlice");
+    createdIdentityIds.push(alice);
+    const bob = await makeStatsIdentity("StatsBob");
+    createdIdentityIds.push(bob);
+    const helper = await makeStatsIdentity(
+      "StatsHelper",
+      "https://example.com/stats-hook",
+    );
+    createdIdentityIds.push(helper);
+    const baseline = await rollUpWeek(testWeekStart, nowMs);
+
     createdConversationIds.push(
       await makeStatsConversation("Stats chat", testWeekStart + 3600 * 1000, [
         alice,
@@ -119,11 +128,13 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
       ),
     );
 
-    const nowMs = testWeekStart + 3 * 24 * 3600 * 1000;
     const row = await rollUpWeek(testWeekStart, nowMs);
     assertEquals(row.weekStart, testWeekStart);
-    assertEquals(row.conversations, 2);
-    assertEquals(row.conversationsWithAgent, 1);
+    assertEquals(row.conversations, baseline.conversations + 2);
+    assertEquals(
+      row.conversationsWithAgent,
+      baseline.conversationsWithAgent + 1,
+    );
 
     const { conversationStats } = await query({
       conversationStats: { $: { where: { weekStart: testWeekStart } } },
@@ -138,16 +149,28 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
     ]);
 
     const stored = await readRecentStats({ nowMs, weeks: 2 });
-    assertEquals(stored.length, 1);
-    assertEquals(stored[0].conversations, 2);
-    assertEquals(stored[0].conversationsWithAgent, 1);
+    const storedWeek = stored.find(({ weekStart }) =>
+      weekStart === testWeekStart
+    );
+    assertEquals(storedWeek?.conversations, baseline.conversations + 2);
+    assertEquals(
+      storedWeek?.conversationsWithAgent,
+      baseline.conversationsWithAgent + 1,
+    );
   } finally {
     await transact([
-      tx.conversationStats[statsId].delete(),
+      ...(previousRow
+        ? [tx.conversationStats[statsId].update({
+          weekStart: previousRow.weekStart,
+          conversations: previousRow.conversations,
+          conversationsWithAgent: previousRow.conversationsWithAgent,
+          computedAt: previousRow.computedAt,
+        })]
+        : [tx.conversationStats[statsId].delete()]),
       ...createdConversationIds.map((cid) => tx.conversations[cid].delete()),
-      tx.identities[alice].delete(),
-      tx.identities[bob].delete(),
-      tx.identities[helper].delete(),
+      ...createdIdentityIds.map((identityId) =>
+        tx.identities[identityId].delete()
+      ),
     ]);
   }
 });
@@ -180,7 +203,10 @@ dbTest(
       const weeks = (await allowed.json()) as { weekStart: number }[];
       assertEquals(Array.isArray(weeks), true);
       assertEquals(weeks.length <= maxWeeks, true);
-      assertEquals(weeks.every((week) => week.weekStart > testWeekStart), true);
+      assertEquals(
+        weeks.every((week) => week.weekStart <= weekStartMs()),
+        true,
+      );
 
       const widened = await handleRequest(
         new Request("http://localhost/stats/real-conversations?weeks=999", {
