@@ -39,6 +39,9 @@ const _schema = i.schema({
       shortId: i.string().unique().indexed().optional(),
       instantEmail: i.string().unique().indexed().optional(),
       webhook: i.string().indexed().optional(),
+      // Self-declared at creation: "person" or "agent". Absent on identities
+      // created before this field existed, which fall back to the webhook test.
+      kind: i.string().optional(),
       alias: i.string().unique().indexed().optional(),
       lastActiveAt: i.number().optional(),
       priceTag: i.number().optional(),
@@ -101,11 +104,14 @@ const _schema = i.schema({
       createdAt: i.number(),
     }),
     // Weekly totals only: one row per week with how many conversations carried
-    // more than one participant and how many of those had an agent.
+    // more than one participant, how many of those had an agent, and how many
+    // different people and agents took part. No ids, names or content.
     conversationStats: i.entity({
       weekStart: i.number().unique().indexed(),
       conversations: i.number(),
       conversationsWithAgent: i.number(),
+      people: i.number().optional(),
+      agents: i.number().optional(),
       computedAt: i.number(),
     }),
   },

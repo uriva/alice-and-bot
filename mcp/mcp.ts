@@ -89,7 +89,7 @@ const getCredentials = async (): Promise<Credentials> => {
   const credentialsPath = getCredentialsPath();
   const existing = await readJson<Credentials>(credentialsPath);
   if (existing) return existing;
-  const creds = await createIdentity("MCP Session");
+  const creds = await createIdentity("MCP Session", undefined, "agent");
   await writeJson(credentialsPath, creds);
   return creds;
 };

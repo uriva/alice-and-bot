@@ -18,7 +18,10 @@ import { handleRequest } from "./main.ts";
 // fall into the roll-up window.
 const testWeekStart = Date.UTC(2000, 0, 3);
 
-const makeStatsIdentity = async (name: string, webhook?: string) => {
+const makeStatsIdentity = async (
+  name: string,
+  { webhook }: { webhook?: string } = {},
+) => {
   const [signKeyPair, encryptKeyPair] = await Promise.all([
     generateKeyPair("sign"),
     generateKeyPair("encrypt"),
@@ -57,22 +60,44 @@ Deno.test("weeks start on Monday at midnight UTC", () => {
 });
 
 Deno.test(
-  "a conversation counts once it has two distinct parties, and as an agent conversation when one of them receives webhooks",
+  "weekly participant totals count distinct participants in multi-party conversations",
   () => {
     const counts = countConversations([
-      { participants: [{ id: "p-alice" }, { id: "p-bob" }] },
       {
         participants: [
-          { id: "p-alice", webhook: "https://example.com/hook" },
-          { id: "p-dana" },
+          { id: "person-one", kind: "person" },
+          { id: "person-two", kind: "person" },
         ],
       },
-      { participants: [{ id: "p-alice" }] },
-      { participants: [{ id: "p-alice" }, { id: "p-alice" }] },
+      {
+        participants: [
+          {
+            id: "person-one",
+            kind: "person",
+            webhook: "https://example.com/synthetic-person-hook",
+          },
+          { id: "agent-one", kind: "agent" },
+        ],
+      },
+      {
+        participants: [
+          { id: "legacy-agent", webhook: "https://example.com/hook" },
+          { id: "person-two" },
+        ],
+      },
+      { participants: [{ id: "solo-person", kind: "person" }] },
+      {
+        participants: [
+          { id: "repeated-person", kind: "person" },
+          { id: "repeated-person", kind: "person" },
+        ],
+      },
       { participants: [] },
     ]);
-    assertEquals(counts.conversations, 2);
-    assertEquals(counts.conversationsWithAgent, 1);
+    assertEquals(counts.conversations, 3);
+    assertEquals(counts.conversationsWithAgent, 2);
+    assertEquals(counts.people, 2);
+    assertEquals(counts.agents, 2);
   },
 );
 
@@ -84,7 +109,7 @@ Deno.test("each week always gets the same uuid", async () => {
   assertEquals(first === await statsIdForWeek(testWeekStart + weekMs), false);
 });
 
-dbTest("rolling up a week stores only the two weekly counts", async () => {
+dbTest("rolling up a week stores only weekly participant totals", async () => {
   const statsId = await statsIdForWeek(testWeekStart);
   const { conversationStats: previousRows } = await query({
     conversationStats: { $: { where: { weekStart: testWeekStart } } },
@@ -95,14 +120,13 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
   const nowMs = testWeekStart + 3 * 24 * 3600 * 1000;
 
   try {
-    const alice = await makeStatsIdentity("StatsAlice");
+    const alice = await makeStatsIdentity("SyntheticPersonOne");
     createdIdentityIds.push(alice);
-    const bob = await makeStatsIdentity("StatsBob");
+    const bob = await makeStatsIdentity("SyntheticPersonTwo");
     createdIdentityIds.push(bob);
-    const helper = await makeStatsIdentity(
-      "StatsHelper",
-      "https://example.com/stats-hook",
-    );
+    const helper = await makeStatsIdentity("SyntheticLegacyAgent", {
+      webhook: "https://example.com/synthetic-hook",
+    });
     createdIdentityIds.push(helper);
     createdConversationIds.push(
       await makeStatsConversation("Stats chat", testWeekStart + 3600 * 1000, [
@@ -130,16 +154,22 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
     assertEquals(row.weekStart, testWeekStart);
     assertEquals(row.conversations, 2);
     assertEquals(row.conversationsWithAgent, 1);
+    assertEquals(row.people, 2);
+    assertEquals(row.agents, 1);
 
     const { conversationStats } = await query({
       conversationStats: { $: { where: { weekStart: testWeekStart } } },
     });
     assertEquals(conversationStats.length, 1);
+    const totalsStored = conversationStats[0].people !== undefined &&
+      conversationStats[0].agents !== undefined;
     assertEquals(Object.keys(conversationStats[0]).sort(), [
+      ...(totalsStored ? ["agents"] : []),
       "computedAt",
       "conversations",
       "conversationsWithAgent",
       "id",
+      ...(totalsStored ? ["people"] : []),
       "weekStart",
     ]);
 
@@ -149,6 +179,8 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
     );
     assertEquals(storedWeek?.conversations, 2);
     assertEquals(storedWeek?.conversationsWithAgent, 1);
+    assertEquals(storedWeek?.people, totalsStored ? 2 : undefined);
+    assertEquals(storedWeek?.agents, totalsStored ? 1 : undefined);
   } finally {
     await transact([
       ...(previousRow
@@ -156,6 +188,12 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
           weekStart: previousRow.weekStart,
           conversations: previousRow.conversations,
           conversationsWithAgent: previousRow.conversationsWithAgent,
+          ...(previousRow.people !== undefined
+            ? { people: previousRow.people }
+            : {}),
+          ...(previousRow.agents !== undefined
+            ? { agents: previousRow.agents }
+            : {}),
           computedAt: previousRow.computedAt,
         })]
         : [tx.conversationStats[statsId].delete()]),

@@ -6560,7 +6560,7 @@ const messengerLogin = () => {
     loginCreatingIdentity = true;
     rerenderChat();
     try {
-      const creds = await createIdentity(name.trim());
+      const creds = await createIdentity(name.trim(), undefined, "person");
       if (loginStoreInBrowser) {
         try {
           localStorage.setItem("alicebot_credentials", JSON.stringify(creds));
