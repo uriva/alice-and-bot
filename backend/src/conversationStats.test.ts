@@ -14,9 +14,9 @@ import { query, transact, tx } from "./db.ts";
 import { dbTest } from "./dbTest.ts";
 import { handleRequest } from "./main.ts";
 
-// The last completed week keeps the live query selective while exercising the
-// same database path used by the scheduled roll-up.
-const testWeekStart = weekStartMs(Date.now()) - weekMs;
+// This fixed week predates the service, so only test-created conversations can
+// fall into the roll-up window.
+const testWeekStart = Date.UTC(2000, 0, 3);
 
 const makeStatsIdentity = async (name: string, webhook?: string) => {
   const [signKeyPair, encryptKeyPair] = await Promise.all([
@@ -104,8 +104,6 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
       "https://example.com/stats-hook",
     );
     createdIdentityIds.push(helper);
-    const baseline = await rollUpWeek(testWeekStart, nowMs);
-
     createdConversationIds.push(
       await makeStatsConversation("Stats chat", testWeekStart + 3600 * 1000, [
         alice,
@@ -130,11 +128,8 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
 
     const row = await rollUpWeek(testWeekStart, nowMs);
     assertEquals(row.weekStart, testWeekStart);
-    assertEquals(row.conversations, baseline.conversations + 2);
-    assertEquals(
-      row.conversationsWithAgent,
-      baseline.conversationsWithAgent + 1,
-    );
+    assertEquals(row.conversations, 2);
+    assertEquals(row.conversationsWithAgent, 1);
 
     const { conversationStats } = await query({
       conversationStats: { $: { where: { weekStart: testWeekStart } } },
@@ -152,11 +147,8 @@ dbTest("rolling up a week stores only the two weekly counts", async () => {
     const storedWeek = stored.find(({ weekStart }) =>
       weekStart === testWeekStart
     );
-    assertEquals(storedWeek?.conversations, baseline.conversations + 2);
-    assertEquals(
-      storedWeek?.conversationsWithAgent,
-      baseline.conversationsWithAgent + 1,
-    );
+    assertEquals(storedWeek?.conversations, 2);
+    assertEquals(storedWeek?.conversationsWithAgent, 1);
   } finally {
     await transact([
       ...(previousRow
