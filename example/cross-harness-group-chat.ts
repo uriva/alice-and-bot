@@ -8,9 +8,9 @@ import {
 
 const runDemo = async () => {
   const [human, coderAgent, qaAgent] = await Promise.all([
-    createIdentity("Alice"),
-    createIdentity("Coder Agent"),
-    createIdentity("QA Agent"),
+    createIdentity("Alice", undefined, "person"),
+    createIdentity("Coder Agent", undefined, "agent"),
+    createIdentity("QA Agent", undefined, "agent"),
   ]);
 
   const created = await createConversation(

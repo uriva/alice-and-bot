@@ -161,27 +161,38 @@ const createIdentityForAccount = async (
       isValidPqPublicKeyFormat(publicPqEncryptKey)
     ? publicPqEncryptKey
     : undefined;
-  const baseFields = { publicSignKey, publicEncryptKey, shortId };
+  const baseFields = {
+    publicSignKey,
+    publicEncryptKey,
+    shortId,
+    kind: "person",
+  };
+  const update = (fields: {
+    publicSignKey: string;
+    publicEncryptKey: string;
+    shortId: string;
+    kind?: string;
+    instantEmail?: string;
+    publicPqEncryptKey?: string;
+  }) => tx.identities[identityId].update(fields).link({ account });
   await transact(
-    tx.identities[identityId]
-      .update({
-        ...baseFields,
-        instantEmail,
-        ...(validPqKey ? { publicPqEncryptKey: validPqKey } : {}),
-      })
-      .link({ account }),
+    update({
+      ...baseFields,
+      instantEmail,
+      ...(validPqKey ? { publicPqEncryptKey: validPqKey } : {}),
+    }),
   ).catch((err) => {
     if (!isMissingSchemaAttrError(err)) throw err;
-    return transact(
-      tx.identities[identityId]
-        .update({ ...baseFields, instantEmail })
-        .link({ account }),
-    ).catch((innerErr) => {
-      if (!isMissingSchemaAttrError(innerErr)) throw innerErr;
-      return transact(
-        tx.identities[identityId].update(baseFields).link({ account }),
-      );
-    });
+    return transact(update({ ...baseFields, instantEmail })).catch(
+      (innerErr) => {
+        if (!isMissingSchemaAttrError(innerErr)) throw innerErr;
+        return transact(update(baseFields)).catch((lastErr) => {
+          if (!isMissingSchemaAttrError(lastErr)) throw lastErr;
+          const { kind: _kind, ...fieldsWithoutKind } = baseFields;
+          return transact(update(fieldsWithoutKind));
+        });
+      },
+    );
   });
   return { success: true };
 };
@@ -545,7 +556,14 @@ export const endpoints: BackendApiImpl = {
       return { success: true, accountId, accessToken };
     },
     createAnonymousIdentity: async (
-      { name, publicSignKey, publicEncryptKey, publicPqEncryptKey, alias },
+      {
+        name,
+        publicSignKey,
+        publicEncryptKey,
+        publicPqEncryptKey,
+        alias,
+        kind,
+      },
     ) => {
       const finalAlias = await resolveAvailableAlias(alias);
       const identityId = id();
@@ -560,6 +578,7 @@ export const endpoints: BackendApiImpl = {
         publicEncryptKey,
         shortId,
         ...(finalAlias ? { alias: finalAlias } : {}),
+        ...(kind ? { kind } : {}),
       };
       const instantEmail = await instantEmailFromPublicSignKey(publicSignKey);
       await transact(
@@ -574,7 +593,15 @@ export const endpoints: BackendApiImpl = {
           tx.identities[identityId].update({ ...baseFields, instantEmail }),
         ).catch((innerErr) => {
           if (!isMissingSchemaAttrError(innerErr)) throw innerErr;
-          return transact(tx.identities[identityId].update(baseFields));
+          return transact(tx.identities[identityId].update(baseFields)).catch(
+            (lastErr) => {
+              if (!isMissingSchemaAttrError(lastErr) || !kind) throw lastErr;
+              const { kind: _kind, ...fieldsWithoutKind } = baseFields;
+              return transact(
+                tx.identities[identityId].update(fieldsWithoutKind),
+              );
+            },
+          );
         });
       });
       invalidateIdentity(publicSignKey, { aliases: [finalAlias], shortId });

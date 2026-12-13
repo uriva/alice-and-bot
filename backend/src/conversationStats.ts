@@ -6,24 +6,31 @@ export const weeksShown = 12;
 export const maxWeeks = 26;
 
 // Only totals are ever stored or returned. A row says how many conversations a
-// week carried and how many of those had an agent in them; it never names a
-// person, a conversation, or a message.
+// week carried, how many of those had an agent, and how many different people
+// and agents took part; it never names a person, a conversation, or a message.
 export type WeeklyConversationCount = {
   weekStart: number;
   conversations: number;
   conversationsWithAgent: number;
+  people?: number;
+  agents?: number;
   computedAt: number;
 };
 
 export type CountedParticipant = {
   id: string;
   webhook?: string | null;
+  kind?: string | null;
 };
 
 export type CountedConversation = {
   updatedAt?: number | null;
   participants: CountedParticipant[];
 };
+
+const isMissingSchemaAttrError = (err: unknown): boolean =>
+  err instanceof Error &&
+  err.message.includes("Attributes are missing in your schema");
 
 // Weeks start on Monday at midnight UTC, so every reader sees the same buckets.
 export const weekStartMs = (ms: number = Date.now()): number =>
@@ -33,25 +40,51 @@ export const distinctParticipantCount = (
   participants: CountedParticipant[],
 ): number => new Set(participants.map((p) => p.id)).size;
 
+// A participant that declared itself wins; anything older is judged by whether
+// it receives webhooks, which is how the server has always recognised agents.
+export const isAgentParticipant = (participant: CountedParticipant): boolean =>
+  participant.kind === "agent" ||
+  (participant.kind !== "person" && Boolean(participant.webhook));
+
 // A conversation is real once more than one distinct party is in it, and it
-// involves an agent when at least one party receives webhooks.
+// involves an agent when at least one party is an agent.
 export const isRealConversation = (
   conversation: CountedConversation,
 ): boolean => distinctParticipantCount(conversation.participants) > 1;
 
 export const includesAgent = (conversation: CountedConversation): boolean =>
-  conversation.participants.some((p) => Boolean(p.webhook));
+  conversation.participants.some(isAgentParticipant);
+
+const distinctRealParticipants = (
+  conversations: CountedConversation[],
+): CountedParticipant[] =>
+  Array.from(
+    new Map(
+      conversations
+        .filter(isRealConversation)
+        .flatMap(({ participants }) =>
+          participants.map((participant) =>
+            [participant.id, participant] as const
+          )
+        ),
+    ).values(),
+  );
 
 export const countConversations = (
   conversations: CountedConversation[],
 ): Pick<
   WeeklyConversationCount,
-  "conversations" | "conversationsWithAgent"
+  "conversations" | "conversationsWithAgent" | "people" | "agents"
 > => {
   const real = conversations.filter(isRealConversation);
+  const participants = distinctRealParticipants(conversations);
   return {
     conversations: real.length,
     conversationsWithAgent: real.filter(includesAgent).length,
+    people:
+      participants.filter((participant) => !isAgentParticipant(participant))
+        .length,
+    agents: participants.filter(isAgentParticipant).length,
   };
 };
 
@@ -74,12 +107,24 @@ const conversationsActiveInWeek = async (
     )
     .map(({ id }) => id);
   if (boundedIds.length === 0) return [];
-  const { conversations: boundedConversations } = await query({
-    conversations: {
-      participants: { $: { fields: ["webhook"] } },
-      $: { where: { id: { $in: boundedIds } }, fields: ["updatedAt"] },
+  const queryWithKind = () =>
+    query({
+      conversations: {
+        participants: { $: { fields: ["webhook", "kind"] } },
+        $: { where: { id: { $in: boundedIds } }, fields: ["updatedAt"] },
+      },
+    });
+  const { conversations: boundedConversations } = await queryWithKind().catch(
+    (err) => {
+      if (!isMissingSchemaAttrError(err)) throw err;
+      return query({
+        conversations: {
+          participants: { $: { fields: ["webhook"] } },
+          $: { where: { id: { $in: boundedIds } }, fields: ["updatedAt"] },
+        },
+      });
     },
-  });
+  );
   return boundedConversations;
 };
 
@@ -108,9 +153,16 @@ export const rollUpWeek = async (
     ...countConversations(await conversationsActiveInWeek(weekStart)),
     computedAt: nowMs,
   };
-  await transact(
-    tx.conversationStats[await statsIdForWeek(weekStart)].update(row),
-  );
+  const statsId = await statsIdForWeek(weekStart);
+  await transact(tx.conversationStats[statsId].update(row)).catch((err) => {
+    if (!isMissingSchemaAttrError(err)) throw err;
+    return transact(tx.conversationStats[statsId].update({
+      weekStart: row.weekStart,
+      conversations: row.conversations,
+      conversationsWithAgent: row.conversationsWithAgent,
+      computedAt: row.computedAt,
+    }));
+  });
   return row;
 };
 
@@ -143,11 +195,20 @@ export const readRecentStats = async (
   return conversationStats
     .filter(({ weekStart }) => weekStart <= currentWeekStart)
     .map((
-      { weekStart, conversations, conversationsWithAgent, computedAt },
+      {
+        weekStart,
+        conversations,
+        conversationsWithAgent,
+        people,
+        agents,
+        computedAt,
+      },
     ) => ({
       weekStart,
       conversations,
       conversationsWithAgent,
+      ...(people !== undefined ? { people } : {}),
+      ...(agents !== undefined ? { agents } : {}),
       computedAt,
     }))
     .sort((a, b) => a.weekStart - b.weekStart);

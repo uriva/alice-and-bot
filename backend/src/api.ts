@@ -254,6 +254,7 @@ export const backendApiSchema = {
       publicEncryptKey: z.string().min(1).max(4096),
       publicPqEncryptKey: z.string().min(1).max(4096).optional(),
       alias: z.string().max(64).optional(),
+      kind: z.enum(["person", "agent"]).optional(),
     }),
     output: z.object({}),
   }),

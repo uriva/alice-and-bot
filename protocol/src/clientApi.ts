@@ -737,6 +737,7 @@ export type Credentials = {
 export const createIdentity = async (
   name: string,
   alias?: string,
+  kind?: "person" | "agent",
 ): Promise<Credentials> => {
   const { publicKey, privateKey } = await generateKeyPair("sign");
   const encryptKey = await generateKeyPair("encrypt");
@@ -749,6 +750,7 @@ export const createIdentity = async (
       publicEncryptKey: encryptKey.publicKey,
       publicPqEncryptKey: pqKey.publicKey,
       ...(alias ? { alias } : {}),
+      ...(kind ? { kind } : {}),
     },
   });
   return registerCredentials({
