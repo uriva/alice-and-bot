@@ -217,6 +217,10 @@
   background-size: 32px 32px;
 }
 
+.dark #explainer video {
+  filter: brightness(0.75);
+}
+
 @keyframes riseIn {
   from {
     opacity: 0;
