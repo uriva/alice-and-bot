@@ -540,12 +540,31 @@ test.describe("AbstractChatBox (example app)", () => {
     expect(Math.abs(duringTyping.scrollHeight - beforeTyping.scrollHeight))
       .toBeLessThan(1);
 
-    // Spinner cleared simultaneously with a long message arriving -> scrolls all the way to end
+    // Clearing typing indicator must also not move bubbles or change scrollHeight
     await page.evaluate(() => {
       const chatBox = document.querySelector("chat-box") as
         & HTMLElement
         & Record<string, unknown>;
       chatBox.typingUsers = [];
+    });
+    await expect(overlay).toHaveCount(0);
+    const afterTyping = await list.evaluate((el) => {
+      const bubbles = el.querySelectorAll(".msg-bubble");
+      const last = bubbles[bubbles.length - 1] as HTMLElement;
+      return {
+        top: last.getBoundingClientRect().top,
+        scrollHeight: el.scrollHeight,
+      };
+    });
+    expect(Math.abs(afterTyping.top - beforeTyping.top)).toBeLessThan(1);
+    expect(Math.abs(afterTyping.scrollHeight - beforeTyping.scrollHeight))
+      .toBeLessThan(1);
+
+    // Spinner cleared simultaneously with a long message arriving -> scrolls all the way to end
+    await page.evaluate(() => {
+      const chatBox = document.querySelector("chat-box") as
+        & HTMLElement
+        & Record<string, unknown>;
       chatBox.activeSpinners = [{
         elementId: "spin-standalone-1",
         text: "Thinking through a long answer...",

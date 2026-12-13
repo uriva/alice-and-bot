@@ -24,6 +24,9 @@ import {
   suggestedGridStyle,
   suggestedMessageButtonStyle,
   titleStyle,
+  typingAccentColor,
+  typingHaloColor,
+  typingTextColor,
 } from "./design.ts";
 import {
   faArrowLeft,
@@ -277,13 +280,17 @@ const renderProgressIndicator = (
   `;
 };
 
-const typingSlotPaddingPx = 24;
+const typingSlotPaddingPx = 28;
 
-const typingOverlayWrapperStyle =
-  "position:absolute;left:0;right:0;bottom:100%;pointer-events:none;z-index:1;padding:0 14px 2px";
+const typingOverlayWrapperStyle = (hasTopBar: boolean) =>
+  `position:absolute;left:0;right:0;bottom:${
+    hasTopBar ? "100%" : "calc(100% - 2px)"
+  };pointer-events:none;z-index:1`;
 
-const typingOverlayInnerStyle = (custom?: CustomColors) =>
-  `display:flex;align-items:center;min-width:0;${
+const typingOverlayInnerStyle = (hasTopBar: boolean, custom?: CustomColors) =>
+  `display:flex;align-items:center;min-width:0;padding:0 ${
+    isTransparentInput(custom) ? "12px" : "18px"
+  } ${hasTopBar ? "4px" : "0"};${
     custom?.inputMaxWidth
       ? `max-width:${custom.inputMaxWidth};margin:0 auto;width:100%;box-sizing:border-box`
       : contentMaxWidthStyle(custom)
@@ -292,17 +299,21 @@ const typingOverlayInnerStyle = (custom?: CustomColors) =>
 const renderTypingIndicatorOverlay = (
   typingUsers: string[],
   isDark: boolean,
+  hasTopBar: boolean,
   custom?: CustomColors,
 ) =>
   empty(typingUsers) ? nothing : html`
     <div
       data-testid="typing-indicator-overlay"
-      style="${typingOverlayWrapperStyle}"
+      style="${typingOverlayWrapperStyle(hasTopBar)}"
     >
-      <div style="${typingOverlayInnerStyle(custom)}">
+      <div style="${typingOverlayInnerStyle(hasTopBar, custom)}">
         <chat-typing-indicator
           .names="${typingUsers}"
           .isDark="${isDark}"
+          .accentColor="${typingAccentColor(isDark, custom)}"
+          .textColor="${typingTextColor(isDark, custom)}"
+          .haloColor="${typingHaloColor(isDark, custom)}"
         ></chat-typing-indicator>
       </div>
     </div>
@@ -3422,6 +3433,10 @@ export class ChatBox extends LitElement {
           ${renderTypingIndicatorOverlay(
             this.typingUsers,
             isDark,
+            Boolean(
+              reactionPreview || this._replyingTo || oversizedOffer ||
+                !empty(this._pendingFiles) || this._isRecording,
+            ),
             customColors,
           )}
           ${reactionPreview
