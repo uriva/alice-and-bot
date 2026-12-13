@@ -35,6 +35,7 @@ import {
   chooseOptimalParticipantKey,
   conversationHasExactParticipants,
 } from "./conversationParticipants.ts";
+import { maxWeeks, readRecentStats, weeksShown } from "./conversationStats.ts";
 import { createConversation } from "./createConversation.ts";
 import { auth, query, transact, tx } from "./db.ts";
 import {
@@ -1726,7 +1727,9 @@ const MAX_UI_UPDATE_BODY_BYTES = 65_536;
 const totalRelaySockets = (): number =>
   Array.from(relaySockets.values()).reduce((sum, s) => sum + s.size, 0);
 
-const hasValidRelaySecret = (req: Request): boolean => {
+// One shared server secret guards every server-to-server read: the relay
+// webhook and the aggregate conversation counts.
+const hasValidServerSecret = (req: Request): boolean => {
   const secret = Deno.env.get("RELAY_WEBHOOK_SECRET") ?? "";
   if (!secret) return false;
   const header = req.headers.get("authorization") ?? "";
@@ -1772,7 +1775,7 @@ export const relayStoreMessage = (token: string, body: unknown) => {
 };
 
 const relayStore = async (token: string, req: Request): Promise<Response> => {
-  if (!hasValidRelaySecret(req)) {
+  if (!hasValidServerSecret(req)) {
     return jsonCorsResponse(
       { error: "External relay webhook POST is forbidden" },
       403,
@@ -1823,6 +1826,14 @@ const relayRoute = (url: URL, method: string) => {
 const readme = Deno.readTextFileSync(
   new URL("../../README.md", import.meta.url),
 );
+
+const statsWeeksParam = (url: URL): number => {
+  const raw = url.searchParams.get("weeks");
+  if (raw === null) return weeksShown;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) return weeksShown;
+  return Math.min(parsed, maxWeeks);
+};
 
 export const handleRequest = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return respondCors(null, { status: 204 });
@@ -1888,6 +1899,14 @@ export const handleRequest = async (req: Request): Promise<Response> => {
         return await relayStore(relay.token, req);
       }
       return jsonCorsResponse(await relayDrain(relay.token));
+    }
+    if (url.pathname === "/stats/real-conversations") {
+      if (!hasValidServerSecret(req)) {
+        return jsonCorsResponse({ error: "forbidden" }, 401);
+      }
+      return jsonCorsResponse(
+        await readRecentStats({ weeks: statsWeeksParam(url) }),
+      );
     }
     if (url.pathname === "/llms.txt") {
       return respondCors(readme, {

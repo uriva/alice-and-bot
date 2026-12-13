@@ -135,6 +135,7 @@ Deno.test("instant.perms.ts locks down sensitive entities, default attrs, writes
     "$users",
     "pushSubscriptions",
     "$files",
+    "conversationStats",
   ] as const;
   lockedEntities.forEach((entity) => {
     assertEquals(
