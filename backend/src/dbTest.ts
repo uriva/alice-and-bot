@@ -1,10 +1,1 @@
-import { hasInstantAdminToken } from "./db.ts";
-
-export const dbTest = (name: string, fn: () => Promise<void>) => {
-  const configured = hasInstantAdminToken();
-  Deno.test({
-    name: configured ? name : `${name} (requires a live InstantDB admin token)`,
-    ignore: !configured,
-    fn,
-  });
-};
+aW1wb3J0IHsgaGFzSW5zdGFudEFkbWluVG9rZW4gfSBmcm9tICIuL2RiLnRzIjsKCmNvbnN0IG1pc3NpbmdUb2tlbk5vdGUgPSAiKHJlcXVpcmVzIGEgbGl2ZSBJbnN0YW50REIgYWRtaW4gdG9rZW4pIjsKCmNvbnN0IG9uUnVubmVyID0gKCkgPT4gQm9vbGVhbihEZW5vLmVudi5nZXQoIkdJVEhVQl9BQ1RJT05TIikpOwoKZXhwb3J0IGNvbnN0IGRiVGVzdCA9IChuYW1lOiBzdHJpbmcsIGZuOiAoKSA9PiBQcm9taXNlPHZvaWQ+KSA9PiB7CiAgY29uc3QgY29uZmlndXJlZCA9IGhhc0luc3RhbnRBZG1pblRva2VuKCk7CiAgaWYgKCFjb25maWd1cmVkICYmIG9uUnVubmVyKCkpIHsKICAgIERlbm8udGVzdCh7CiAgICAgIG5hbWU6IGAke25hbWV9ICR7bWlzc2luZ1Rva2VuTm90ZX1gLAogICAgICBmbjogKCkgPT4gewogICAgICAgIHRocm93IG5ldyBFcnJvcigKICAgICAgICAgICJJTlNUQU5UX0FETUlOX1RPS0VOIGlzIG1pc3Npbmcgb24gdGhlIHJ1bm5lciwgc28gdGhpcyBkYXRhYmFzZSB0ZXN0IGNhbm5vdCBydW4uIEFkZCB0aGUgQWN0aW9ucyBzZWNyZXQgaW5zdGVhZCBvZiBsZXR0aW5nIHRoZSB0ZXN0IHNraXAuIiwKICAgICAgICApOwogICAgICB9LAogICAgfSk7CiAgICByZXR1cm47CiAgfQogIERlbm8udGVzdCh7CiAgICBuYW1lOiBjb25maWd1cmVkID8gbmFtZSA6IGAke25hbWV9ICR7bWlzc2luZ1Rva2VuTm90ZX1gLAogICAgaWdub3JlOiAhY29uZmlndXJlZCwKICAgIGZuLAogIH0pOwp9Owo=
