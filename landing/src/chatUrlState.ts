@@ -8,6 +8,7 @@ export type ChatUrlState = {
 
 export const parseChatUrlState = (
   query: Record<string, string | undefined>,
+  lastConversationId: string | null = null,
 ): ChatUrlState => {
   const rawView = query["view"];
   if (rawView === "identity" || rawView === "new_chat") {
@@ -15,7 +16,7 @@ export const parseChatUrlState = (
   }
   return {
     view: "chats",
-    conversationId: query["c"] ? query["c"] : null,
+    conversationId: query["c"] || lastConversationId,
     showArchived: query["archived"] === "1",
   };
 };

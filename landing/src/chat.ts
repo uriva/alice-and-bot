@@ -572,6 +572,29 @@ let unreadStorageUnsub: (() => void) | null = null;
 const chatRouteBaseTitle = "Messenger - Alice&Bot";
 
 const conversationsCacheKey = "alicebot_conversations_cache";
+const lastConversationStorageKey = () =>
+  credentials
+    ? `alicebot_last_conversation:${credentials.publicSignKey}`
+    : null;
+
+const readLastConversation = () => {
+  try {
+    const key = lastConversationStorageKey();
+    return key ? globalThis.localStorage?.getItem(key) ?? null : null;
+  } catch {
+    return null;
+  }
+};
+
+const setSelectedConversation = (id: string) => {
+  selectedConversation = id;
+  try {
+    const key = lastConversationStorageKey();
+    if (key) globalThis.localStorage?.setItem(key, id);
+  } catch {
+    // ignore storage errors
+  }
+};
 
 const readCachedConversations = (
   publicSignKey: string,
@@ -1575,7 +1598,7 @@ const startConversation = async (
         `Failed to create conversation: ${(e as Error)?.message ?? "error"}`,
     },
   );
-  selectedConversation = response.conversationId;
+  setSelectedConversation(response.conversationId);
   return response.conversationId;
 };
 
@@ -1714,7 +1737,10 @@ const syncStateFromUrl = () => {
   if (!credentials) return;
   const q = currentQuery();
   if (q["chatWith"]) return;
-  const parsed = parseChatUrlState(q);
+  const parsed = parseChatUrlState(
+    q,
+    initializedFromQuery ? null : readLastConversation(),
+  );
   if (parsed.view === "identity" || parsed.view === "new_chat") {
     if (selectedConversation !== null) selectedConversation = null;
     if (showArchived) {
@@ -1741,7 +1767,7 @@ const syncStateFromUrl = () => {
     if (view !== "chats") view = "chats";
     if (selectedConversation !== parsed.conversationId) {
       openChatUnreadBanner = null;
-      selectedConversation = parsed.conversationId;
+      setSelectedConversation(parsed.conversationId);
     }
     acknowledgeActiveConversation(true);
   } else {
@@ -1789,7 +1815,7 @@ const handleChatWithInvite = async () => {
   );
   let conversationId: string | null = null;
   if (existing) {
-    selectedConversation = existing.id;
+    setSelectedConversation(existing.id);
     conversationId = existing.id;
   } else {
     try {
@@ -4247,7 +4273,7 @@ const selectConversation = (id: string) => {
   openChatUnreadBanner = prevStatus && prevStatus.count > 0
     ? { conversationId: id, readAtBeforeOpen: prevStatus.effectiveReadAt }
     : null;
-  selectedConversation = id;
+  setSelectedConversation(id);
   const nextUrl = buildChatUrl({
     basePath: chatPath,
     currentSearch: globalThis.location.search,
