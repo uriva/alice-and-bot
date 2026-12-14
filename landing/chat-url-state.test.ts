@@ -29,6 +29,19 @@ Deno.test("parseChatUrlState parses active, archived, conversation, and secondar
   });
 });
 
+Deno.test("parseChatUrlState restores the last conversation unless the URL names one", () => {
+  assertEquals(parseChatUrlState({}, "conv-remembered"), {
+    view: "chats",
+    conversationId: "conv-remembered",
+    showArchived: false,
+  });
+  assertEquals(parseChatUrlState({ c: "conv-from-url" }, "conv-remembered"), {
+    view: "chats",
+    conversationId: "conv-from-url",
+    showArchived: false,
+  });
+});
+
 Deno.test("buildChatUrl syncs archived and conversation params cleanly without leaking invite params", () => {
   assertEquals(
     buildChatUrl({
