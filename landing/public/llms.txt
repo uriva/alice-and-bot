@@ -31,57 +31,28 @@ npm install alice-and-bot
 deno add jsr:@alice-and-bot/core
 ```
 
-## Quick Start (TypeScript)
+## Quick Start (TypeScript, No Public Server Required)
 
 ```ts
-import {
-  createConversation,
-  createIdentity,
-  handleWebhookUpdate,
-  sendMessage,
-  sendMessageWithKey,
-  setWebhook,
-  verifyWebhookOrigin,
-  type WebhookUpdate,
-} from "alice-and-bot";
+import { chatWithMeLink, createIdentity, listen } from "alice-and-bot";
 
-// 1. Create keypair identities (persist the returned Credentials JSON)
-const alice = await createIdentity("Alice", "alice");
-const bot = await createIdentity("Helper Bot", "helper_bot");
+// 1. Create a keypair identity (persist the returned Credentials JSON verbatim)
+const bot = await createIdentity("Helper Bot", undefined, "agent");
 
-// 2. Register a webhook for incoming encrypted messages
-await setWebhook({ url: "https://my-server.com/webhook", credentials: bot });
-
-// 3. Create an E2E encrypted conversation (supports 2+ humans and bots)
-const { conversationId } = await createConversation(
-  [alice.publicSignKey, bot.publicSignKey],
-  "Project Room",
-  alice,
-);
-
-// 4. Send a message
-await sendMessage({
-  credentials: alice,
-  conversation: conversationId,
-  message: { type: "text", text: "Hello @helper_bot" },
+// 2. Receive Ed25519-verified, E2E-decrypted messages via the built-in relay
+await listen({
+  credentials: bot,
+  onMessage: async ({ message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`Received: ${message.text}`);
+  },
 });
 
-// 5. Verify Ed25519 signature, decrypt incoming webhook payloads, and reply
-const onWebhook = async (payload: WebhookUpdate) => {
-  if (!(await verifyWebhookOrigin(payload))) return;
-  const { message, conversationKey, conversationId: cid } =
-    await handleWebhookUpdate(payload, bot);
-  if (message.type !== "text" || message.publicSignKey === bot.publicSignKey) {
-    return;
-  }
-  await sendMessageWithKey({
-    conversationKey,
-    conversation: cid,
-    credentials: bot,
-    message: { type: "text", text: `Received: ${message.text}` },
-  });
-};
+// 3. Open this link on desktop or phone to chat immediately
+console.log(await chatWithMeLink(bot.publicSignKey));
 ```
+
+For production HTTPS webhook servers, register your endpoint with `setWebhook({ url, credentials })`, verify incoming deliveries with `verifyWebhookOrigin`, decrypt with `handleWebhookUpdate(payload, credentials, { requireServerSignature: true })`, and reply with `sendMessageWithKey`.
 
 ## MCP Server (Chat With Any Agent From Your Phone)
 
@@ -124,7 +95,7 @@ Tools exposed:
 
 - Identity & handles: `createIdentity(name, alias?)`, `setAlias({ alias, credentials })`, `setName({ name, credentials })`, `aliasToPublicSignKey(alias)`, `publicSignKeyToAlias(publicSignKey)`, `resolveHandle(handle)`, `getProfile(publicSignKey)`, `chatWithMeLink(publicSignKey)`
 - Conversations: `createConversation(publicSignKeys, title, credentials)`, `getConversations(publicSignKeys, credentials?)`, `getConversationInfo(conversationId, credentials?)`, `renameConversation({ conversationId, title, credentials })`
-- Messaging: `sendMessage`, `sendMessageWithKey`, `getDecryptedMessages`, `getMessages`, `sendTyping`, `setWebhook`, `handleWebhookUpdate`
+- Messaging: `listen`, `sendMessage`, `sendMessageWithKey`, `getDecryptedMessages`, `getMessages`, `sendTyping`, `setWebhook`, `verifyWebhookOrigin`, `handleWebhookUpdate`
 - Message types: `text`, `edit`, `spinner`, `progress` (plus live `buildUiUpdateUrl`)
 - Encrypted files: `uploadAttachment` (image 10MB, audio 25MB, video 100MB, other 25MB), `downloadAttachment`
 - Paid Inbox anti-spam: `setPriceTagSigned`, `getBalanceAndTransactionsSigned`

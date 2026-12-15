@@ -23,6 +23,7 @@ import {
   prepareCryptoPaymentSigned,
   renameConversation,
   resolveHandle,
+  sendMessage,
   setAlias,
   setName,
   setPriceTagSigned,
@@ -188,6 +189,7 @@ import {
   buildChatUrl,
   type ChatView,
   parseChatUrlState,
+  parsePairFragment,
 } from "./chatUrlState.ts";
 
 // --- Styles ---
@@ -560,6 +562,15 @@ let initializedFromQuery = false;
 let handledChatWith: string | null = null;
 let chatWithInFlight = false;
 let transferImportInFlight = false;
+const pendingMcpPair: {
+  code: string | null;
+  conversationId: string | null;
+  sending: boolean;
+} = {
+  code: null,
+  conversationId: null,
+  sending: false,
+};
 
 let chatContainer: HTMLElement | null = null;
 let viewportCleanup: (() => void) | null = null;
@@ -1827,6 +1838,9 @@ const handleChatWithInvite = async () => {
   if (!conversationId) {
     chatWithInFlight = false;
     return;
+  }
+  if (pendingMcpPair.code) {
+    pendingMcpPair.conversationId = conversationId;
   }
   const params = new URLSearchParams(globalThis.location.search);
   params.delete("chatWith");
@@ -6670,7 +6684,7 @@ const messengerLogin = () => {
                   What's your name?
                 </h1>
                 <p class="text-xs text-[#78736a] dark:text-[#8c867c] mt-1">
-                  ${inviteContextLabel(q["chatWith"]) ??
+                  ${inviteContextLabel(q["chatWith"], q["topic"]) ??
                     "Local keypair · No email or phone"}
                 </p>
               </div>
@@ -6957,6 +6971,77 @@ const enablePushFromBanner = () => {
   });
 };
 
+const sendPendingMcpPair = async () => {
+  if (
+    !credentials ||
+    !selectedConversation ||
+    !pendingMcpPair.code ||
+    pendingMcpPair.sending
+  ) {
+    return;
+  }
+  const code = pendingMcpPair.code;
+  const conversation = selectedConversation;
+  pendingMcpPair.sending = true;
+  rerenderChat();
+  try {
+    await sendMessage({
+      credentials,
+      conversation,
+      message: { type: "text", text: code },
+    });
+    pendingMcpPair.code = null;
+    pendingMcpPair.conversationId = null;
+    showToast("Pairing code sent", "success");
+  } catch (e) {
+    console.error("Failed to send MCP pairing code", e);
+    showToast("Failed to send pairing code", "error");
+  } finally {
+    pendingMcpPair.sending = false;
+    rerenderChat();
+  }
+};
+
+const dismissMcpPairBanner = () => {
+  pendingMcpPair.code = null;
+  pendingMcpPair.conversationId = null;
+  pendingMcpPair.sending = false;
+  rerenderChat();
+};
+
+const mcpPairBanner = () => {
+  if (
+    !credentials ||
+    !pendingMcpPair.code ||
+    pendingMcpPair.conversationId !== selectedConversation
+  ) {
+    return nothing;
+  }
+  return html`
+    <div class="${pushBannerContainerStyle}" data-testid="mcp-pair-banner">
+      <span>Pair this device with your MCP session</span>
+      <div class="flex items-center gap-1.5 flex-shrink-0">
+        <button
+          type="button"
+          class="${pushBannerEnableBtnStyle}"
+          ?disabled="${pendingMcpPair.sending}"
+          @click="${sendPendingMcpPair}"
+        >
+          ${pendingMcpPair.sending ? "Pairing..." : "Pair Device"}
+        </button>
+        <button
+          type="button"
+          class="${pushBannerDismissBtnStyle}"
+          aria-label="Dismiss MCP pairing prompt"
+          @click="${dismissMcpPairBanner}"
+        >
+          ✕
+        </button>
+      </div>
+    </div>
+  `;
+};
+
 const pushPromptBanner = () => {
   if (!pushNudgeState.triggered || !credentials || isPushBannerDismissed()) {
     return nothing;
@@ -7021,6 +7106,7 @@ const chatPanelTemplate = () => {
     ).length
     : 0;
   return html`
+    ${mcpPairBanner()}
     ${pushPromptBanner()}
     <alice-connected-chat
       style="${"display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0;max-width:100%;width:100%;overflow:hidden"}"
@@ -8083,12 +8169,27 @@ export const chat = (): TemplateResult => {
   yourKeyDepositData = null;
   yourKeyPriceTagInput = "0";
   transferImportInFlight = false;
+  pendingMcpPair.code = null;
+  pendingMcpPair.conversationId = null;
+  pendingMcpPair.sending = false;
 
   const id = "chat-mount";
 
   setTimeout(() => {
     chatContainer = document.getElementById(id);
     rerenderChat();
+
+    if (typeof globalThis.location !== "undefined") {
+      const pairCode = parsePairFragment(globalThis.location.hash);
+      if (pairCode) {
+        pendingMcpPair.code = pairCode;
+        globalThis.history.replaceState(
+          null,
+          "",
+          `${globalThis.location.pathname}${globalThis.location.search}`,
+        );
+      }
+    }
 
     // Load stored credentials
     try {

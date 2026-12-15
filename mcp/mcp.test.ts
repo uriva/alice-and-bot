@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { server } from "./mcp.ts";
+import { buildSetupLink, buildSetupToolResult, server } from "./mcp.ts";
 import {
   evaluateSenderAuthorization,
   generatePairingCode,
@@ -89,6 +89,54 @@ Deno.test("[CRITICAL-05] MCP security helpers enforce pairing code, pinned sende
 Deno.test("MCP server enforces server origin signatures on incoming webhook updates", async () => {
   const code = await Deno.readTextFile("./mcp.ts");
   assertEquals(code.includes("requireServerSignature: true"), true);
+});
+
+Deno.test("MCP setup link embeds pairing code only in URL fragment when unpaired and returns PNG QR image + text", async () => {
+  const baseLink =
+    "https://aliceandbot.com/chat?chatWith=BZEQmzKuzzoO&topic=MCP_demo_1";
+  const code = generatePairingCode();
+
+  assertEquals(
+    buildSetupLink(baseLink, code, false),
+    `${baseLink}#pair=${code}`,
+  );
+  assertEquals(buildSetupLink(baseLink, code, true), baseLink);
+
+  const unpaired = await buildSetupToolResult({
+    link: baseLink,
+    pairingCode: code,
+    isPaired: false,
+  });
+  assertEquals(unpaired.content.length, 2);
+  assertEquals(unpaired.content[0].type, "image");
+  assertEquals(
+    unpaired.content[0].type === "image" ? unpaired.content[0].mimeType : "",
+    "image/png",
+  );
+  assertEquals(
+    unpaired.content[0].type === "image" &&
+      unpaired.content[0].data.startsWith("iVBORw0KGgo"),
+    true,
+  );
+  assertEquals(unpaired.content[1].type, "text");
+  assertEquals(
+    unpaired.content[1].type === "text" &&
+      unpaired.content[1].text.includes(`${baseLink}#pair=${code}`),
+    true,
+  );
+
+  const paired = await buildSetupToolResult({
+    link: baseLink,
+    pairingCode: code,
+    isPaired: true,
+  });
+  assertEquals(paired.content.length, 2);
+  assertEquals(
+    paired.content[1].type === "text" &&
+      paired.content[1].text.includes("Device status: Paired") &&
+      !paired.content[1].text.includes("#pair="),
+    true,
+  );
 });
 
 Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and validates tool/prompt inputs", async () => {

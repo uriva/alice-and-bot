@@ -1,5 +1,9 @@
 import { assertEquals } from "@std/assert";
-import { buildChatUrl, parseChatUrlState } from "./src/chatUrlState.ts";
+import {
+  buildChatUrl,
+  parseChatUrlState,
+  parsePairFragment,
+} from "./src/chatUrlState.ts";
 
 Deno.test("parseChatUrlState parses active, archived, conversation, and secondary views", () => {
   assertEquals(parseChatUrlState({}), {
@@ -93,4 +97,19 @@ Deno.test("buildChatUrl syncs archived and conversation params cleanly without l
     }),
     "/chat?view=identity",
   );
+});
+
+Deno.test("parsePairFragment extracts only valid MCP pairing codes from URL fragments", () => {
+  const validCode = "pair-0123456789abcdef01234567";
+  assertEquals(parsePairFragment(`#pair=${validCode}`), validCode);
+  assertEquals(parsePairFragment(`pair=${validCode}`), validCode);
+  assertEquals(
+    parsePairFragment(`#pair=${encodeURIComponent(validCode)}`),
+    validCode,
+  );
+  assertEquals(parsePairFragment(""), null);
+  assertEquals(parsePairFragment("#transfer=abc:def"), null);
+  assertEquals(parsePairFragment("#pair=short"), null);
+  assertEquals(parsePairFragment("#pair=hello world"), null);
+  assertEquals(parsePairFragment("#pair=pair-zzzzzzzzzzzzzzzzzzzzzzzz"), null);
 });

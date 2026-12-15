@@ -284,6 +284,57 @@ const restoreExistingRuntime = async (): Promise<boolean> => {
   return true;
 };
 
+export const buildSetupLink = (
+  link: string,
+  pairingCode: string,
+  isPaired: boolean,
+): string =>
+  isPaired ? link : `${link}#pair=${encodeURIComponent(pairingCode)}`;
+
+const pngDataUrlPrefix = "data:image/png;base64,";
+
+export const buildSetupToolResult = async ({
+  link,
+  pairingCode,
+  isPaired,
+}: {
+  link: string;
+  pairingCode: string;
+  isPaired: boolean;
+}) => {
+  const setupLink = buildSetupLink(link, pairingCode, isPaired);
+  const [qrText, qrDataUrl] = await Promise.all([
+    QRCode.toString(setupLink, { type: "utf8" }),
+    QRCode.toDataURL(setupLink, { type: "image/png", margin: 2, width: 256 }),
+  ]);
+  const qrBase64 = qrDataUrl.startsWith(pngDataUrlPrefix)
+    ? qrDataUrl.slice(pngDataUrlPrefix.length)
+    : "";
+  const instructions = [
+    qrText,
+    `Chat with this session: ${setupLink}`,
+    ...(isPaired ? ["Device status: Paired"] : [
+      `Pairing code: ${pairingCode}`,
+      `Open the link or scan the QR code and tap "Pair Device" (or send "${pairingCode}" as your first message in Alice&Bot).`,
+    ]),
+    "",
+    "Show the clickable link above verbatim to the user (do not shorten or strip the #pair fragment).",
+    "You'll be notified automatically when messages arrive, or call aliceandbot_read to check anytime.",
+  ].join("\n");
+  return {
+    content: [
+      ...(qrBase64
+        ? [{
+          type: "image" as const,
+          data: qrBase64,
+          mimeType: "image/png" as const,
+        }]
+        : []),
+      { type: "text" as const, text: instructions },
+    ],
+  };
+};
+
 const setup = async () => {
   const credentials = await getCredentials();
   const state = await getState();
@@ -300,20 +351,11 @@ const setup = async () => {
   const dirName = path.basename(process.cwd()) || "session";
   const topic = `MCP_${dirName}_${Date.now()}`;
   const link = await chatWithMeLink(credentials.publicSignKey, topic);
-  const qr = await QRCode.toString(link, { type: "utf8" });
-  return textResult(
-    [
-      qr,
-      `Chat with this session: ${link}`,
-      ...(state.authorizedPublicSignKey ? ["Device status: Paired"] : [
-        `Pairing code: ${state.pairingCode}`,
-        `Send "${state.pairingCode}" (or "/pair ${state.pairingCode}") as your first message in Alice&Bot to pair your device.`,
-      ]),
-      "",
-      "Scan the QR code or open the link in Alice&Bot.",
-      "You'll be notified automatically when messages arrive, or call aliceandbot_read to check anytime.",
-    ].join("\n"),
-  );
+  return buildSetupToolResult({
+    link,
+    pairingCode: state.pairingCode,
+    isPaired: Boolean(state.authorizedPublicSignKey),
+  });
 };
 
 const readInbox = async () => {

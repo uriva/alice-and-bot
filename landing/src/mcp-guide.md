@@ -64,8 +64,9 @@ Installs `alice-and-bot-mcp` to `~/.local/bin/` (then use
 ## Step 2: Pair & Chat
 
 1. Tell your agent to **"set up Alice&Bot"** (or run the `aliceandbot` prompt).
-2. Scan the **QR code** with your phone.
-3. Send the **pairing code** as your first message to authorize your device.
+2. Scan the **QR code** with your phone (or open the pairing link).
+3. Tap **Pair Device** (or send the pairing code as your first message) to
+   authorize your device.
 4. Message your agent from your phone. It reads messages with `aliceandbot_read`
    (or automatically via `tools/list_changed`) and replies with
    `aliceandbot_reply`.

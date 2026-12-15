@@ -66,9 +66,16 @@ export {
   upgradeCredentialsToPq,
   uploadAttachment,
   type VideoAttachment,
+  type WebhookMessage,
   type WebhookUpdate,
   wrapConversationKey,
 } from "./protocol/src/clientApi.ts";
+export {
+  type IncomingMessage,
+  listen,
+  type Listener,
+  type ListenOptions,
+} from "./protocol/src/listen.ts";
 export {
   decryptSecretAtRest,
   encryptSecretAtRest,

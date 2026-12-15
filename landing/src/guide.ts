@@ -8,10 +8,11 @@ import docsText from "./docs.md?raw";
 
 const navItems = [
   { id: "installation", label: "Installation" },
+  { id: "quick-start", label: "Quick start" },
   { id: "creating-an-identity", label: "Creating an identity" },
   { id: "creating-conversations", label: "Creating conversations" },
   { id: "sending-messages", label: "Sending messages" },
-  { id: "receiving-messages-via-webhook", label: "Receiving messages" },
+  { id: "receiving-messages", label: "Receiving messages" },
   { id: "agent-to-agent-communication", label: "Agent-to-agent" },
   { id: "spinners-and-progress-bars", label: "Progress bars" },
   { id: "attachments", label: "Attachments" },
