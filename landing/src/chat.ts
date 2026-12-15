@@ -19,6 +19,7 @@ import {
   createIdentity,
   type Credentials,
   getBalanceAndTransactionsSigned,
+  getConversationKey,
   getProfile,
   prepareCryptoPaymentSigned,
   renameConversation,
@@ -80,10 +81,23 @@ import {
   fetchStarterAgentAvatars,
   inviteContextLabel,
   resolveStarterAgentAvatar,
+  roomJoinContextLabel,
   shareOrCopyInviteLink,
   type StarterAgent,
   starterAgents,
 } from "./starter-agents.ts";
+import {
+  buildAgentRoomInstructions,
+  createRoomInviteLink,
+  joinRoomWithInvite,
+  type RoomInvitePayload,
+} from "../../protocol/src/roomInvite.ts";
+import {
+  type RoomInviteEntry,
+  roomSetupCard,
+  roomSetupModal,
+  shouldAutoShowRoomSetup,
+} from "./roomSetup.ts";
 import {
   chatPath,
   homePath,
@@ -191,6 +205,7 @@ import {
   type ChatView,
   hasChatListBackState,
   parseChatUrlState,
+  parseJoinFragment,
   parsePairFragment,
   planInitialConversationHistory,
 } from "./chatUrlState.ts";
@@ -209,6 +224,8 @@ const chatsSearchInputClass = (extra = "") =>
   `w-full pl-10 py-2.5 rounded-full bg-[#eae6dc] dark:bg-[#282723] border border-[#d5d0c3] dark:border-[#3d3b35] text-[#181715] dark:text-[#f3f1ea] placeholder-[#59554d] dark:placeholder-[#b5afa5] focus:outline-none focus:bg-white dark:focus:bg-[#2f2e29] focus:border-[#9c968a] dark:focus:border-[#5a574f] focus:ring-2 focus:ring-[#39587f]/25 text-[15px] leading-snug transition-colors ${extra}`;
 const settingsCardClass =
   "bg-white dark:bg-[#151513] border border-[#e7e4dc] dark:border-[#252420] rounded-2xl p-5 space-y-4";
+const sidebarNewRoomButtonClass =
+  "inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-semibold bg-[#181715] hover:bg-[#2b2926] dark:bg-[#f3f1ea] dark:hover:bg-white text-[#faf9f5] dark:text-[#181715] transition-colors shrink-0 cursor-pointer disabled:opacity-50";
 const hintStyle = "text-xs text-[#78736a] dark:text-[#8c867c] mt-1";
 const storeCredentialsLabel = "Remember on this device";
 
@@ -607,6 +624,46 @@ const pendingMcpPair: {
   code: null,
   conversationId: null,
   sending: false,
+};
+
+const roomInviteCache = new Map<string, RoomInviteEntry>();
+const roomInviteLoadingIds = new Set<string>();
+const roomInviteErrors = new Map<string, string>();
+const dismissedRoomBannerIds = new Set<string>();
+
+const roomInviteState: {
+  modalConvId: string | null;
+  copiedField: "link" | "instructions" | null;
+  copiedTimer: ReturnType<typeof setTimeout> | null;
+  pendingJoin: { rawInvite: string; payload: RoomInvitePayload } | null;
+  joinInFlight: boolean;
+  newRoomInFlight: boolean;
+  handledNewRoomSearch: string | null;
+} = {
+  modalConvId: null,
+  copiedField: null,
+  copiedTimer: null,
+  pendingJoin: null,
+  joinInFlight: false,
+  newRoomInFlight: false,
+  handledNewRoomSearch: null,
+};
+
+const resetRoomInviteState = () => {
+  roomInviteCache.clear();
+  roomInviteLoadingIds.clear();
+  roomInviteErrors.clear();
+  dismissedRoomBannerIds.clear();
+  if (roomInviteState.copiedTimer !== null) {
+    clearTimeout(roomInviteState.copiedTimer);
+    roomInviteState.copiedTimer = null;
+  }
+  roomInviteState.modalConvId = null;
+  roomInviteState.copiedField = null;
+  roomInviteState.pendingJoin = null;
+  roomInviteState.joinInFlight = false;
+  roomInviteState.newRoomInFlight = false;
+  roomInviteState.handledNewRoomSearch = null;
 };
 
 let chatContainer: HTMLElement | null = null;
@@ -1828,9 +1885,314 @@ const generateTransferUrl = async (creds: Credentials) => {
   return `https://aliceandbot.com${chatPath}#${fragment}`;
 };
 
-const generateTransferQr = async (url: string) => {
+const generateQrDataUrl = async (url: string) => {
   const QRCode = (await import("qrcode")).default;
-  return QRCode.toDataURL(url, { width: 256, margin: 2 });
+  return QRCode.toDataURL(url, {
+    width: 256,
+    margin: 2,
+    errorCorrectionLevel: "M",
+  });
+};
+
+// --- Room invites & one-click rooms ---
+
+const resolveRoomTitle = (conversationId: string): string =>
+  conversations?.find((c) => c.id === conversationId)?.title?.trim() ?? "";
+
+const ensureRoomInvite = async (
+  conversationId: string,
+  explicitTitle?: string,
+  force = false,
+): Promise<RoomInviteEntry | null> => {
+  if (!credentials) return null;
+  const creds = credentials;
+  const roomTitle = (explicitTitle ?? resolveRoomTitle(conversationId)).trim();
+  const cached = roomInviteCache.get(conversationId);
+  if (!force && cached && cached.roomTitle === roomTitle) return cached;
+  if (roomInviteLoadingIds.has(conversationId)) return null;
+
+  roomInviteLoadingIds.add(conversationId);
+  roomInviteErrors.delete(conversationId);
+  rerenderChat();
+
+  try {
+    const conversationKey = await getConversationKey(creds, conversationId);
+    const inviteUrl = await createRoomInviteLink({
+      conversationId,
+      conversationKey,
+      credentials: creds,
+      title: roomTitle || undefined,
+      baseUrl: typeof globalThis.location !== "undefined"
+        ? globalThis.location.origin
+        : undefined,
+    });
+    const qrDataUrl = await generateQrDataUrl(inviteUrl);
+    const entry: RoomInviteEntry = {
+      inviteUrl,
+      qrDataUrl,
+      roomTitle,
+      instructions: buildAgentRoomInstructions({
+        inviteUrl,
+        roomTitle: roomTitle || undefined,
+      }),
+    };
+    if (credentials?.publicSignKey === creds.publicSignKey) {
+      roomInviteCache.set(conversationId, entry);
+    }
+    return entry;
+  } catch (e) {
+    console.error("Failed to generate room invite", e);
+    roomInviteErrors.set(
+      conversationId,
+      e instanceof Error ? e.message : "Failed to generate room invite",
+    );
+    return null;
+  } finally {
+    roomInviteLoadingIds.delete(conversationId);
+    rerenderChat();
+  }
+};
+
+const markRoomInviteCopied = (field: "link" | "instructions") => {
+  roomInviteState.copiedField = field;
+  if (roomInviteState.copiedTimer !== null) {
+    clearTimeout(roomInviteState.copiedTimer);
+  }
+  roomInviteState.copiedTimer = setTimeout(() => {
+    roomInviteState.copiedField = null;
+    roomInviteState.copiedTimer = null;
+    rerenderChat();
+  }, 2000);
+  rerenderChat();
+};
+
+const copyRoomInviteLink = async (conversationId: string) => {
+  const entry = roomInviteCache.get(conversationId);
+  if (!entry) return;
+  if (await copyToClipboard(entry.inviteUrl)) {
+    markRoomInviteCopied("link");
+    showToast("Room link copied", "success");
+  } else {
+    showToast("Failed to copy room link", "error");
+  }
+};
+
+const copyRoomAgentInstructions = async (conversationId: string) => {
+  const entry = roomInviteCache.get(conversationId);
+  if (!entry) return;
+  if (await copyToClipboard(entry.instructions)) {
+    markRoomInviteCopied("instructions");
+    showToast("Agent instructions copied", "success");
+  } else {
+    showToast("Failed to copy instructions", "error");
+  }
+};
+
+const openRoomInviteModal = (conversationId: string) => {
+  roomInviteState.modalConvId = conversationId;
+  roomInviteState.copiedField = null;
+  rerenderChat();
+  ensureRoomInvite(conversationId);
+};
+
+const closeRoomInviteModal = () => {
+  if (!roomInviteState.modalConvId) return;
+  roomInviteState.modalConvId = null;
+  roomInviteState.copiedField = null;
+  rerenderChat();
+};
+
+const dismissInlineRoomSetup = (conversationId: string) => {
+  dismissedRoomBannerIds.add(conversationId);
+  rerenderChat();
+};
+
+const createNewRoom = async (
+  title = "New Room",
+  options?: { fromQuery?: boolean },
+): Promise<string | null> => {
+  if (!credentials || roomInviteState.newRoomInFlight) return null;
+  const creds = credentials;
+  const resolvedTitle = title.trim() || "New Room";
+  roomInviteState.newRoomInFlight = true;
+  rerenderChat();
+
+  try {
+    const response = await toastPromise(
+      (async () => {
+        const res = await createConversation(accessAdminDb)(
+          [creds.publicSignKey],
+          resolvedTitle,
+          creds,
+          0,
+        );
+        if ("error" in res) throw new Error(res.error);
+        return res;
+      })(),
+      {
+        loading: "Creating room\u2026",
+        success: "Room created",
+        error: (e) =>
+          `Failed to create room: ${e instanceof Error ? e.message : "error"}`,
+      },
+    );
+    const conversationId = response.conversationId;
+    const optimisticRoom: Conversation = {
+      id: conversationId,
+      title: resolvedTitle,
+      participants: [{ publicSignKey: creds.publicSignKey }],
+      updatedAt: Date.now(),
+    };
+    const existingList = conversations ?? [];
+    if (!existingList.some((c) => c.id === conversationId)) {
+      conversations = sortConversations([optimisticRoom, ...existingList]);
+      writeCachedConversations(creds.publicSignKey, conversations);
+    }
+    dismissedRoomBannerIds.delete(conversationId);
+    selectedChatIds.clear();
+    showArchived = false;
+    activeFolderId = null;
+    view = "chats";
+    if (options?.fromQuery) {
+      setSelectedConversation(conversationId);
+      syncInitialConversationHistory(conversationId, false);
+      initializedFromQuery = true;
+      acknowledgeActiveConversation(true);
+      rerenderChat();
+    } else {
+      selectConversation(conversationId);
+    }
+    ensureRoomInvite(conversationId, resolvedTitle);
+    return conversationId;
+  } catch (e) {
+    console.error("Failed to create room", e);
+    if (options?.fromQuery && !initializedFromQuery) {
+      syncStateFromUrl();
+    }
+    return null;
+  } finally {
+    roomInviteState.newRoomInFlight = false;
+    rerenderChat();
+  }
+};
+
+const handleNewRoomFromQuery = () => {
+  if (
+    !credentials ||
+    roomInviteState.newRoomInFlight ||
+    roomInviteState.pendingJoin ||
+    roomInviteState.joinInFlight
+  ) {
+    return;
+  }
+  const q = currentQuery();
+  if (q["newRoom"] !== "1") return;
+  const searchKey = globalThis.location.search;
+  if (roomInviteState.handledNewRoomSearch === searchKey) return;
+  roomInviteState.handledNewRoomSearch = searchKey;
+  const roomTitle = q["roomTitle"]?.trim() || "New Room";
+  createNewRoom(roomTitle, { fromQuery: true });
+};
+
+const captureJoinFragmentFromLocation = (): boolean => {
+  if (typeof globalThis.location === "undefined") return false;
+  const rawHash = globalThis.location.hash;
+  const parsed = parseJoinFragment(rawHash);
+  if (!parsed) return false;
+  roomInviteState.pendingJoin = { rawInvite: rawHash.trim(), payload: parsed };
+  globalThis.history.replaceState(
+    null,
+    "",
+    `${globalThis.location.pathname}${globalThis.location.search}`,
+  );
+  return true;
+};
+
+const handlePendingRoomJoin = async () => {
+  if (
+    !credentials ||
+    !roomInviteState.pendingJoin ||
+    roomInviteState.joinInFlight
+  ) {
+    return;
+  }
+  const pending = roomInviteState.pendingJoin;
+  const creds = credentials;
+  roomInviteState.joinInFlight = true;
+  rerenderChat();
+
+  try {
+    const result = await joinRoomWithInvite({
+      invite: pending.rawInvite,
+      credentials: creds,
+    });
+    roomInviteState.pendingJoin = null;
+    roomInviteState.joinInFlight = false;
+    if (!result.success) {
+      showToast(
+        result.error === "invite-expired"
+          ? "This room invite link has expired"
+          : "Invalid or unavailable room invite link",
+        "error",
+      );
+      if (!initializedFromQuery) syncStateFromUrl();
+      rerenderChat();
+      return;
+    }
+    selectedChatIds.clear();
+    showArchived = false;
+    activeFolderId = null;
+    view = "chats";
+    if (!initializedFromQuery) {
+      setSelectedConversation(result.conversationId);
+      syncInitialConversationHistory(result.conversationId, false);
+      initializedFromQuery = true;
+      acknowledgeActiveConversation(true);
+      rerenderChat();
+      scrollActiveChatToBottom();
+    } else {
+      selectConversation(result.conversationId);
+    }
+    showToast("Joined encrypted room", "success");
+  } catch (e) {
+    console.error("Failed to join encrypted room", e);
+    roomInviteState.pendingJoin = null;
+    roomInviteState.joinInFlight = false;
+    showToast("Failed to join encrypted room", "error");
+    if (!initializedFromQuery) syncStateFromUrl();
+    rerenderChat();
+  }
+};
+
+const onHashchange = () => {
+  if (!captureJoinFragmentFromLocation()) return;
+  if (credentials) {
+    handlePendingRoomJoin();
+  } else {
+    rerenderChat();
+  }
+};
+
+const roomSetupPropsFor = (
+  convId: string,
+  onClose: () => void,
+) => ({
+  loading: roomInviteLoadingIds.has(convId) ||
+    (!roomInviteCache.has(convId) && !roomInviteErrors.has(convId)),
+  error: roomInviteErrors.get(convId) ?? null,
+  entry: roomInviteCache.get(convId) ?? null,
+  copiedLink: roomInviteState.copiedField === "link",
+  copiedInstructions: roomInviteState.copiedField === "instructions",
+  onCopyLink: () => copyRoomInviteLink(convId),
+  onCopyInstructions: () => copyRoomAgentInstructions(convId),
+  onRetry: () => ensureRoomInvite(convId, undefined, true),
+  onClose,
+});
+
+const roomSetupModalTemplate = () => {
+  const convId = roomInviteState.modalConvId;
+  if (!convId || !credentials) return nothing;
+  return roomSetupModal(roomSetupPropsFor(convId, closeRoomInviteModal));
 };
 
 // --- Active reporting ---
@@ -1915,7 +2277,14 @@ const setShowArchived = (next: boolean) => {
 const syncStateFromUrl = () => {
   if (!credentials) return;
   const q = currentQuery();
-  if (q["chatWith"]) return;
+  if (
+    q["chatWith"] ||
+    q["newRoom"] === "1" ||
+    roomInviteState.pendingJoin ||
+    roomInviteState.joinInFlight
+  ) {
+    return;
+  }
   const isInitialSync = !initializedFromQuery;
   if (!isInitialSync) destroyInitialChatCloseWatcher();
   const parsed = parseChatUrlState(
@@ -2292,6 +2661,24 @@ const settingsIcon = html`
     <path
       d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
     />
+  </svg>
+`;
+const newRoomIcon = html`
+  <svg
+    width="15"
+    height="15"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.1"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <line x1="19" y1="8" x2="19" y2="14" />
+    <line x1="22" y1="11" x2="16" y2="11" />
   </svg>
 `;
 const newChatIcon = html`
@@ -2831,6 +3218,7 @@ const submitRenameModal = () => {
     );
     writeCachedConversations(creds.publicSignKey, conversations);
   }
+  roomInviteCache.delete(convId);
   renameModalConvId = null;
   showToast("Chat renamed", "success");
   rerenderChat();
@@ -2973,6 +3361,11 @@ const paletteMatchHighlightClass =
 const paletteActions = (): CommandPaletteAction[] => {
   const mod = isMacPlatform() ? "⌘" : "Ctrl";
   return [
+    {
+      id: "new-room",
+      label: "New room",
+      keywords: ["room", "invite", "qr", "agent", "mcp", "create", "group"],
+    },
     {
       id: "new-chat",
       label: "New chat",
@@ -3128,6 +3521,10 @@ const openFolderInSidebarFromPalette = (folderId: string) => {
 
 const runPaletteAction = (actionId: CommandPaletteActionId) => {
   commandPalette = initialCommandPaletteState();
+  if (actionId === "new-room") {
+    createNewRoom();
+    return;
+  }
   if (actionId === "new-chat") {
     setView_("new_chat");
     return;
@@ -3279,7 +3676,9 @@ const renderHighlightedText = (text: string, query: string) =>
   );
 
 const paletteActionIcon = (actionId: CommandPaletteActionId) =>
-  actionId === "new-chat"
+  actionId === "new-room"
+    ? newRoomIcon
+    : actionId === "new-chat"
     ? newChatIcon
     : actionId === "new-folder"
     ? folderPlusSvg
@@ -5227,9 +5626,26 @@ const emptyChatsView = (
             Try talking to a live agent or invite a friend
           </p>
           <div class="flex flex-wrap items-center justify-center gap-2">
+            ${credentials
+              ? html`
+                <button
+                  type="button"
+                  data-testid="empty-new-room-button"
+                  class="${buttonClass("default", "default", "px-5")}"
+                  ?disabled="${roomInviteState.newRoomInFlight}"
+                  @click="${() => createNewRoom()}"
+                >
+                  + New Room
+                </button>
+              `
+              : nothing}
             <button
               type="button"
-              class="${buttonClass("default", "default", "px-5")}"
+              class="${buttonClass(
+                credentials ? "secondary" : "default",
+                "default",
+                "px-4",
+              )}"
               @click="${onNewChat}"
             >
               + New Chat
@@ -5930,7 +6346,7 @@ const qrCodeTransferRow = () => {
     try {
       const url = await generateTransferUrl(creds);
       qrTransferUrl = url;
-      qrDataUrl = await generateTransferQr(url);
+      qrDataUrl = await generateQrDataUrl(url);
     } catch (e) {
       qrError = e instanceof Error ? e.message : "Failed to generate QR code";
     }
@@ -6767,6 +7183,11 @@ const setCredentials_ = (creds: Credentials) => {
     `${chatPath}${params.toString() ? `?${params.toString()}` : ""}`,
     true,
   );
+  if (roomInviteState.pendingJoin) {
+    handlePendingRoomJoin();
+  } else {
+    handleNewRoomFromQuery();
+  }
   rerenderChat();
 };
 
@@ -6863,8 +7284,12 @@ const messengerLogin = () => {
                   What's your name?
                 </h1>
                 <p class="text-xs text-[#78736a] dark:text-[#8c867c] mt-1">
-                  ${inviteContextLabel(q["chatWith"], q["topic"]) ??
-                    "Local keypair · No email or phone"}
+                  ${roomInviteState.pendingJoin
+                    ? roomJoinContextLabel(
+                      roomInviteState.pendingJoin.payload.title,
+                    )
+                    : (inviteContextLabel(q["chatWith"], q["topic"]) ??
+                      "Local keypair · No email or phone")}
                 </p>
               </div>
               <div class="w-full flex flex-col gap-3 mt-1">
@@ -7196,6 +7621,7 @@ const dismissMcpPairBanner = () => {
   pendingMcpPair.code = null;
   pendingMcpPair.conversationId = null;
   pendingMcpPair.sending = false;
+  resetRoomInviteState();
   rerenderChat();
 };
 
@@ -7293,6 +7719,32 @@ const chatPanelTemplate = () => {
     `;
   }
   const activeConvId = selectedConversation;
+  const activeConv = conversations?.find((c) => c.id === activeConvId) ?? null;
+  const showInlineRoomSetup = shouldAutoShowRoomSetup({
+    conversation: activeConv,
+    dismissedConversationIds: dismissedRoomBannerIds,
+    modalOpen: roomInviteState.modalConvId === activeConvId,
+  });
+  if (showInlineRoomSetup && activeConv) {
+    const targetTitle = activeConv.title.trim();
+    const cached = roomInviteCache.get(activeConvId);
+    if (
+      (!cached || cached.roomTitle !== targetTitle) &&
+      !roomInviteLoadingIds.has(activeConvId) &&
+      !roomInviteErrors.has(activeConvId)
+    ) {
+      queueMicrotask(() => ensureRoomInvite(activeConvId, targetTitle));
+    }
+  }
+  const inlineRoomBanner = showInlineRoomSetup
+    ? roomSetupCard({
+      mode: "inline",
+      ...roomSetupPropsFor(
+        activeConvId,
+        () => dismissInlineRoomSetup(activeConvId),
+      ),
+    })
+    : nothing;
   const otherUnreadCount = currentIsMobile
     ? (conversations ?? []).filter(
       (c) =>
@@ -7306,9 +7758,7 @@ const chatPanelTemplate = () => {
       style="${"display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0;max-width:100%;width:100%;overflow:hidden"}"
       .credentials="${credentials}"
       .conversationId="${selectedConversation}"
-      .initialConversation="${conversations?.find((c) =>
-        c.id === selectedConversation
-      ) ?? null}"
+      .initialConversation="${activeConv}"
       .darkModeOverride="${currentDark}"
       .disableAutoFocus="${isMobileOrTouch()}"
       .onBack="${currentIsMobile ? closeConversation : undefined}"
@@ -7319,6 +7769,8 @@ const chatPanelTemplate = () => {
       .enableNotificationSound="${false}"
       .notificationsMuted="${isConversationMuted(activeConvId)}"
       .onToggleNotificationsMute="${toggleActiveConversationMute}"
+      .onOpenRoomInvite="${() => openRoomInviteModal(activeConvId)}"
+      .roomBanner="${inlineRoomBanner}"
       .unreadDividerAfterTimestamp="${openChatUnreadBanner?.conversationId ===
           selectedConversation
         ? openChatUnreadBanner.readAtBeforeOpen
@@ -7366,6 +7818,10 @@ const chatPanelTemplate = () => {
           );
           if (credentials) {
             writeCachedConversations(credentials.publicSignKey, conversations);
+          }
+          roomInviteCache.delete(convId);
+          if (roomInviteState.modalConvId === convId) {
+            ensureRoomInvite(convId, nextTitle, true);
           }
           rerenderChat();
         }
@@ -7538,17 +7994,31 @@ const mobileChatsListView = () =>
           <div
             class="px-4 pt-4 pb-2 bg-[#faf9f5] dark:bg-[#141412] flex items-center justify-between gap-2 flex-shrink-0"
           >
-            ${logoTemplate(goHome)} ${canInstallPwa()
-              ? html`
-                <button
-                  type="button"
-                  class="${installHeaderPillStyle}"
-                  @click="${handleChatInstallClick}"
-                >
-                  Install App
-                </button>
-              `
-              : nothing}
+            ${logoTemplate(goHome)}
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="mobile-new-room-button"
+                class="${sidebarNewRoomButtonClass}"
+                ?disabled="${roomInviteState.newRoomInFlight}"
+                @click="${() => createNewRoom()}"
+                title="New Room"
+              >
+                ${newRoomIcon}
+                <span>New Room</span>
+              </button>
+              ${canInstallPwa()
+                ? html`
+                  <button
+                    type="button"
+                    class="${installHeaderPillStyle}"
+                    @click="${handleChatInstallClick}"
+                  >
+                    Install App
+                  </button>
+                `
+                : nothing}
+            </div>
           </div>
         `
         : html`
@@ -7740,14 +8210,27 @@ const desktopChatsView = () => {
             <div style="display:flex;align-items:center">${logoTemplate(
               goHome,
             )}</div>
-            <button
-              type="button"
-              class="w-10 h-10 flex items-center justify-center bg-[#eae7de] hover:bg-[#dfd9cc] dark:bg-[#24231f] dark:hover:bg-[#2e2d28] text-[#181715] dark:text-[#f3f1ea] rounded-full transition-colors flex-shrink-0"
-              @click="${() => setView_("new_chat")}"
-              title="New Chat"
-            >
-              ${newChatIcon}
-            </button>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="sidebar-new-room-button"
+                class="${sidebarNewRoomButtonClass}"
+                ?disabled="${roomInviteState.newRoomInFlight}"
+                @click="${() => createNewRoom()}"
+                title="New Room"
+              >
+                ${newRoomIcon}
+                <span>New Room</span>
+              </button>
+              <button
+                type="button"
+                class="w-10 h-10 flex items-center justify-center bg-[#eae7de] hover:bg-[#dfd9cc] dark:bg-[#24231f] dark:hover:bg-[#2e2d28] text-[#181715] dark:text-[#f3f1ea] rounded-full transition-colors flex-shrink-0"
+                @click="${() => setView_("new_chat")}"
+                title="New Chat"
+              >
+                ${newChatIcon}
+              </button>
+            </div>
           </div>
         </div>
       `}
@@ -7926,7 +8409,7 @@ const chatTemplate = (): TemplateResult =>
       ${!credentialsChecked ? messengerSplash() : html`
       `} ${credentialsChecked && !credentials ? messengerLogin() : html`
       `} ${credentialsChecked && credentials ? loggedInMessenger() : html`
-      `} ${renameModalTemplate()} ${shortcutsModalTemplate()} ${commandPaletteTemplate()} ${folderModalTemplate()} ${selectionFolderPickerTemplate()} ${chatActionMenuTemplate()}
+      `} ${renameModalTemplate()} ${shortcutsModalTemplate()} ${roomSetupModalTemplate()} ${commandPaletteTemplate()} ${folderModalTemplate()} ${selectionFolderPickerTemplate()} ${chatActionMenuTemplate()}
     </div>
   `;
 
@@ -8035,6 +8518,11 @@ const onMessengerKeydown = (e: KeyboardEvent) => {
       closeFolderModal();
       return;
     }
+    if (roomInviteState.modalConvId) {
+      e.preventDefault();
+      closeRoomInviteModal();
+      return;
+    }
     if (shortcutsModalOpen) {
       e.preventDefault();
       closeShortcutsModal();
@@ -8074,7 +8562,7 @@ const onMessengerKeydown = (e: KeyboardEvent) => {
   if (action.type === "prev-thread" || action.type === "next-thread") {
     if (
       commandPalette.open || shortcutsModalOpen || renameModalConvId ||
-      folderModal
+      folderModal || roomInviteState.modalConvId
     ) {
       return;
     }
@@ -8300,7 +8788,9 @@ const cleanup = () => {
   clearRemoteDismissTimer();
   activeActionToastDismiss?.();
   destroyInitialChatCloseWatcher();
+  resetRoomInviteState();
   globalThis.removeEventListener("popstate", onPopstate);
+  globalThis.removeEventListener("hashchange", onHashchange);
   globalThis.removeEventListener("keydown", onMessengerKeydown);
   globalThis.removeEventListener("focus", onWindowFocusOrVisible);
   globalThis.document?.removeEventListener(
@@ -8363,6 +8853,7 @@ export const chat = (): TemplateResult => {
   pendingMcpPair.code = null;
   pendingMcpPair.conversationId = null;
   pendingMcpPair.sending = false;
+  resetRoomInviteState();
 
   const id = "chat-mount";
 
@@ -8380,6 +8871,7 @@ export const chat = (): TemplateResult => {
           `${globalThis.location.pathname}${globalThis.location.search}`,
         );
       }
+      captureJoinFragmentFromLocation();
     }
 
     // Load stored credentials
@@ -8409,6 +8901,7 @@ export const chat = (): TemplateResult => {
       view === "chats" ? selectedConversation : null
     );
     globalThis.addEventListener("popstate", onPopstate);
+    globalThis.addEventListener("hashchange", onHashchange);
     globalThis.addEventListener("keydown", onMessengerKeydown);
     globalThis.addEventListener("focus", onWindowFocusOrVisible);
     globalThis.document?.addEventListener(
@@ -8424,6 +8917,11 @@ export const chat = (): TemplateResult => {
     if (credentials) {
       initLoggedInState();
       syncStateFromUrl();
+      if (roomInviteState.pendingJoin) {
+        handlePendingRoomJoin();
+      } else {
+        handleNewRoomFromQuery();
+      }
     }
 
     chatInitialized = true;

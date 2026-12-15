@@ -104,6 +104,11 @@ export const inviteContextLabel = (
   return "You were invited to an encrypted chat";
 };
 
+export const roomJoinContextLabel = (roomTitle?: string): string => {
+  const trimmed = roomTitle?.trim();
+  return trimmed ? `Join encrypted room: ${trimmed}` : "Join encrypted room";
+};
+
 export type ShareInviteResult = "shared" | "copied" | "cancelled" | "failed";
 
 export const shareOrCopyInviteLink = async (

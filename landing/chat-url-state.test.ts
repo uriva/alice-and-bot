@@ -1,9 +1,12 @@
 import { assertEquals } from "@std/assert";
+import { generateKeyPair } from "../protocol/src/crypto.ts";
+import { createRoomInviteLink } from "../protocol/src/roomInvite.ts";
 import {
   buildChatUrl,
   chatConversationHistoryState,
   hasChatListBackState,
   parseChatUrlState,
+  parseJoinFragment,
   parsePairFragment,
   planInitialConversationHistory,
 } from "./src/chatUrlState.ts";
@@ -100,6 +103,26 @@ Deno.test("buildChatUrl syncs archived and conversation params cleanly without l
     }),
     "/chat?view=identity",
   );
+  assertEquals(
+    buildChatUrl({
+      basePath: "/chat",
+      currentSearch: "?newRoom=1&roomTitle=Design+Sync",
+      view: "chats",
+      conversationId: "conv-room-1",
+      showArchived: false,
+    }),
+    "/chat?c=conv-room-1",
+  );
+  assertEquals(
+    buildChatUrl({
+      basePath: "/chat",
+      currentSearch: "?newRoom=1&roomTitle=Sprint",
+      view: "chats",
+      conversationId: null,
+      showArchived: false,
+    }),
+    "/chat",
+  );
 });
 
 Deno.test("planInitialConversationHistory ensures a chat list entry sits behind initially opened chats", () => {
@@ -189,4 +212,39 @@ Deno.test("parsePairFragment extracts only valid MCP pairing codes from URL frag
   assertEquals(parsePairFragment("#pair=short"), null);
   assertEquals(parsePairFragment("#pair=hello world"), null);
   assertEquals(parsePairFragment("#pair=pair-zzzzzzzzzzzzzzzzzzzzzzzz"), null);
+});
+
+Deno.test("parseJoinFragment strictly parses #join= room invite fragments", async () => {
+  const keys = await generateKeyPair("sign");
+  const inviteUrl = await createRoomInviteLink({
+    conversationId: "conv-room-test-1",
+    conversationKey: "synthetic-sym-key-1234",
+    credentials: {
+      publicSignKey: keys.publicKey,
+      privateSignKey: keys.privateKey,
+    },
+    title: "Design Review",
+    baseUrl: "https://example.test",
+  });
+  const hash = new URL(inviteUrl).hash;
+  const token = hash.slice("#join=".length);
+
+  const parsed = parseJoinFragment(hash);
+  assertEquals(parsed?.conversationId, "conv-room-test-1");
+  assertEquals(parsed?.inviterPublicSignKey, keys.publicKey);
+  assertEquals(parsed?.conversationKey, "synthetic-sym-key-1234");
+  assertEquals(parsed?.title, "Design Review");
+
+  assertEquals(
+    parseJoinFragment(`  ${hash}  `)?.conversationId,
+    "conv-room-test-1",
+  );
+  assertEquals(parseJoinFragment(""), null);
+  assertEquals(parseJoinFragment(token), null);
+  assertEquals(parseJoinFragment(`join=${token}`), null);
+  assertEquals(parseJoinFragment(inviteUrl), null);
+  assertEquals(parseJoinFragment(`${hash}&extra=1`), null);
+  assertEquals(parseJoinFragment("#pair=pair-0123456789abcdef01234567"), null);
+  assertEquals(parseJoinFragment("#transfer=abc:def"), null);
+  assertEquals(parseJoinFragment("#join=not_valid_json_token"), null);
 });

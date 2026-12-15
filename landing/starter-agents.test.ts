@@ -4,6 +4,7 @@ import {
   fetchStarterAgentAvatars,
   inviteContextLabel,
   resolveStarterAgentAvatar,
+  roomJoinContextLabel,
   shareOrCopyInviteLink,
   starterAgentHref,
   starterAgents,
@@ -80,6 +81,20 @@ Deno.test("inviteContextLabel formats known starter agents, handles, and friend 
     inviteContextLabel("BZEQmzKuzzoO", "MCP_myrepo_1734256789000"),
     "Pair with your MCP session",
   );
+});
+
+Deno.test("roomJoinContextLabel formats titled and untitled encrypted room joins", () => {
+  assertEquals(
+    roomJoinContextLabel("Design Review"),
+    "Join encrypted room: Design Review",
+  );
+  assertEquals(
+    roomJoinContextLabel("  Sprint Sync  "),
+    "Join encrypted room: Sprint Sync",
+  );
+  assertEquals(roomJoinContextLabel(""), "Join encrypted room");
+  assertEquals(roomJoinContextLabel("   "), "Join encrypted room");
+  assertEquals(roomJoinContextLabel(undefined), "Join encrypted room");
 });
 
 Deno.test("shareOrCopyInviteLink prefers native share, ignores cancel, and falls back to clipboard", async () => {

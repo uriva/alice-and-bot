@@ -881,6 +881,8 @@ export class ConnectedChat extends LitElement {
     enableNotificationSound: { type: Boolean },
     notificationsMuted: { type: Boolean },
     onToggleNotificationsMute: { attribute: false },
+    onOpenRoomInvite: { attribute: false },
+    roomBanner: { attribute: false },
     enableChatSwitching: { type: Boolean },
     isDark: { type: Boolean },
     emptyMessage: { attribute: false },
@@ -907,6 +909,8 @@ export class ConnectedChat extends LitElement {
   declare enableNotificationSound: boolean;
   declare notificationsMuted: boolean;
   declare onToggleNotificationsMute: (() => void) | undefined;
+  declare onOpenRoomInvite: (() => void) | undefined;
+  declare roomBanner: TemplateResult | typeof nothing | undefined;
   declare enableChatSwitching: boolean;
   declare isDark: boolean;
   declare emptyMessage: string | undefined;
@@ -2587,6 +2591,8 @@ export class ConnectedChat extends LitElement {
         .enableNotificationSound="${this.enableNotificationSound}"
         .notificationsMuted="${this.notificationsMuted}"
         .onToggleNotificationsMute="${this.onToggleNotificationsMute}"
+        .onOpenRoomInvite="${this.onOpenRoomInvite}"
+        .roomBanner="${this.roomBanner}"
         .voiceCallState="${this._voiceCall?.getState() ?? "idle"}"
         .voiceCallDuration="${this._voiceCall?.getDuration() ?? 0}"
         .voiceCallMuted="${this._voiceCall?.getMuted() ?? false}"
