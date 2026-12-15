@@ -185,7 +185,9 @@ const buildMcpPackage = async () => {
   ]);
 
   const raw = await Deno.readTextFile(binPath);
-  await Deno.writeTextFile(binPath, `#!/usr/bin/env node\n${raw}`);
+  const nodeShim =
+    'import { createRequire as __abCreateRequire } from "node:module";\nconst require = __abCreateRequire(import.meta.url);\n';
+  await Deno.writeTextFile(binPath, `#!/usr/bin/env node\n${nodeShim}${raw}`);
   await Deno.chmod(binPath, 0o755);
 
   await Deno.copyFile(`${rootDir}mcp/README.md`, `${mcpDir}/README.md`);

@@ -137,6 +137,34 @@ export const backendApiSchema = {
       }),
     ]),
   ),
+  joinConversationWithInvite: authenticatedEndpoint(
+    z.object({
+      conversationId: z.string().min(1),
+      inviterPublicSignKey: z.string().min(1).max(4096),
+      expiresAt: z.number().finite().positive(),
+      inviteSignature: z.string().min(1).max(4096),
+      encryptedConversationKey: z.string().min(1).max(4096),
+    }),
+    z.union([
+      z.object({
+        success: z.literal(true),
+        conversationId: z.string(),
+        title: z.string(),
+        alreadyJoined: z.boolean().optional(),
+      }),
+      z.object({
+        success: z.literal(false),
+        error: z.enum([
+          "invite-expired",
+          "invalid-invite",
+          "invalid-auth",
+          "invalid-key",
+          "not-found",
+          "not-authorized",
+        ]),
+      }),
+    ]),
+  ),
   setPriceTag: authenticatedEndpoint(
     z.object({ priceTag: z.number().nonnegative().finite().optional() }),
     z.union([
@@ -1089,6 +1117,54 @@ export const renameConversationSigned = async (
       conversationId,
       title,
     }),
+  });
+
+export type JoinConversationWithInviteResult =
+  | {
+    success: true;
+    conversationId: string;
+    title: string;
+    alreadyJoined?: boolean;
+  }
+  | {
+    success: false;
+    error:
+      | "invite-expired"
+      | "invalid-invite"
+      | "invalid-auth"
+      | "invalid-key"
+      | "not-found"
+      | "not-authorized";
+  };
+
+export const joinConversationWithInviteSigned = async ({
+  conversationId,
+  inviterPublicSignKey,
+  expiresAt,
+  inviteSignature,
+  encryptedConversationKey,
+  credentials,
+}: {
+  conversationId: string;
+  inviterPublicSignKey: string;
+  expiresAt: number;
+  inviteSignature: string;
+  encryptedConversationKey: string;
+  credentials: Credentials;
+}): Promise<JoinConversationWithInviteResult> =>
+  apiClient({
+    endpoint: "joinConversationWithInvite",
+    payload: await buildSignedRequest(
+      credentials,
+      "joinConversationWithInvite",
+      {
+        conversationId,
+        inviterPublicSignKey,
+        expiresAt,
+        inviteSignature,
+        encryptedConversationKey,
+      },
+    ),
   });
 
 export type GetMessagesResult =

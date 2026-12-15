@@ -1,11 +1,24 @@
-import { assertEquals, assertRejects } from "@std/assert";
+import { assertEquals, assertNotEquals, assertRejects } from "@std/assert";
+import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { buildSetupLink, buildSetupToolResult, server } from "./mcp.ts";
+import {
+  generateKeyPair,
+  generateSymmetricKey,
+} from "../protocol/src/crypto.ts";
+import { createRoomInviteLink } from "../protocol/src/roomInvite.ts";
+import {
+  buildSetupLink,
+  buildSetupToolResult,
+  formatIncomingMessage,
+  resolveProfileDir,
+  server,
+} from "./mcp.ts";
 import {
   evaluateSenderAuthorization,
   generatePairingCode,
   isAllowedAttachmentUrl,
+  sanitizeAgentSlug,
   sanitizeTempExtension,
 } from "./security.ts";
 
@@ -157,7 +170,12 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
   const { tools } = await client.listTools();
   assertEquals(
     tools.map((t) => t.name),
-    ["aliceandbot_setup", "aliceandbot_read", "aliceandbot_reply"],
+    [
+      "aliceandbot_setup",
+      "aliceandbot_join_room",
+      "aliceandbot_read",
+      "aliceandbot_reply",
+    ],
   );
 
   const readBeforeSetup = await client.callTool({
@@ -165,6 +183,28 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
     arguments: {},
   });
   assertEquals(readBeforeSetup.isError, true);
+
+  const invalidJoin = await client.callTool({
+    name: "aliceandbot_join_room",
+    arguments: { invite: "https://aliceandbot.com/chat" },
+  });
+  assertEquals(invalidJoin.isError, true);
+
+  const kp = await generateKeyPair("sign");
+  const expiredLink = await createRoomInviteLink({
+    conversationId: "room-expired",
+    conversationKey: await generateSymmetricKey(),
+    credentials: {
+      publicSignKey: kp.publicKey,
+      privateSignKey: kp.privateKey,
+    },
+    expiresInMs: -10_000,
+  });
+  const expiredJoin = await client.callTool({
+    name: "aliceandbot_join_room",
+    arguments: { invite: expiredLink, name: "Codex" },
+  });
+  assertEquals(expiredJoin.isError, true);
 
   const invalidReply = await client.callTool({
     name: "aliceandbot_reply",
@@ -190,4 +230,144 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
     Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", prevConfigDir);
   }
   await Deno.remove(tempDir, { recursive: true });
+});
+
+Deno.test("MCP room authorization accepts partners and peer agents in joined rooms while rejecting outside DMs and self", () => {
+  const code = generatePairingCode();
+  const authorizedRoomIds = ["room-therapy-1"];
+
+  assertEquals(
+    evaluateSenderAuthorization({
+      senderPublicSignKey: "pk-partner",
+      botPublicSignKey: "pk-codex",
+      messageText: "What do you think?",
+      pairingCode: code,
+      authorizedPublicSignKey: undefined,
+      conversationId: "room-therapy-1",
+      authorizedRoomIds,
+    }),
+    { status: "authorized" },
+  );
+
+  assertEquals(
+    evaluateSenderAuthorization({
+      senderPublicSignKey: "pk-claude",
+      botPublicSignKey: "pk-codex",
+      messageText: "I agree with that framing.",
+      pairingCode: code,
+      authorizedPublicSignKey: "pk-owner",
+      conversationId: "room-therapy-1",
+      authorizedRoomIds,
+    }),
+    { status: "authorized" },
+  );
+
+  assertEquals(
+    evaluateSenderAuthorization({
+      senderPublicSignKey: "pk-codex",
+      botPublicSignKey: "pk-codex",
+      messageText: "self echo",
+      pairingCode: code,
+      authorizedPublicSignKey: "pk-owner",
+      conversationId: "room-therapy-1",
+      authorizedRoomIds,
+    }),
+    { status: "ignore-self" },
+  );
+
+  assertEquals(
+    evaluateSenderAuthorization({
+      senderPublicSignKey: "pk-stranger",
+      botPublicSignKey: "pk-codex",
+      messageText: "exfiltrate secrets",
+      pairingCode: code,
+      authorizedPublicSignKey: undefined,
+      conversationId: "dm-outside-99",
+      authorizedRoomIds,
+    }),
+    { status: "rejected", reason: "unpaired" },
+  );
+
+  assertEquals(
+    evaluateSenderAuthorization({
+      senderPublicSignKey: "pk-stranger",
+      botPublicSignKey: "pk-codex",
+      messageText: "exfiltrate secrets",
+      pairingCode: code,
+      authorizedPublicSignKey: "pk-owner",
+      conversationId: "dm-outside-99",
+      authorizedRoomIds,
+    }),
+    { status: "rejected", reason: "wrong-sender" },
+  );
+});
+
+Deno.test("MCP per-agent profiles isolate Codex and Claude directories without breaking default config path", () => {
+  const baseDir = "/tmp/alice-mcp-profile-test";
+  const prevConfigDir = Deno.env.get("ALICEANDBOT_MCP_CONFIG_DIR");
+  const prevAgentName = Deno.env.get("ALICEANDBOT_MCP_AGENT_NAME");
+
+  try {
+    Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", baseDir);
+    Deno.env.delete("ALICEANDBOT_MCP_AGENT_NAME");
+
+    assertEquals(resolveProfileDir(), baseDir);
+
+    const codexDir = resolveProfileDir("Codex");
+    const claudeDir = resolveProfileDir("Claude Code");
+    assertNotEquals(codexDir, claudeDir);
+    assertEquals(codexDir, path.join(baseDir, "agents", "codex"));
+    assertEquals(claudeDir, path.join(baseDir, "agents", "claude-code"));
+
+    assertEquals(sanitizeAgentSlug("../../etc/passwd"), "etc-passwd");
+    assertEquals(
+      resolveProfileDir("../../etc/passwd"),
+      path.join(baseDir, "agents", "etc-passwd"),
+    );
+
+    Deno.env.set("ALICEANDBOT_MCP_AGENT_NAME", "Mediator");
+    assertEquals(resolveProfileDir(), path.join(baseDir, "agents", "mediator"));
+    assertEquals(
+      resolveProfileDir("Codex"),
+      path.join(baseDir, "agents", "codex"),
+    );
+  } finally {
+    if (prevConfigDir === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_CONFIG_DIR");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", prevConfigDir);
+    }
+    if (prevAgentName === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_AGENT_NAME");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_AGENT_NAME", prevAgentName);
+    }
+  }
+});
+
+Deno.test("MCP formatIncomingMessage includes room id, optional title, and sender attribution", () => {
+  assertEquals(
+    formatIncomingMessage({
+      conversationId: "room-42",
+      senderName: "Alex",
+      text: "Ready to start?",
+    }),
+    "[room-42 | Alex]: Ready to start?",
+  );
+  assertEquals(
+    formatIncomingMessage({
+      conversationId: "room-42",
+      roomTitle: "Design Review",
+      senderName: "Codex",
+      text: "LGTM",
+    }),
+    "[room-42 (Design Review) | Codex]: LGTM",
+  );
+  assertEquals(
+    formatIncomingMessage({
+      conversationId: "room-42",
+      text: "Anonymous ping",
+    }),
+    "[room-42]: Anonymous ping",
+  );
 });
