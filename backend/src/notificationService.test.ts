@@ -16,15 +16,22 @@ import {
   generateSymmetricKey,
   sign,
 } from "../../protocol/src/crypto.ts";
+import { listen } from "../../protocol/src/listen.ts";
 import { encryptPq, generatePqKeyPair } from "../../protocol/src/pqCrypto.ts";
 import { resetSeenWebhookMessages } from "../../protocol/src/webhookAuth.ts";
 import { canonicalStringForAuthSignV2 } from "./api.ts";
 import { issueNonceHelper } from "./auth.ts";
 import { query, transact, tx } from "./db.ts";
 import { cacheIdentity, setCachedPushSubscriptions } from "./cache.ts";
-import { endpoints, setRequestWaitUntil } from "./main.ts";
+import {
+  endpoints,
+  handleRequest,
+  relayStoreMessage,
+  setRequestWaitUntil,
+} from "./main.ts";
 import {
   buildMessagePushPayloadJson,
+  callWebhooks,
   resolvePushConversationTitle,
 } from "./notificationService.ts";
 
@@ -1704,3 +1711,122 @@ dbTest(
     Deno.env.delete("ALLOW_LOCAL_WEBHOOKS");
   },
 );
+
+Deno.test("callWebhooks delivers Ed25519-signed X-Wing updates through local relay to listen()", async () => {
+  resetSeenWebhookMessages();
+  const prevSigningKey = Deno.env.get("WEBHOOK_SIGNING_PRIVATE_KEY");
+  const edKeys = await crypto.subtle.generateKey(
+    { name: "Ed25519" },
+    true,
+    ["sign", "verify"],
+  );
+  if (!("publicKey" in edKeys)) {
+    throw new Error("Expected Ed25519 keypair");
+  }
+  const serverPublicKey = btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.exportKey("spki", edKeys.publicKey),
+      ),
+    ),
+  );
+  const serverPrivateKey = btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.exportKey("pkcs8", edKeys.privateKey),
+      ),
+    ),
+  );
+  Deno.env.set("WEBHOOK_SIGNING_PRIVATE_KEY", serverPrivateKey);
+
+  const [aliceSign, botSign, botEncrypt] = await Promise.all([
+    generateKeyPair("sign"),
+    generateKeyPair("sign"),
+    generateKeyPair("encrypt"),
+  ]);
+  const botPq = generatePqKeyPair();
+  const botCredentials = {
+    publicSignKey: botSign.publicKey,
+    privateSignKey: botSign.privateKey,
+    privateEncryptKey: botEncrypt.privateKey,
+    privatePqEncryptKey: botPq.privateKey,
+  };
+
+  const symmetricKey = await generateSymmetricKey();
+  const wrappedKey = await encryptPq(botPq.publicKey, symmetricKey);
+  const conversationId = `conv-relay-e2e-${crypto.randomUUID()}`;
+  const messageId = `msg-relay-e2e-${crypto.randomUUID()}`;
+  const timestamp = Date.now();
+  const payloadWithContext = {
+    type: "text" as const,
+    text: "ping via zero-server relay",
+    conversationId,
+    sentAt: timestamp,
+  };
+  const encryptedPayload = await encryptSymmetric(symmetricKey, {
+    payload: payloadWithContext,
+    publicSignKey: aliceSign.publicKey,
+    signature: await sign(aliceSign.privateKey, msgToStr(payloadWithContext)),
+  });
+
+  const registeredUrl: string[] = [];
+  const receivedTexts: string[] = [];
+  const listener = await listen({
+    credentials: botCredentials,
+    relayBaseUrl: "https://api.aliceandbot.com/relay",
+    pollIntervalMs: 60_000,
+    webhookServerPublicKey: serverPublicKey,
+    setWebhookFn: ({ url }) => {
+      registeredUrl.push(url);
+      return Promise.resolve({ success: true });
+    },
+    fetchFn: (input) => handleRequest(new Request(String(input))),
+    onMessage: ({ message }) => {
+      receivedTexts.push(message.text);
+    },
+  });
+
+  await callWebhooks({
+    messageId,
+    conversationId,
+    payload: encryptedPayload,
+    timestamp,
+    storeLocalRelay: relayStoreMessage,
+    prefetchedConversations: Promise.resolve({
+      conversations: [
+        {
+          id: conversationId,
+          title: "Relay E2E",
+          hasCanvas: false,
+          mutedByIds: [],
+          participants: [
+            {
+              id: "alice-id",
+              publicSignKey: aliceSign.publicKey,
+              name: "Alice",
+              keys: [],
+            },
+            {
+              id: "bot-id",
+              publicSignKey: botSign.publicKey,
+              name: "Relay Bot",
+              webhook: registeredUrl[0],
+              keys: [{ key: wrappedKey }],
+            },
+          ],
+        },
+      ],
+    }),
+  });
+
+  const delivered = await listener.pollOnce();
+  listener.stop();
+  if (prevSigningKey === undefined) {
+    Deno.env.delete("WEBHOOK_SIGNING_PRIVATE_KEY");
+  } else {
+    Deno.env.set("WEBHOOK_SIGNING_PRIVATE_KEY", prevSigningKey);
+  }
+
+  assertEquals(delivered, 1);
+  assertEquals(receivedTexts, ["ping via zero-server relay"]);
+});

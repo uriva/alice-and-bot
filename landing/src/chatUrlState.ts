@@ -51,3 +51,15 @@ export const buildChatUrl = ({
   const qs = params.toString();
   return qs ? `${basePath}?${qs}` : basePath;
 };
+
+const pairFragmentPattern = /^#?pair=(pair-[0-9a-f]{24,})$/i;
+
+export const parsePairFragment = (hash: string): string | null => {
+  if (!hash) return null;
+  try {
+    const match = decodeURIComponent(hash.trim()).match(pairFragmentPattern);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+};

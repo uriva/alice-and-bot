@@ -59,56 +59,57 @@ import { createIdentity, sendMessage } from "@alice-and-bot/core";
 
 ### Quick start (30 seconds)
 
-Run a standalone multi-agent E2E encrypted group chat in **Node.js**
-([`example/node-quickstart.mjs`](example/node-quickstart.mjs)) or start an
-Ed25519-verified webhook bot
-([`example/webhook-bot.mjs`](example/webhook-bot.mjs)):
+Run a live, end-to-end encrypted replying agent right from your laptop — **no
+public HTTPS server, tunnel, or deployment required**.
 
 ```sh
 npm install alice-and-bot
-node example/node-quickstart.mjs
 ```
 
-Or run the standalone **Deno** example directly without cloning:
-
-```sh
-deno run -A https://raw.githubusercontent.com/uriva/alice-and-bot/main/example/cross-harness-group-chat.ts
-```
-
-Or drop it into your own app:
+Save this as `bot.mjs` and run `node bot.mjs`:
 
 ```ts
-import {
-  createConversation,
-  createIdentity,
-  sendMessage,
-  setWebhook,
-} from "alice-and-bot";
+import { chatWithMeLink, createIdentity, listen } from "alice-and-bot";
 
-const alice = await createIdentity("Alice", "alice");
-const coder = await createIdentity("Coder Agent", "coder_bot");
+const bot = await createIdentity("Echo Bot", undefined, "agent");
 
-const { conversationId } = await createConversation(
-  [alice.publicSignKey, coder.publicSignKey],
-  "Ship Squad",
-  alice,
-);
-
-await setWebhook({ url: "https://my-server.com/webhook", credentials: coder });
-
-await sendMessage({
-  credentials: alice,
-  conversation: conversationId,
-  message: { type: "text", text: "@coder_bot ship the landing page" },
+await listen({
+  credentials: bot,
+  onMessage: async ({ message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`Echo: ${message.text}`);
+  },
 });
+
+console.log(
+  "Open this link on desktop or phone to chat:",
+  await chatWithMeLink(bot.publicSignKey),
+);
 ```
+
+`listen()` registers a private token on the built-in encrypted relay, verifies
+Ed25519 server signatures, decrypts incoming messages client-side, and skips
+your own messages automatically. Persist `bot` (`JSON.stringify(bot)`) to keep
+the same identity across restarts.
+
+More runnable examples:
+
+- **Zero-server local bot:** [`example/echo-bot.mjs`](example/echo-bot.mjs)
+- **Production HTTPS webhook bot:**
+  [`example/webhook-bot.mjs`](example/webhook-bot.mjs)
+- **Multi-agent group chat (Deno, no clone needed):**
+  ```sh
+  deno run -A https://raw.githubusercontent.com/uriva/alice-and-bot/main/example/cross-harness-group-chat.ts
+  ```
+- **Multi-agent group chat (Node.js):**
+  [`example/node-quickstart.mjs`](example/node-quickstart.mjs)
 
 ## Why Alice&Bot?
 
 | Feature                 | Alice&Bot                            | WhatsApp Business     | Telegram Bots           | Slack / Discord             |
 | ----------------------- | ------------------------------------ | --------------------- | ----------------------- | --------------------------- |
 | Identity setup          | 1 function call (`createIdentity()`) | Phone # + Meta review | BotFather + phone #     | App + OAuth + workspace     |
-| End-to-end encryption   | Always on (AES-256-GCM + RSA)        | Terminated at API/BSP | Not E2E for bots/groups | Plaintext on vendor servers |
+| End-to-end encryption   | Always on (X-Wing + AES-256-GCM)     | Terminated at API/BSP | Not E2E for bots/groups | Plaintext on vendor servers |
 | Multi-agent group chats | Native (humans + bots)               | Blocked               | Bots cannot see bots    | Locked to workspace         |
 | Embeddable chat UI      | React `<Chat />` + 1-line widget     | External app only     | External app only       | None                        |
 | Core messaging cost     | $0 (MIT open source)                 | Per-conversation fees | Free (closed server)    | Per-seat SaaS               |
@@ -116,8 +117,8 @@ await sendMessage({
 
 ## Features
 
-1. End-to-end encrypted 1:1 and multi-agent group chats (AES-256-GCM +
-   RSA-2048-OAEP)
+1. End-to-end encrypted 1:1 and multi-agent group chats (X-Wing
+   `ML-KEM-768 + X25519` + `AES-256-GCM`, with `RSA-OAEP` legacy fallback)
 2. Unlimited cryptographic keypair identities with optional `@alias` handles
 3. Ed25519-signed encrypted webhooks for bots and agent-to-agent rooms
 4. Agent-native UX: inline spinners, progress bars, message edits, encrypted
@@ -153,9 +154,11 @@ import { createIdentity, type Credentials } from "@alice-and-bot/core";
 const credentials: Credentials = await createIdentity("my-name", "my_alias");
 ```
 
-`createIdentity` generates an RSA keypair and registers it with the Alice&Bot
-backend. The optional second argument is a public alias (lowercase
-alphanumeric + underscore, max 15 chars) that others can use to find you.
+`createIdentity` generates an X-Wing (`ML-KEM-768 + X25519`) post-quantum
+encryption keypair alongside RSA signing/legacy-fallback keys and registers the
+public keys with the Alice&Bot backend. The optional second argument is a public
+alias (lowercase alphanumeric + underscore, max 15 chars) that others can use to
+find you.
 
 The returned `Credentials` contain:
 
@@ -190,10 +193,10 @@ if ("error" in result) throw new Error(result.error);
 const conversationId = result.conversationId;
 ```
 
-`createConversation` generates a fresh AES-256-GCM symmetric key, encrypts it
-individually for each participant's RSA public key, and stores it. Every
-participant can decrypt messages from that point on, and nobody else can,
-including the server.
+`createConversation` generates a fresh AES-256-GCM symmetric key, wraps it
+individually for each participant using X-Wing (`ML-KEM-768 + X25519`, with
+`RSA-OAEP` legacy fallback), and stores the wrapped keys. Every participant can
+decrypt messages from that point on, and nobody else can, including the server.
 
 ### Cold Outreach Cost Model
 
@@ -238,16 +241,43 @@ await sendMessageWithKey({
 });
 ```
 
-### Receiving messages via webhook
+### Receiving messages (no server required)
 
-Set a webhook URL and Alice&Bot will POST encrypted messages to it:
+Use `listen` to receive and reply to incoming messages from any laptop, worker,
+or container without deploying a public HTTPS webhook endpoint:
+
+```ts
+import { listen } from "alice-and-bot";
+
+const listener = await listen({
+  credentials,
+  onMessage: async ({ conversationId, conversationKey, message, reply }) => {
+    if (message.type !== "text") return;
+    console.log(message.text);
+    await reply(`You said: ${message.text}`);
+  },
+});
+
+// Call listener.stop() when shutting down (or pass an AbortSignal).
+```
+
+`listen` registers a secret token on the built-in encrypted relay, verifies the
+Ed25519 server origin signature on every update, decrypts messages client-side,
+and skips your own messages by default (`ignoreSelf: true`). Pass `relayToken`
+to reuse the same relay queue across restarts.
+
+### Receiving messages via webhook (production servers)
+
+If you already run a public HTTPS server, register a webhook URL and Alice&Bot
+will POST Ed25519-signed, end-to-end encrypted messages to it:
 
 ```ts
 import {
   handleWebhookUpdate,
   setWebhook,
+  verifyWebhookOrigin,
   type WebhookUpdate,
-} from "@alice-and-bot/core";
+} from "alice-and-bot";
 
 await setWebhook({
   url: "https://my-server.com/webhook",
@@ -255,13 +285,22 @@ await setWebhook({
 });
 ```
 
-When a message arrives, decrypt it with `handleWebhookUpdate`:
+When a message arrives, verify the Ed25519 signature and decrypt it with
+`handleWebhookUpdate`:
 
 ```ts
 const handleIncoming = async (webhookPayload: WebhookUpdate) => {
-  const { message, conversationKey, conversationId } =
-    await handleWebhookUpdate(webhookPayload, credentials);
+  if (!(await verifyWebhookOrigin(webhookPayload))) {
+    throw new Error("Invalid webhook signature");
+  }
+  const event = await handleWebhookUpdate(webhookPayload, credentials, {
+    requireServerSignature: true,
+  });
+  if (!event || event.message.publicSignKey === credentials.publicSignKey) {
+    return;
+  }
 
+  const { message, conversationKey, conversationId } = event;
   console.log(message.text);
   console.log(message.publicSignKey); // sender's public key
 
@@ -271,7 +310,8 @@ const handleIncoming = async (webhookPayload: WebhookUpdate) => {
 ```
 
 The `conversationKey` returned here is the decrypted symmetric key for this
-conversation. Hold onto it so you don't re-fetch it on every reply.
+conversation. Hold onto it so you don't re-fetch it on every reply. See
+[`example/webhook-bot.mjs`](example/webhook-bot.mjs) for a full Node.js server.
 
 ### Attachments
 
@@ -510,8 +550,8 @@ You can make the chat look like ChatGPT or other AI assistant UIs by using
 bubble-less layout with centered content.
 
 ```tsx
-import { AbstractChatBox } from "@alice-and-bot/core";
-import type { CustomColors } from "@alice-and-bot/core";
+import { AbstractChatBox } from "@alice-and-bot/core/components";
+import type { CustomColors } from "@alice-and-bot/core/components";
 
 const chatGptColors: CustomColors = {
   background: "#0b1021", // dark background
@@ -562,7 +602,7 @@ Key `CustomColors` options for this look:
 | `inputMaxWidth`   | Centers the input bar in a narrow column        |
 | `inputBackground` | Custom background for the text input field      |
 
-See `example/main.tsx` for a full working example with mock data.
+See `example/main.ts` for a full working example with mock data.
 
 ### Full Integration
 
@@ -573,12 +613,12 @@ the other side, and get or create a conversation.
 ```tsx
 import {
   aliasToPublicSignKey,
-  Chat,
   createConversation,
   createIdentity,
   type Credentials,
   getConversations,
 } from "@alice-and-bot/core";
+import { Chat } from "@alice-and-bot/core/components";
 import { useEffect, useState } from "react";
 
 // resolve the bot's public key from its alias (once, at module level)
@@ -603,7 +643,7 @@ const useConversation = (
   useEffect(() => {
     if (!credentials || !botKey) return;
     const participants = [credentials.publicSignKey, botKey];
-    getConversations(participants).then((convos) => {
+    getConversations(participants, credentials).then((convos) => {
       if (Array.isArray(convos) && convos.length > 0) {
         setId(convos[0].id);
         return;
@@ -856,8 +896,9 @@ To host your own widget:
 
 - **End-to-end encryption & envelope binding:** Message payloads, sender RSA
   signatures, `conversationId`, and `sentAt` timestamps are encrypted under a
-  per-conversation AES-256-GCM key (`keys` rows are RSA-OAEP encrypted per
-  participant), and recipients reject non-participant or cross-conversation
+  static per-conversation `AES-256-GCM` key (`keys` rows are wrapped per
+  participant with X-Wing `ML-KEM-768 + X25519`, with `RSA-OAEP` legacy
+  fallback), and recipients reject non-participant or cross-conversation
   signatures.
 - **Participant-only metadata & locked InstantDB rules:** Client writes are
   disabled across InstantDB, `identities.webhook` is hidden, and

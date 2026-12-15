@@ -76,6 +76,10 @@ Deno.test("inviteContextLabel formats known starter agents, handles, and friend 
     inviteContextLabel("BZEQmzKuzzoO"),
     "You were invited to an encrypted chat",
   );
+  assertEquals(
+    inviteContextLabel("BZEQmzKuzzoO", "MCP_myrepo_1734256789000"),
+    "Pair with your MCP session",
+  );
 });
 
 Deno.test("shareOrCopyInviteLink prefers native share, ignores cancel, and falls back to clipboard", async () => {

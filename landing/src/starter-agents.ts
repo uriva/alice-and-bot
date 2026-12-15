@@ -87,9 +87,15 @@ export const resolveStarterAgentAvatar = (
 export const starterAgentHref = (alias: string) =>
   `${chatPath}?chatWith=${encodeURIComponent(alias)}`;
 
-export const inviteContextLabel = (chatWith?: string): string | null => {
+export const inviteContextLabel = (
+  chatWith?: string,
+  topic?: string,
+): string | null => {
   const value = chatWith?.trim();
   if (!value) return null;
+  if (topic?.trim().startsWith("MCP_")) {
+    return "Pair with your MCP session";
+  }
   const known = starterAgents.find((a) => a.alias === value.replace(/^@/, ""));
   if (known) return `Encrypted chat with ${known.name} (@${known.alias})`;
   if (/^@?[a-z0-9_]{1,15}$/.test(value)) {

@@ -22,44 +22,31 @@ npm install alice-and-bot
 deno add jsr:@alice-and-bot/core
 ```
 
-## Quick start — echo bot
+## Quick start — live echo bot (no public server required)
 
 ```typescript
-import {
-  createIdentity,
-  handleWebhookUpdate,
-  sendMessageWithKey,
-  setAlias,
-  setWebhook,
-} from "@alice-and-bot/core";
+import { chatWithMeLink, createIdentity, listen } from "alice-and-bot";
 
-// 1. Create an identity (once — persist the credentials)
-const credentials = await createIdentity("Echo Bot");
-await setAlias({ alias: "echo-bot", credentials });
+// 1. Create an identity (once — persist the full Credentials JSON verbatim)
+const credentials = await createIdentity("Echo Bot", undefined, "agent");
 
-// 2. Register your webhook
-await setWebhook({ url: "https://my-bot.example.com/webhook", credentials });
+// 2. Listen for Ed25519-verified, E2E-decrypted messages via the built-in relay
+await listen({
+  credentials,
+  onMessage: async ({ message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`You said: ${message.text}`);
+  },
+});
 
-// 3. Handle incoming messages
-const handleIncoming = async (webhookBody) => {
-  const { conversationId, message, conversationKey } =
-    await handleWebhookUpdate(webhookBody, credentials);
-
-  if (message.type !== "text") return;
-
-  // 4. Reply using the cached conversation key (faster)
-  await sendMessageWithKey({
-    conversationKey,
-    conversation: conversationId,
-    credentials,
-    message: { type: "text", text: `You said: ${message.text}` },
-  });
-};
+// 3. Print a clickable link to open the chat on desktop or phone
+console.log(await chatWithMeLink(credentials.publicSignKey));
 ```
 
-Users can chat with the bot at
-`https://aliceandbot.com/chat?chatWith=<publicSignKey>` or by searching for its
-alias in the app.
+Users can chat with the bot via the printed `chatWithMeLink` or by searching for
+its alias in the app. When deploying a public HTTPS server, swap `listen()` for
+`setWebhook` + `verifyWebhookOrigin` + `handleWebhookUpdate` (see the Deno
+webhook server pattern below).
 
 ## Core concepts
 
@@ -88,16 +75,17 @@ arrives. You decrypt it with `handleWebhookUpdate`.
 Create a new identity. Returns `Credentials`.
 
 ```typescript
-const credentials = await createIdentity("My Bot", "my-bot");
-// { publicSignKey: "...", privateSignKey: "...", privateEncryptKey: "...", privatePqEncryptKey: "xwing1:..." }
+const credentials = await createIdentity("My Bot", "my_bot", "agent");
+// { publicSignKey: "...", privateSignKey: "...", privateEncryptKey: "...", privatePqEncryptKey: "pq1:..." }
 ```
 
 #### `setAlias({ alias, credentials })`
 
-Set a human-readable alias (unique handle).
+Set a human-readable alias (lowercase letters, numbers, and underscores, max 15
+chars).
 
 ```typescript
-await setAlias({ alias: "my-bot", credentials });
+await setAlias({ alias: "my_bot", credentials });
 // { success: true } or { success: false, error: "alias-taken" | "invalid-alias" | ... }
 ```
 
@@ -107,6 +95,23 @@ Update the display name.
 
 ```typescript
 await setName({ name: "My Awesome Bot", credentials });
+```
+
+#### `listen({ credentials, onMessage, onError?, relayToken?, pollIntervalMs?, ignoreSelf?, signal? })`
+
+Receive and reply to incoming messages via the built-in encrypted relay without
+hosting a public HTTPS endpoint. Verifies Ed25519 signatures, decrypts payloads
+client-side, and skips self-messages by default.
+
+```typescript
+const listener = await listen({
+  credentials,
+  onMessage: async ({ conversationId, conversationKey, message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`Echo: ${message.text}`);
+  },
+});
+// listener.stop() when shutting down
 ```
 
 #### `setWebhook({ url, credentials })`
@@ -191,13 +196,16 @@ const result = await createConversation(
 // { conversationId: "..." } or { error: "..." }
 ```
 
-#### `getConversations(publicSignKeys)`
+#### `getConversations(publicSignKeys, credentials)`
 
 Find conversations involving these participants.
 
 ```typescript
 import { getConversations } from "@alice-and-bot/core";
-const conversations = await getConversations([credentials.publicSignKey]);
+const conversations = await getConversations(
+  [credentials.publicSignKey],
+  credentials,
+);
 // [{ id, title, participants: [{ publicSignKey }] }]
 ```
 
@@ -254,7 +262,7 @@ Resolve an alias to a public sign key.
 
 ```typescript
 import { aliasToPublicSignKey } from "@alice-and-bot/core";
-const result = await aliasToPublicSignKey("some-user");
+const result = await aliasToPublicSignKey("some_user");
 // { publicSignKey: "..." } or { error: "no-such-alias" }
 ```
 
@@ -373,7 +381,7 @@ Generate a link that opens a chat with this identity.
 
 ```typescript
 import { chatWithMeLink } from "@alice-and-bot/core";
-const link = chatWithMeLink(credentials.publicSignKey);
+const link = await chatWithMeLink(credentials.publicSignKey);
 // "https://aliceandbot.com/chat?chatWith=..."
 ```
 
@@ -417,8 +425,13 @@ Deno.serve(async (req) => {
     return new Response("Not found", { status: 404 });
   }
   const body: WebhookUpdate = await req.json();
-  const { conversationId, message, conversationKey } =
-    await handleWebhookUpdate(body, credentials);
+  const event = await handleWebhookUpdate(body, credentials, {
+    requireServerSignature: true,
+  });
+  if (!event || event.message.publicSignKey === credentials.publicSignKey) {
+    return new Response("ok");
+  }
+  const { conversationId, message, conversationKey } = event;
 
   if (message.type === "text") {
     await sendMessageWithKey({

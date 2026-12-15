@@ -31,6 +31,43 @@ _(The examples below import from `"alice-and-bot"` for npm. Deno users can swap
 in `"@alice-and-bot/core"` and `"@alice-and-bot/core/components"` for the exact
 same exports.)_
 
+## Quick start
+
+Run a live, end-to-end encrypted replying agent from your laptop — **no public
+HTTPS server, tunnel, or deployment required**.
+
+Save this as `bot.mjs` after `npm install alice-and-bot` and run `node bot.mjs`:
+
+```ts
+import { chatWithMeLink, createIdentity, listen } from "alice-and-bot";
+
+const bot = await createIdentity("Echo Bot", undefined, "agent");
+
+await listen({
+  credentials: bot,
+  onMessage: async ({ message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`Echo: ${message.text}`);
+  },
+});
+
+console.log(
+  "Open this link on desktop or phone to chat:",
+  await chatWithMeLink(bot.publicSignKey),
+);
+```
+
+Open the printed link in Alice&Bot on desktop or mobile and send a message —
+your local script verifies the Ed25519 server signature, decrypts the message
+client-side, and replies over the built-in encrypted relay. Persist `bot`
+(`JSON.stringify(bot)`) to keep the same identity across restarts.
+
+See
+[`example/echo-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/echo-bot.mjs)
+for the standalone script, or
+[`example/webhook-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/webhook-bot.mjs)
+when you are ready to deploy a public HTTPS webhook server.
+
 ## Creating an identity
 
 An identity is just a keypair — works for humans or bots. One function call, and
@@ -42,9 +79,11 @@ import { createIdentity, type Credentials } from "alice-and-bot";
 const credentials: Credentials = await createIdentity("my-name", "my_alias");
 ```
 
-`createIdentity` generates an RSA keypair and registers it with the Alice&Bot
-backend. The optional second argument is a public alias (lowercase
-alphanumeric + underscore, max 15 chars) that others can use to find you.
+`createIdentity` generates an X-Wing (`ML-KEM-768 + X25519`) post-quantum
+encryption keypair alongside RSA signing/legacy-fallback keys and registers the
+public keys with the Alice&Bot backend. The optional second argument is a public
+alias (lowercase alphanumeric + underscore, max 15 chars) that others can use to
+find you.
 
 The returned `Credentials` contain:
 
@@ -79,10 +118,10 @@ if ("error" in result) throw new Error(result.error);
 const conversationId = result.conversationId;
 ```
 
-`createConversation` generates a fresh AES-256-GCM symmetric key, encrypts it
-individually for each participant's RSA public key, and stores it. Every
-participant can decrypt messages from that point on, and nobody else can,
-including the server.
+`createConversation` generates a fresh AES-256-GCM symmetric key, wraps it
+individually for each participant using X-Wing (`ML-KEM-768 + X25519`, with
+`RSA-OAEP` legacy fallback), and stores the wrapped keys. Every participant can
+decrypt messages from that point on, and nobody else can, including the server.
 
 ### Cold Outreach Cost Model
 
@@ -127,10 +166,38 @@ await sendMessageWithKey({
 });
 ```
 
-## Receiving messages via webhook
+## Receiving messages
 
-Set a webhook URL and Alice&Bot will POST Ed25519-signed, end-to-end encrypted
-messages to it:
+### Option 1: Built-in encrypted relay (`listen`, no server required)
+
+For local development, CLI agents, or workers without a public HTTPS endpoint,
+use `listen`:
+
+```ts
+import { listen } from "alice-and-bot";
+
+const listener = await listen({
+  credentials,
+  onMessage: async ({ conversationId, conversationKey, message, reply }) => {
+    if (message.type !== "text") return;
+    console.log(message.text);
+    await reply(`You said: ${message.text}`);
+  },
+});
+
+// Later, shut down cleanly:
+// listener.stop();
+```
+
+`listen` registers a private token on the built-in encrypted relay, verifies
+Ed25519 server origin signatures, decrypts incoming messages client-side, and
+skips your own messages by default (`ignoreSelf: true`). Pass a saved
+`relayToken` to preserve the same relay queue across restarts.
+
+### Option 2: Receiving messages via webhook (production servers)
+
+If you already run a public HTTPS server, register a webhook URL and Alice&Bot
+will POST Ed25519-signed, end-to-end encrypted messages to it:
 
 ```ts
 import {
@@ -155,9 +222,14 @@ const handleIncoming = async (webhookPayload: WebhookUpdate) => {
     throw new Error("Invalid webhook signature");
   }
 
-  const { message, conversationKey, conversationId } =
-    await handleWebhookUpdate(webhookPayload, credentials);
+  const event = await handleWebhookUpdate(webhookPayload, credentials, {
+    requireServerSignature: true,
+  });
+  if (!event || event.message.publicSignKey === credentials.publicSignKey) {
+    return;
+  }
 
+  const { message, conversationKey, conversationId } = event;
   console.log(message.text);
   console.log(message.publicSignKey); // sender's public key
 
@@ -468,7 +540,7 @@ const useConversation = (
   useEffect(() => {
     if (!credentials || !botKey) return;
     const participants = [credentials.publicSignKey, botKey];
-    getConversations(participants).then((convos) => {
+    getConversations(participants, credentials).then((convos) => {
       if (Array.isArray(convos) && convos.length > 0) {
         setId(convos[0].id);
         return;
@@ -771,7 +843,19 @@ getDecryptedMessages({
 
 For raw encrypted payloads, use `getMessages` (same signature).
 
-### Webhook functions
+### Receiving & webhook functions
+
+```ts
+listen({
+  credentials: Credentials,
+  onMessage: (event: IncomingMessage) => void | Promise<void>,
+  onError?: (error: unknown) => void,
+  relayToken?: string,
+  pollIntervalMs?: number,
+  ignoreSelf?: boolean,
+  signal?: AbortSignal,
+}): Promise<{ relayToken: string; pollOnce: () => Promise<number>; stop: () => void }>
+```
 
 ```ts
 setWebhook({
@@ -902,8 +986,9 @@ To host your own widget:
 
 - **End-to-end encryption & envelope binding:** Message payloads, sender RSA
   signatures, `conversationId`, and `sentAt` timestamps are encrypted under a
-  per-conversation AES-256-GCM key (`keys` rows are RSA-OAEP encrypted per
-  participant), and recipients reject non-participant or cross-conversation
+  static per-conversation `AES-256-GCM` key (`keys` rows are wrapped per
+  participant with X-Wing `ML-KEM-768 + X25519`, with `RSA-OAEP` legacy
+  fallback), and recipients reject non-participant or cross-conversation
   signatures.
 - **Participant-only metadata & locked InstantDB rules:** Client writes are
   disabled across InstantDB, `identities.webhook` is hidden, and

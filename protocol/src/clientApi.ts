@@ -538,6 +538,8 @@ export type DecipheredMessage =
 type DistributeOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
   : never;
 
+export type WebhookMessage = DistributeOmit<DecipheredMessage, "id">;
+
 const decryptedPayloadToMessage = (
   publicSignKey: string,
   timestamp: number,

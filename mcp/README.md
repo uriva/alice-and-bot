@@ -8,9 +8,10 @@ Cursor, Windsurf, VS Code, and more.
 
 ## How It Works
 
-1. Tell your agent to set up Alice&Bot to get a QR code and pairing code.
-2. Scan the QR code with your phone to open the chat.
-3. Send the pairing code as your first message to authorize your device.
+1. Tell your agent to set up Alice&Bot to get a QR code and pairing link.
+2. Scan the QR code (or open the link) on your phone or browser.
+3. Tap **Pair Device** (or send the pairing code as your first message) to
+   authorize your device.
 4. Message your agent from your phone and get replies back.
 5. Everything is end-to-end encrypted. The relay only sees ciphertext.
 
@@ -53,8 +54,9 @@ and set `"command": "alice-and-bot-mcp"`.)_
 ### 2. Pair & chat
 
 Ask your agent to "set up Alice&Bot" (or invoke the `aliceandbot` prompt). It
-calls `aliceandbot_setup` and displays a QR code and pairing code. Scan it on
-your phone and send the pairing code.
+calls `aliceandbot_setup` and returns a PNG QR code image, clickable link, and
+pairing code. Scan the QR code or open the link, then tap **Pair Device** (or
+send the pairing code as your first message).
 
 Incoming messages are polled in the background every 3 seconds (triggering
 `tools/list_changed` in clients that support it), or on demand with
