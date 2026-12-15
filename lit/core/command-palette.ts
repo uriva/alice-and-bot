@@ -8,6 +8,7 @@ import {
 import { type Conversation, sortConversations } from "./subscriptions.ts";
 
 export type CommandPaletteActionId =
+  | "new-room"
   | "new-chat"
   | "new-folder"
   | "toggle-mute-active"

@@ -654,6 +654,35 @@ const renderOversizedTextOfferBar = ({
 const headerButtonStyle =
   "background:transparent;border:none;cursor:pointer;color:inherit;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;padding:0;font-size:16px;line-height:1;flex-shrink:0";
 
+const headerInviteButtonStyle = (headerIsLight: boolean) =>
+  `display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:9999px;border:1px solid ${
+    headerIsLight ? "rgba(24,23,21,0.16)" : "rgba(255,255,255,0.18)"
+  };background:${
+    headerIsLight ? "rgba(24,23,21,0.04)" : "rgba(255,255,255,0.08)"
+  };color:inherit;cursor:pointer;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;flex-shrink:0;margin-right:4px;transition:background 0.15s,border-color 0.15s`;
+
+const headerInviteIconSvg = html`
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.1"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <line x1="19" y1="8" x2="19" y2="14" />
+    <line x1="22" y1="11" x2="16" y2="11" />
+  </svg>
+`;
+
+const roomBannerSlotStyle =
+  "width:100%;display:flex;justify-content:center;padding:8px 0 12px;box-sizing:border-box";
+
 const inlineTitleInputStyle = (headerIsLight: boolean) =>
   `width:100%;max-width:240px;box-sizing:border-box;padding:1px 8px;margin:0;border-radius:6px;border:1px solid ${
     headerIsLight ? "rgba(24,23,21,0.22)" : "rgba(255,255,255,0.22)"
@@ -885,6 +914,8 @@ export class ChatBox extends LitElement {
     enableNotificationSound: { type: Boolean },
     notificationsMuted: { type: Boolean },
     onToggleNotificationsMute: { attribute: false },
+    onOpenRoomInvite: { attribute: false },
+    roomBanner: { attribute: false },
     voiceCallState: {},
     voiceCallDuration: { type: Number },
     voiceCallMuted: { type: Boolean },
@@ -971,6 +1002,8 @@ export class ChatBox extends LitElement {
   declare enableNotificationSound: boolean;
   declare notificationsMuted: boolean;
   declare onToggleNotificationsMute: (() => void) | undefined;
+  declare onOpenRoomInvite: (() => void) | undefined;
+  declare roomBanner: TemplateResult | typeof nothing | undefined;
   declare voiceCallState: string;
   declare voiceCallDuration: number;
   declare voiceCallMuted: boolean;
@@ -1538,9 +1571,30 @@ export class ChatBox extends LitElement {
     this.onToggleNotificationsMute?.();
   };
 
+  private _handleHeaderOpenRoomInvite = (e: Event) => {
+    e.stopPropagation();
+    this.onOpenRoomInvite?.();
+  };
+
+  private _handleMenuOpenRoomInvite = (e: Event) => {
+    e.stopPropagation();
+    this._showMenu = false;
+    this.onOpenRoomInvite?.();
+  };
+
   private _renderMenuContent() {
     return html`
-      ${this.enableVoiceCall && this.voiceCallState === "idle"
+      ${this.onOpenRoomInvite
+        ? html`
+          <div
+            data-testid="menu-invite-room"
+            class="menu-item"
+            @click="${this._handleMenuOpenRoomInvite}"
+          >
+            Invite / Add Agent
+          </div>
+        `
+        : nothing} ${this.enableVoiceCall && this.voiceCallState === "idle"
         ? html`
           <div
             class="menu-item"
@@ -1596,6 +1650,24 @@ export class ChatBox extends LitElement {
     e.stopPropagation();
     this.onToggleNotificationsMute?.();
   };
+
+  private _renderHeaderInviteButton(headerIsLight: boolean) {
+    if (!this.onOpenRoomInvite) return nothing;
+    return html`
+      <button
+        data-testid="header-invite-button"
+        type="button"
+        title="Invite people or agents"
+        aria-label="Invite people or agents"
+        @mousedown="${(e: Event) => e.preventDefault()}"
+        @click="${this._handleHeaderOpenRoomInvite}"
+        style="${headerInviteButtonStyle(headerIsLight)}"
+      >
+        ${headerInviteIconSvg}
+        <span>Invite</span>
+      </button>
+    `;
+  }
 
   private _renderHeaderMuteButton() {
     if (!this.onToggleNotificationsMute) return nothing;
@@ -3140,6 +3212,11 @@ export class ChatBox extends LitElement {
       [data-testid="send-button"]:active {
         transform: scale(0.96);
       }
+      [data-testid="header-invite-button"]:hover {
+        background: ${headerIsLight
+          ? "rgba(24,23,21,0.09)"
+          : "rgba(255,255,255,0.14)"} !important;
+      }
       @keyframes fadeInUp {
         from {
           opacity: 0;
@@ -3234,7 +3311,8 @@ export class ChatBox extends LitElement {
                       </div>
                     `}
                 </div>
-                ${this._renderHeaderMuteButton()} ${this
+                ${this._renderHeaderInviteButton(headerIsLight)} ${this
+                  ._renderHeaderMuteButton()} ${this
                   ._renderHeaderMenu()} ${this
                     .onClose
                   ? html`
@@ -3347,12 +3425,19 @@ export class ChatBox extends LitElement {
                 customColors,
               )}"
           >
+            ${this.roomBanner && this.roomBanner !== nothing
+              ? html`
+                <div data-testid="room-banner-slot" style="${roomBannerSlotStyle}">
+                  ${this.roomBanner}
+                </div>
+              `
+              : nothing}
             ${this.isLoading ||
                 (this.isSyncing && allMsgs.length === 0 &&
                   this.activeSpinners.length === 0 &&
                   this.activeProgress.length === 0 &&
                   this.activeStreams.length === 0)
-              ? html`
+              ? this.roomBanner && this.roomBanner !== nothing ? nothing : html`
                 <div style="${centerFillStyle(isDark)}">${spinnerEl(
                   isDark,
                   customColors?.text,
@@ -3361,7 +3446,7 @@ export class ChatBox extends LitElement {
               : allMsgs.length === 0 && this.activeSpinners.length === 0 &&
                   this.activeProgress.length === 0 &&
                   this.activeStreams.length === 0
-              ? html`
+              ? this.roomBanner && this.roomBanner !== nothing ? nothing : html`
                 <div style="${centerFillStyle(isDark)}">
                   ${nonempty(this.suggestedMessages ?? [])
                     ? html`

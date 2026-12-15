@@ -1,3 +1,8 @@
+import {
+  parseRoomInvite,
+  type RoomInvitePayload,
+} from "../../protocol/src/roomInvite.ts";
+
 export type ChatView = "chats" | "new_chat" | "identity";
 
 export type ChatUrlState = {
@@ -57,6 +62,8 @@ export const buildChatUrl = ({
   params.delete("chatWith");
   params.delete("topic");
   params.delete("login");
+  params.delete("newRoom");
+  params.delete("roomTitle");
   if (view === "identity" || view === "new_chat") {
     params.set("view", view);
     params.delete("c");
@@ -117,6 +124,19 @@ export const parsePairFragment = (hash: string): string | null => {
   try {
     const match = decodeURIComponent(hash.trim()).match(pairFragmentPattern);
     return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+};
+
+const joinFragmentPattern = /^#join=[A-Za-z0-9_-]+$/;
+
+export const parseJoinFragment = (hash: string): RoomInvitePayload | null => {
+  if (!hash) return null;
+  try {
+    const decoded = decodeURIComponent(hash.trim());
+    if (!joinFragmentPattern.test(decoded)) return null;
+    return parseRoomInvite(decoded);
   } catch {
     return null;
   }
