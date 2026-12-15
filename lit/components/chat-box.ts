@@ -380,42 +380,8 @@ const spinnerEl = (isDark: boolean, color?: string) =>
     ></div>
   `;
 
-const syncingBarKeyframes =
-  `@keyframes syncingSweep{0%{transform:translateX(-100%)}100%{transform:translateX(380%)}}@keyframes syncingFadeIn{0%{opacity:0}100%{opacity:1}}`;
-
 const messageAreaWrapperStyle =
   "position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden";
-
-const syncingOverlayStyle =
-  "position:absolute;top:0;left:0;right:0;z-index:9;pointer-events:none;animation:syncingFadeIn 220ms ease-out 250ms both";
-
-const syncingTrackStyle = (isDark: boolean) =>
-  `width:100%;height:1.5px;overflow:hidden;background:${
-    isDark ? "rgba(255,255,255,0.04)" : "rgba(24,23,21,0.04)"
-  }`;
-
-const syncingTrackBarStyle = (isDark: boolean, color?: string) =>
-  `height:100%;width:28%;border-radius:9999px;background:${
-    color ?? (isDark ? "rgba(243,241,234,0.32)" : "rgba(24,23,21,0.24)")
-  };animation:syncingSweep 1.8s ease-in-out infinite`;
-
-const syncingIndicator = (isDark: boolean, color?: string) =>
-  html`
-    <div
-      data-testid="messages-syncing-indicator"
-      role="status"
-      aria-live="polite"
-      aria-label="Syncing messages"
-      style="${syncingOverlayStyle}"
-    >
-      <style>
-      ${syncingBarKeyframes}
-      </style>
-      <div style="${syncingTrackStyle(isDark)}">
-        <div style="${syncingTrackBarStyle(isDark, color)}"></div>
-      </div>
-    </div>
-  `;
 
 const sendingIndicator = (
   label: string,
@@ -3364,9 +3330,6 @@ export class ChatBox extends LitElement {
         <audio data-remote-audio autoplay style="display:none"></audio>
 
         <div style="${messageAreaWrapperStyle}">
-          ${this.isSyncing && !this.isLoading
-            ? syncingIndicator(isDark, customColors?.text)
-            : nothing}
           <div
             data-testid="message-list"
             data-scrollable

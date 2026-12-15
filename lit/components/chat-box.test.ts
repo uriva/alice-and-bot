@@ -363,18 +363,17 @@ Deno.test(
 );
 
 Deno.test(
-  "chat-box uses a subtle delayed hairline syncing bar without a floating Syncing pill or chunky 40px spinner",
+  "chat-box syncs silently without a top loading bar, Syncing pill, or chunky 40px spinner",
   () => {
     const chatBoxCode = Deno.readTextFileSync(
       new URL("./chat-box.ts", import.meta.url).pathname,
     );
     assertEquals(chatBoxCode.includes("Syncing…"), false);
     assertEquals(chatBoxCode.includes("width:40px;height:40px"), false);
-    assertStringIncludes(
-      chatBoxCode,
-      'data-testid="messages-syncing-indicator"',
+    assertEquals(
+      chatBoxCode.includes('data-testid="messages-syncing-indicator"'),
+      false,
     );
-    assertStringIncludes(chatBoxCode, "syncingFadeIn");
     assertStringIncludes(chatBoxCode, "spinnerFadeIn");
   },
 );

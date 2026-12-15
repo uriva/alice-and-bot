@@ -1102,13 +1102,7 @@ const toggleArchiveForSelectedChats = () => {
     );
     return;
   }
-  selected.forEach((c) => archiveConversation(c.id));
-  showToast(
-    selected.length === 1
-      ? "Chat archived"
-      : `${selected.length} chats archived`,
-    "success",
-  );
+  archiveConversationsWithUndo(selected.map((c) => c.id));
 };
 
 const togglePinForSelectedChats = () => {
@@ -1242,8 +1236,7 @@ const rowSwipe = createRowSwipeController({
       unarchiveConversation(convId);
       showToast("Chat unarchived", "success");
     } else {
-      archiveConversation(convId);
-      showToast("Chat archived", "success");
+      archiveConversationsWithUndo([convId]);
     }
   },
 });
@@ -1447,27 +1440,91 @@ let qrLoading = false;
 let qrError: string | null = null;
 let qrCopied = false;
 
+const archiveConversationsWithUndo = (conversationIds: readonly string[]) => {
+  if (conversationIds.length === 0) return;
+  const entries = conversationIds.map((id) => {
+    const conv = conversations?.find((c) => c.id === id);
+    return { id, wasPinned: conv ? isPinned(conv) : false };
+  });
+  entries.forEach(({ id }) => archiveConversation(id));
+  showToast(
+    entries.length === 1 ? "Chat archived" : `${entries.length} chats archived`,
+    "success",
+    {
+      label: "Undo",
+      onClick: () => {
+        entries.forEach(({ id, wasPinned }) => {
+          unarchiveConversation(id);
+          if (wasPinned) pinConversation(id);
+        });
+      },
+    },
+  );
+};
+
 // --- Toast ---
+
+type ToastAction = {
+  label: string;
+  onClick: () => void;
+};
+
+let activeActionToastDismiss: (() => void) | null = null;
 
 const showToast = (
   message: string,
   variant: "default" | "success" | "error" = "default",
+  action?: ToastAction,
 ) => {
+  if (action && activeActionToastDismiss) {
+    activeActionToastDismiss();
+  }
   const bg = variant === "error"
     ? "#dc2626"
     : variant === "success"
     ? "#39587f"
     : "#181715";
-  const el = Object.assign(document.createElement("div"), {
-    textContent: message,
-    style:
-      `position:fixed;top:16px;left:50%;transform:translateX(-50%);background:${bg};color:#fff;padding:8px 20px;border-radius:999px;z-index:9999;font-size:13px;font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,0.18);transition:opacity 0.3s`,
-  });
-  document.body.appendChild(el);
-  setTimeout(() => {
+  const el = document.createElement("div");
+  el.setAttribute("role", "status");
+  if (action) el.dataset.testid = "action-toast";
+  const positionCss = action && currentIsMobile
+    ? "bottom:calc(74px + env(safe-area-inset-bottom, 0px))"
+    : "top:16px";
+  el.style.cssText =
+    `position:fixed;${positionCss};left:50%;transform:translateX(-50%);background:${bg};color:#fff;padding:${
+      action ? "8px 12px 8px 18px" : "8px 20px"
+    };border-radius:999px;z-index:9999;font-size:13px;font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,0.22);transition:opacity 0.25s;display:inline-flex;align-items:center;gap:12px;white-space:nowrap;max-width:calc(100vw - 24px)`;
+  const textSpan = document.createElement("span");
+  textSpan.textContent = message;
+  el.appendChild(textSpan);
+
+  const dismissed = { value: false };
+  const dismiss = () => {
+    if (dismissed.value) return;
+    dismissed.value = true;
+    clearTimeout(timer);
+    if (activeActionToastDismiss === dismiss) activeActionToastDismiss = null;
     el.style.opacity = "0";
-    setTimeout(() => el.remove(), 300);
-  }, 2000);
+    setTimeout(() => el.remove(), 250);
+  };
+
+  if (action) {
+    activeActionToastDismiss = dismiss;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = action.label;
+    btn.dataset.testid = "toast-undo-button";
+    btn.style.cssText =
+      "background:rgba(255,255,255,0.18);color:#fff;border:none;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;cursor:pointer;line-height:1.3";
+    btn.addEventListener("click", () => {
+      dismiss();
+      action.onClick();
+    });
+    el.appendChild(btn);
+  }
+
+  document.body.appendChild(el);
+  const timer = setTimeout(dismiss, action ? 5000 : 2000);
 };
 
 const toastPromise = <T>(
@@ -1496,14 +1553,19 @@ const toastPromise = <T>(
 
 // --- Viewport height ---
 
+let lastAppliedViewportHeight = "";
+
 const setViewportHeightVar = () => {
   if (typeof document === "undefined") return;
+  if (document.visibilityState === "hidden") return;
   const viewport = globalThis.visualViewport;
   const height = viewport
     ? Math.min(viewport.height, globalThis.innerHeight) -
       (viewport.offsetTop ?? 0)
     : globalThis.innerHeight;
   const h = `${Math.max(height, 320)}px`;
+  if (h === lastAppliedViewportHeight) return;
+  lastAppliedViewportHeight = h;
   const root = document.getElementById("root");
   const targets = [document.documentElement, document.body, root].filter(
     Boolean,
@@ -1530,18 +1592,35 @@ const initViewportHeightListener = () => {
     overflow: el.style.overflow,
     appHeight: el.style.getPropertyValue("--app-height"),
   }));
+  const rafState: { id: number | null } = { id: null };
   const handler = () => setViewportHeightVar();
+  const onVisible = () => {
+    if (document.visibilityState === "hidden") return;
+    if (rafState.id !== null) cancelAnimationFrame(rafState.id);
+    rafState.id = requestAnimationFrame(() => {
+      rafState.id = null;
+      setViewportHeightVar();
+    });
+  };
+  lastAppliedViewportHeight = "";
   setViewportHeightVar();
   const vp = globalThis.visualViewport;
   vp?.addEventListener("resize", handler);
   vp?.addEventListener("scroll", handler);
   globalThis.addEventListener("resize", handler);
   globalThis.addEventListener("orientationchange", handler);
+  document.addEventListener("visibilitychange", onVisible);
   return () => {
+    if (rafState.id !== null) {
+      cancelAnimationFrame(rafState.id);
+      rafState.id = null;
+    }
     vp?.removeEventListener("resize", handler);
     vp?.removeEventListener("scroll", handler);
     globalThis.removeEventListener("resize", handler);
     globalThis.removeEventListener("orientationchange", handler);
+    document.removeEventListener("visibilitychange", onVisible);
+    lastAppliedViewportHeight = "";
     targets.forEach((el, i) => {
       const orig = originalStyles[i];
       el.style.height = orig.height;
@@ -3885,7 +3964,7 @@ const chatActionMenuTemplate = () => {
         @click="${() => {
           closeChatActionMenu();
           if (isCurrentlyArchived) unarchiveConversation(conv.id);
-          else archiveConversation(conv.id);
+          else archiveConversationsWithUndo([conv.id]);
         }}"
       >
         <span class="text-[#625e56] dark:text-[#9e988e]">${isCurrentlyArchived
@@ -7201,6 +7280,10 @@ const pushPromptBanner = () => {
   return nothing;
 };
 
+const toggleActiveConversationMute = () => {
+  if (selectedConversation) toggleConversationMute(selectedConversation);
+};
+
 const chatPanelTemplate = () => {
   if (!credentials || !selectedConversation) {
     return html`
@@ -7235,7 +7318,7 @@ const chatPanelTemplate = () => {
       .enableVoiceCall="${true}"
       .enableNotificationSound="${false}"
       .notificationsMuted="${isConversationMuted(activeConvId)}"
-      .onToggleNotificationsMute="${() => toggleConversationMute(activeConvId)}"
+      .onToggleNotificationsMute="${toggleActiveConversationMute}"
       .unreadDividerAfterTimestamp="${openChatUnreadBanner?.conversationId ===
           selectedConversation
         ? openChatUnreadBanner.readAtBeforeOpen
@@ -7914,8 +7997,11 @@ const pendingNotificationScroll = { active: false };
 
 const onWindowFocusOrVisible = () => {
   if (globalThis.document?.visibilityState === "hidden") return;
+  const prevUnreadState = unreadState;
   acknowledgeActiveConversation(true, true);
-  rerenderChat();
+  if (unreadState !== prevUnreadState) {
+    rerenderChat();
+  }
   if (pendingNotificationScroll.active) {
     pendingNotificationScroll.active = false;
     scrollActiveChatToBottom();
@@ -8212,6 +8298,7 @@ const cleanup = () => {
   nameCache.clear();
   notificationAckState.lastRemoteAckKey = "";
   clearRemoteDismissTimer();
+  activeActionToastDismiss?.();
   destroyInitialChatCloseWatcher();
   globalThis.removeEventListener("popstate", onPopstate);
   globalThis.removeEventListener("keydown", onMessengerKeydown);

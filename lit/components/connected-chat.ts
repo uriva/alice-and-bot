@@ -1207,8 +1207,8 @@ export class ConnectedChat extends LitElement {
     return currentId === conversationId;
   }
 
-  private _markConversationReadIfNeeded(conversationId: string) {
-    if (!this._unreadState || !conversationId) return;
+  private _markConversationReadIfNeeded(conversationId: string): boolean {
+    if (!this._unreadState || !conversationId) return false;
     const conv = this._conversations?.find((c) => c.id === conversationId);
     const preview = this._conversationPreviews[conversationId];
     const readTs = latestKnownConversationTimestamp(conv, preview);
@@ -1217,16 +1217,20 @@ export class ConnectedChat extends LitElement {
       conversationId,
       readTs,
     );
-    if (next === this._unreadState) return;
+    if (next === this._unreadState) return false;
     this._unreadState = next;
     writeUnreadState(next);
+    return true;
   }
 
   private _handleVisibilityOrFocus = () => {
     if (globalThis.document?.visibilityState === "hidden") return;
     const currentId = this._activeConversationId || this.conversationId;
-    if (currentId && this._isConversationVisiblyOpen(currentId)) {
-      this._markConversationReadIfNeeded(currentId);
+    if (
+      currentId &&
+      this._isConversationVisiblyOpen(currentId) &&
+      this._markConversationReadIfNeeded(currentId)
+    ) {
       this.requestUpdate();
     }
   };

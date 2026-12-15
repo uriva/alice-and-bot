@@ -420,17 +420,27 @@ test.describe("Messenger (landing /chat)", () => {
     });
     expect(await isInputFocused(portraitPage)).toBe(false);
 
-    // Switching away and returning while composer is focused preserves focus (keeps Android keyboard open)
+    // Switching away and returning while composer is focused preserves focus and does not resize viewport while hidden
     const msgInput = portraitPage.getByTestId("message-input");
     await msgInput.focus();
     expect(await isInputFocused(portraitPage)).toBe(true);
+    const heightBeforeHide = await portraitPage.evaluate(() =>
+      document.documentElement.style.getPropertyValue("--app-height")
+    );
     await portraitPage.evaluate(() => {
       Object.defineProperty(document, "visibilityState", {
         configurable: true,
         get: () => "hidden",
       });
       document.dispatchEvent(new Event("visibilitychange"));
+      globalThis.dispatchEvent(new Event("resize"));
       globalThis.dispatchEvent(new Event("pagehide"));
+    });
+    const heightWhileHidden = await portraitPage.evaluate(() =>
+      document.documentElement.style.getPropertyValue("--app-height")
+    );
+    expect(heightWhileHidden).toBe(heightBeforeHide);
+    await portraitPage.evaluate(() => {
       Object.defineProperty(document, "visibilityState", {
         configurable: true,
         get: () => "visible",
@@ -1481,6 +1491,51 @@ test.describe("Messenger (landing /chat)", () => {
     }, olderId);
 
     await expect(olderRow).toHaveCount(0, { timeout: 5_000 });
+    const undoBtn = page.getByTestId("toast-undo-button");
+    await expect(undoBtn).toBeVisible({ timeout: 3_000 });
+    await undoBtn.click();
+    await expect(olderRow).toBeVisible({ timeout: 5_000 });
+
+    // Swipe left again to confirm archiving still works when not undone
+    await page.evaluate((id) => {
+      const target = document.querySelector(
+        `[data-conversation-id="${id}"] > div`,
+      )!;
+      const rect = target.getBoundingClientRect();
+      const y = rect.top + rect.height / 2;
+      const mkTouch = (x: number) =>
+        new Touch({
+          identifier: 4,
+          target,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      target.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(rect.right - 20)],
+        }),
+      );
+      target.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(rect.right - 160)],
+        }),
+      );
+      target.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+    }, olderId);
+
+    await expect(olderRow).toHaveCount(0, { timeout: 5_000 });
     await page.getByRole("button", { name: "Archived" }).click();
     await expect(olderRow).toBeVisible({ timeout: 5_000 });
 
@@ -2033,7 +2088,7 @@ test.describe("Messenger (landing /chat)", () => {
       .toBeVisible();
   });
 
-  test("opening a chat with pushed message shows syncing indicator while latest history is still loading", async ({ page }) => {
+  test("opening a chat with pushed message syncs latest history silently without a top loading bar", async ({ page }) => {
     const pushedText = "Just arrived push notification";
     const pushedCipher = await makeEncryptedMessage(
       data.conversationKey,
@@ -2052,7 +2107,7 @@ test.describe("Messenger (landing /chat)", () => {
     });
 
     await setupMessengerMocks(page, data);
-    // Delay getMessages specifically so syncing state is observable
+    // Delay getMessages specifically so background catch-up state is observable
     await page.route("**/api.aliceandbot.com/**", async (route) => {
       const body = route.request().postData() ?? "";
       if (body.includes('"endpoint":"getMessages"')) {
@@ -2093,19 +2148,13 @@ test.describe("Messenger (landing /chat)", () => {
     await expect(
       page.getByTestId("message-list").getByText(pushedText),
     ).toBeVisible({ timeout: 5_000 });
-    const syncing = page.getByTestId("messages-syncing-indicator");
-    await expect(syncing).toBeVisible({ timeout: 5_000 });
-    const syncingPosition = await syncing.evaluate((el) => ({
-      position: getComputedStyle(el).position,
-      pointerEvents: getComputedStyle(el).pointerEvents,
-    }));
-    expect(syncingPosition).toEqual({
-      position: "absolute",
-      pointerEvents: "none",
-    });
+    await expect(page.getByTestId("messages-syncing-indicator")).toHaveCount(0);
 
     releaseGetMessages!();
-    await expect(syncing).toHaveCount(0, { timeout: 10_000 });
+    await expect(
+      page.getByTestId("message-list").getByText(data.messages[0].text),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("messages-syncing-indicator")).toHaveCount(0);
   });
 
   test("clicking a chat, re-clicking the open chat, or clicking a notification scrolls to the bottom", async ({ page }) => {
