@@ -8,6 +8,7 @@ import {
 const pathsUrl = new URL("./src/paths.ts", import.meta.url);
 const mainUrl = new URL("./src/main.ts", import.meta.url);
 const legalUrl = new URL("./src/legal.ts", import.meta.url);
+const footerUrl = new URL("./src/footer.ts", import.meta.url);
 const landingUrl = new URL("./src/landing.ts", import.meta.url);
 const chatUrl = new URL("./src/chat.ts", import.meta.url);
 const widgetUrl = new URL("../widget/src/widget.ts", import.meta.url);
@@ -55,17 +56,19 @@ Deno.test("Sign Out in chat.ts calls unregisterPush before clearing local creden
 });
 
 Deno.test("landing, chat, and widget expose legal links and reconciled pricing copy", async () => {
-  const [landingTs, chatTs, widgetTs] = await Promise.all([
+  const [footerTs, landingTs, chatTs, widgetTs] = await Promise.all([
+    Deno.readTextFile(footerUrl),
     Deno.readTextFile(landingUrl),
     Deno.readTextFile(chatUrl),
     Deno.readTextFile(widgetUrl),
   ]);
 
-  assertStringIncludes(landingTs, "privacyPath");
-  assertStringIncludes(landingTs, "termsPath");
-  assertStringIncludes(landingTs, "Privacy Policy");
-  assertStringIncludes(landingTs, "Terms of Service");
-  assertStringIncludes(landingTs, "mailto:support@aliceandbot.com");
+  assertStringIncludes(landingTs, "siteFooter()");
+  assertStringIncludes(footerTs, "privacyPath");
+  assertStringIncludes(footerTs, "termsPath");
+  assertStringIncludes(footerTs, "Privacy Policy");
+  assertStringIncludes(footerTs, "Terms of Service");
+  assertStringIncludes(footerTs, "mailto:support@aliceandbot.com");
   assertFalse(landingTs.includes("$0 forever"));
 
   assertStringIncludes(chatTs, "privacyPath");

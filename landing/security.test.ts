@@ -34,7 +34,7 @@ Deno.test("security route is wired across router, route meta, footers, sitemap, 
   assertStringIncludes(mainTs, "securityPath");
   assertStringIncludes(mainTs, "./security.ts");
   assertStringIncludes(footerTs, "securityPath");
-  assertStringIncludes(landingTs, "securityPath");
+  assertStringIncludes(landingTs, "siteFooter()");
   assertStringIncludes(sitemapXml, "https://aliceandbot.com/security");
   assertStringIncludes(llmsTxt, "https://aliceandbot.com/security");
   assertStringIncludes(llmsTxt, "X-Wing");

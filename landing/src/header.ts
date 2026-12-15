@@ -68,15 +68,21 @@ const moonSvg = html`
   </svg>
 `;
 
-const navLinks = [
-  { href: manifestoPath, label: "Manifesto" },
+type NavLink = { href: string; label: string };
+
+const navLinks: NavLink[] = [
   { href: docsPath, label: "Docs" },
   { href: mcpGuidePath, label: "MCP" },
   { href: comparePath, label: "Compare" },
+  { href: manifestoPath, label: "Manifesto" },
 ];
 
-const navLinkClass = (isActive: boolean) =>
-  `text-sm font-medium px-2.5 py-1 rounded-full transition-colors ${
+const mobileQuickLinks = navLinks.slice(0, 2);
+
+const navLinkClass = (isActive: boolean, compact = false) =>
+  `${
+    compact ? "text-xs px-2 py-1" : "text-sm px-2.5 py-1"
+  } font-medium rounded-full transition-colors ${
     isActive
       ? "text-[#181715] dark:text-[#f3f1ea] bg-[#e9e5dc] dark:bg-[#22211d]"
       : "text-[#66625b] dark:text-[#a8a298] hover:text-[#181715] dark:hover:text-[#f3f1ea] hover:bg-[#ece9e0]/70 dark:hover:bg-[#1c1b18]"
@@ -93,11 +99,12 @@ const currentPath = () =>
     ? globalThis.location.pathname
     : "";
 
-const navLinksTemplate = () =>
-  navLinks.map(({ href, label }) =>
+const renderNavLinks = (links: NavLink[], compact = false) =>
+  links.map(({ href, label }) =>
     html`
       <a href="${href}" class="${navLinkClass(
         currentPath() === href,
+        compact,
       )}">${label}</a>
     `
   );
@@ -136,7 +143,7 @@ const mobileMenu = (open: boolean) =>
       >
         <nav class="flex flex-col px-4 py-3 gap-2">
           <a href="${chatPath}" class="${messengerLinkClass}">Messenger</a>
-          ${navLinksTemplate()}
+          ${renderNavLinks(navLinks)}
           <a
             href="https://github.com/uriva/alice-and-bot"
             target="_blank"
@@ -181,9 +188,15 @@ const headerTemplate = (): TemplateResult =>
           >Alice&Bot</span>
         </a>
         <nav class="hidden md:flex items-center gap-6">
-          ${navLinksTemplate()}
+          ${renderNavLinks(navLinks)}
         </nav>
         <div class="flex items-center gap-1">
+          <nav
+            class="flex md:hidden items-center gap-0.5 mr-0.5"
+            aria-label="Quick links"
+          >
+            ${renderNavLinks(mobileQuickLinks, true)}
+          </nav>
           <a href="${chatPath}" class="hidden md:flex mr-2 ${messengerLinkClass}"
           >Messenger</a>
           <a
