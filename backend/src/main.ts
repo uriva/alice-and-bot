@@ -12,7 +12,8 @@ import type {
   EncryptedConversationKey,
   EncryptedMessage,
 } from "../../protocol/src/clientApi.ts";
-import type { EncryptedSymmetric } from "../../protocol/src/crypto.ts";
+import { type EncryptedSymmetric, verify } from "../../protocol/src/crypto.ts";
+import { roomInviteSigningString } from "../../protocol/src/roomInvite.ts";
 import { type BackendApiImpl, backendApiSchema } from "./api.ts";
 import { issueNonceHelper, verifyAuthToken } from "./auth.ts";
 import {
@@ -120,17 +121,21 @@ const resolveAvailableAlias = async (
 const pqPublicKeyPrefix = "pq1:";
 const pqPublicKeyByteLength = 1216;
 const pqCiphertextMinByteLength = 1120 + 12 + 16;
+const rsaCiphertextMinByteLength = 256;
 const base64FormatPattern = /^[A-Za-z0-9+/]+={0,2}$/;
 
-const decodedPqPayloadByteLength = (value: string): number | null => {
-  if (!value.startsWith(pqPublicKeyPrefix)) return null;
-  const body = value.slice(pqPublicKeyPrefix.length);
-  if (!body || body.length % 4 !== 0 || !base64FormatPattern.test(body)) {
+const decodedBase64ByteLength = (value: string): number | null => {
+  if (!value || value.length % 4 !== 0 || !base64FormatPattern.test(value)) {
     return null;
   }
-  const padding = body.endsWith("==") ? 2 : body.endsWith("=") ? 1 : 0;
-  return (body.length / 4) * 3 - padding;
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
 };
+
+const decodedPqPayloadByteLength = (value: string): number | null =>
+  value.startsWith(pqPublicKeyPrefix)
+    ? decodedBase64ByteLength(value.slice(pqPublicKeyPrefix.length))
+    : null;
 
 const isValidPqPublicKeyFormat = (value: string): boolean =>
   decodedPqPayloadByteLength(value) === pqPublicKeyByteLength;
@@ -141,6 +146,27 @@ const isValidPqCiphertextFormat = (
   const byteLength = decodedPqPayloadByteLength(value);
   return byteLength !== null && byteLength >= pqCiphertextMinByteLength;
 };
+
+const isValidEncryptedConversationKeyFormat = (
+  value: string,
+): value is EncryptedConversationKey => {
+  if (isValidPqCiphertextFormat(value)) return true;
+  if (value.startsWith(pqPublicKeyPrefix)) return false;
+  const rsaBytes = decodedBase64ByteLength(value);
+  return rsaBytes !== null && rsaBytes >= rsaCiphertextMinByteLength;
+};
+
+const verifyInviteSignature = (
+  signature: string,
+  publicSignKey: string,
+  conversationId: string,
+  expiresAt: number,
+): Promise<boolean> =>
+  verify(
+    signature,
+    publicSignKey,
+    roomInviteSigningString(conversationId, expiresAt),
+  ).catch(() => false);
 
 const isMissingSchemaAttrError = (err: unknown): boolean =>
   err instanceof Error &&
@@ -928,6 +954,111 @@ export const endpoints: BackendApiImpl = {
       );
       invalidateConversation(conversationId);
       return { success: true };
+    },
+    joinConversationWithInvite: async (
+      { payload, publicSignKey, nonce, authToken },
+    ) => {
+      const authOk = await verifyAuthToken({
+        action: "joinConversationWithInvite",
+        payload,
+        publicSignKey,
+        nonce,
+        authToken,
+      });
+      if (!authOk) return { success: false, error: "invalid-auth" as const };
+      const {
+        conversationId,
+        inviterPublicSignKey,
+        expiresAt,
+        inviteSignature,
+        encryptedConversationKey,
+      } = payload;
+      if (Date.now() > expiresAt) {
+        return { success: false, error: "invite-expired" as const };
+      }
+      if (!isValidEncryptedConversationKeyFormat(encryptedConversationKey)) {
+        return { success: false, error: "invalid-key" as const };
+      }
+      const sigOk = await verifyInviteSignature(
+        inviteSignature,
+        inviterPublicSignKey,
+        conversationId,
+        expiresAt,
+      );
+      if (!sigOk) {
+        return { success: false, error: "invalid-invite" as const };
+      }
+      return withWalletLock(
+        `room-join:${conversationId}:${publicSignKey}`,
+        async () => {
+          const { conversations, identities } = await query({
+            conversations: {
+              admins: { $: { fields: ["id", "publicSignKey"] } },
+              participants: { $: { fields: ["id", "publicSignKey"] } },
+              $: { where: { id: conversationId } },
+            },
+            identities: {
+              keys: { $: { where: { conversation: conversationId } } },
+              $: { where: { publicSignKey } },
+            },
+          });
+          const conversation = conversations[0];
+          const caller = identities[0];
+          if (!conversation || !caller) {
+            return { success: false, error: "not-found" as const };
+          }
+          const inviterIsMember =
+            (conversation.admins ?? []).some((a) =>
+              a.publicSignKey === inviterPublicSignKey
+            ) ||
+            (conversation.participants ?? []).some((p) =>
+              p.publicSignKey === inviterPublicSignKey
+            );
+          if (!inviterIsMember) {
+            return { success: false, error: "not-authorized" as const };
+          }
+          const alreadyParticipant = (conversation.participants ?? []).some(
+            (p) => p.id === caller.id,
+          );
+          const existingKeyRow = caller.keys?.[0];
+          const title = conversation.title ?? "";
+          if (alreadyParticipant && existingKeyRow) {
+            return {
+              success: true as const,
+              conversationId,
+              title,
+              alreadyJoined: true,
+            };
+          }
+          await transact([
+            ...(!alreadyParticipant
+              ? [
+                tx.conversations[conversationId].link({
+                  participants: caller.id,
+                }),
+              ]
+              : []),
+            ...(!existingKeyRow
+              ? [
+                tx.keys[id()]
+                  .update({ key: encryptedConversationKey })
+                  .link({ conversation: conversationId, owner: caller.id }),
+              ]
+              : []),
+          ]);
+          invalidateConversation(conversationId);
+          cacheConversationKey(
+            publicSignKey,
+            conversationId,
+            encryptedConversationKey,
+          );
+          return {
+            success: true as const,
+            conversationId,
+            title,
+          };
+        },
+      );
     },
     setPriceTag: async ({ payload, publicSignKey, nonce, authToken }) => {
       const { priceTag } = payload;

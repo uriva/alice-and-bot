@@ -4,6 +4,14 @@ import { timingSafeEqual } from "node:crypto";
 const allowedAttachmentPrefix = "/alice-and-bot-attachments/";
 const safeExtPattern = /^\.[a-zA-Z0-9]{1,10}$/;
 
+export const sanitizeAgentSlug = (agentName: string): string =>
+  agentName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+
 export const generatePairingCode = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   const hex = Array.from(bytes)
@@ -43,15 +51,25 @@ export const evaluateSenderAuthorization = ({
   messageText,
   pairingCode,
   authorizedPublicSignKey,
+  conversationId,
+  authorizedRoomIds,
 }: {
   senderPublicSignKey: string | undefined;
   botPublicSignKey: string;
   messageText: string;
   pairingCode: string;
   authorizedPublicSignKey: string | undefined;
+  conversationId?: string;
+  authorizedRoomIds?: readonly string[];
 }): SenderAuthDecision => {
   if (!senderPublicSignKey || senderPublicSignKey === botPublicSignKey) {
     return { status: "ignore-self" };
+  }
+  if (
+    conversationId &&
+    authorizedRoomIds?.some((roomId) => safeEqual(roomId, conversationId))
+  ) {
+    return { status: "authorized" };
   }
   if (authorizedPublicSignKey) {
     return safeEqual(senderPublicSignKey, authorizedPublicSignKey)

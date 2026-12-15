@@ -77,6 +77,14 @@ export {
   type ListenOptions,
 } from "./protocol/src/listen.ts";
 export {
+  buildAgentRoomInstructions,
+  createRoomInviteLink,
+  joinRoomWithInvite,
+  type JoinRoomWithInviteResult,
+  parseRoomInvite,
+  type RoomInvitePayload,
+} from "./protocol/src/roomInvite.ts";
+export {
   decryptSecretAtRest,
   encryptSecretAtRest,
   generateSecretAtRestKey,

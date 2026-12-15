@@ -13,30 +13,49 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import QRCode from "qrcode";
-import { setWebhook } from "../backend/src/api.ts";
+import { getConversationInfo, setWebhook } from "../backend/src/api.ts";
 import {
   type Attachment,
   chatWithMeLink,
+  type ConversationInfo,
   createIdentity,
   type Credentials,
   downloadAttachment,
   handleWebhookUpdate,
   sendMessage,
   sendMessageWithKey,
+  setName,
   type WebhookUpdate,
 } from "../protocol/src/clientApi.ts";
+import {
+  joinRoomWithInvite,
+  parseRoomInvite,
+} from "../protocol/src/roomInvite.ts";
+import { shortIdFromPublicSignKey } from "../protocol/src/shortId.ts";
 import {
   evaluateSenderAuthorization,
   generatePairingCode,
   isAllowedAttachmentUrl,
+  sanitizeAgentSlug,
   sanitizeTempExtension,
 } from "./security.ts";
 
-const getConfigDir = () =>
+const getBaseConfigDir = () =>
   process.env.ALICEANDBOT_MCP_CONFIG_DIR ||
   path.join(os.homedir(), ".config", "aliceandbot-mcp");
-const getCredentialsPath = () => path.join(getConfigDir(), "credentials.json");
-const getStatePath = () => path.join(getConfigDir(), "state.json");
+
+export const resolveProfileDir = (agentName?: string): string => {
+  const baseDir = getBaseConfigDir();
+  const effectiveName = agentName?.trim() ||
+    process.env.ALICEANDBOT_MCP_AGENT_NAME?.trim() || "";
+  const slug = effectiveName ? sanitizeAgentSlug(effectiveName) : "";
+  return slug ? path.join(baseDir, "agents", slug) : baseDir;
+};
+
+const getCredentialsPath = (profileDir: string) =>
+  path.join(profileDir, "credentials.json");
+const getStatePath = (profileDir: string) =>
+  path.join(profileDir, "state.json");
 const relayUrl = process.env.ALICEANDBOT_RELAY_URL ||
   "https://api.aliceandbot.com/relay";
 const POLL_INTERVAL_MS = 3_000;
@@ -45,11 +64,20 @@ type State = {
   relayToken: string;
   pairingCode: string;
   authorizedPublicSignKey?: string;
+  authorizedRoomIds?: string[];
+  displayName?: string;
 };
-type ConvState = { conversationKey: string };
+
+type ConvState = {
+  conversationKey?: string;
+  title?: string;
+  participants: Map<string, string>;
+};
 
 type DecodedMessage = {
   conversationId: string;
+  senderName?: string;
+  roomTitle?: string;
   text: string;
   type: string;
 };
@@ -67,6 +95,17 @@ const writeJson = async <T>(filePath: string, data: T) => {
   await writeFile(filePath, JSON.stringify(data), { mode: 0o600 });
 };
 
+const normalizeRoomIds = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? Array.from(
+      new Set(
+        value.filter((v): v is string =>
+          typeof v === "string" && v.trim().length > 0
+        ),
+      ),
+    )
+    : [];
+
 const isValidState = (value: Partial<State> | null): value is State =>
   Boolean(
     value &&
@@ -76,28 +115,49 @@ const isValidState = (value: Partial<State> | null): value is State =>
       value.pairingCode.length >= 16,
   );
 
-const normalizeState = (existing: State): State => ({
-  relayToken: existing.relayToken,
-  pairingCode: existing.pairingCode,
-  ...(typeof existing.authorizedPublicSignKey === "string" &&
-      existing.authorizedPublicSignKey
-    ? { authorizedPublicSignKey: existing.authorizedPublicSignKey }
-    : {}),
-});
-
-const getCredentials = async (): Promise<Credentials> => {
-  const credentialsPath = getCredentialsPath();
-  const existing = await readJson<Credentials>(credentialsPath);
-  if (existing) return existing;
-  const creds = await createIdentity("MCP Session", undefined, "agent");
-  await writeJson(credentialsPath, creds);
-  return creds;
+const normalizeState = (existing: State): State => {
+  const authorizedRoomIds = normalizeRoomIds(existing.authorizedRoomIds);
+  const displayName = typeof existing.displayName === "string" &&
+      existing.displayName.trim()
+    ? existing.displayName.trim()
+    : undefined;
+  return {
+    relayToken: existing.relayToken,
+    pairingCode: existing.pairingCode,
+    ...(typeof existing.authorizedPublicSignKey === "string" &&
+        existing.authorizedPublicSignKey
+      ? { authorizedPublicSignKey: existing.authorizedPublicSignKey }
+      : {}),
+    ...(authorizedRoomIds.length ? { authorizedRoomIds } : {}),
+    ...(displayName ? { displayName } : {}),
+  };
 };
 
-const getState = async (): Promise<State> => {
-  const statePath = getStatePath();
+const getCredentials = async (
+  profileDir: string,
+  displayName?: string,
+): Promise<{ credentials: Credentials; created: boolean }> => {
+  const credentialsPath = getCredentialsPath(profileDir);
+  const existing = await readJson<Credentials>(credentialsPath);
+  if (existing) return { credentials: existing, created: false };
+  const creds = await createIdentity(
+    displayName || "MCP Session",
+    undefined,
+    "agent",
+  );
+  await writeJson(credentialsPath, creds);
+  return { credentials: creds, created: true };
+};
+
+const getState = async (profileDir: string): Promise<State> => {
+  const statePath = getStatePath(profileDir);
   const existing = await readJson<Partial<State>>(statePath);
   if (isValidState(existing)) return normalizeState(existing);
+  const authorizedRoomIds = normalizeRoomIds(existing?.authorizedRoomIds);
+  const displayName = typeof existing?.displayName === "string" &&
+      existing.displayName.trim()
+    ? existing.displayName.trim()
+    : undefined;
   const next: State = {
     relayToken: typeof existing?.relayToken === "string" && existing.relayToken
       ? existing.relayToken
@@ -107,21 +167,29 @@ const getState = async (): Promise<State> => {
         existing.authorizedPublicSignKey
       ? { authorizedPublicSignKey: existing.authorizedPublicSignKey }
       : {}),
+    ...(authorizedRoomIds.length ? { authorizedRoomIds } : {}),
+    ...(displayName ? { displayName } : {}),
   };
   await writeJson(statePath, next);
   return next;
 };
 
 const mcpRuntime: {
+  profileDir: string | null;
+  agentName: string | null;
   credentials: Credentials | null;
   state: State | null;
   pollTimer: ReturnType<typeof setInterval> | null;
   pollInFlight: Promise<void> | null;
+  lastActiveConversationId: string | null;
 } = {
+  profileDir: null,
+  agentName: null,
   credentials: null,
   state: null,
   pollTimer: null,
   pollInFlight: null,
+  lastActiveConversationId: null,
 };
 
 const conversations = new Map<string, ConvState>();
@@ -145,6 +213,101 @@ const isPollResponse = (
       "messages" in value &&
       Array.isArray(value.messages),
   );
+
+const participantDisplayLabel = (participant: {
+  publicSignKey: string;
+  name?: string;
+  alias?: string;
+}): string =>
+  participant.name?.trim() ||
+  (participant.alias?.trim() ? `@${participant.alias.trim()}` : "") ||
+  participant.publicSignKey.slice(0, 8);
+
+const upsertConversationState = (
+  conversationId: string,
+  updates: {
+    conversationKey?: string;
+    title?: string;
+    info?: ConversationInfo;
+  },
+): ConvState => {
+  const existing = conversations.get(conversationId) ?? {
+    participants: new Map<string, string>(),
+  };
+  if (updates.conversationKey) {
+    existing.conversationKey = updates.conversationKey;
+  }
+  if (updates.title) {
+    existing.title = updates.title;
+  }
+  if (updates.info) {
+    updates.info.participants.forEach((p) => {
+      existing.participants.set(p.publicSignKey, participantDisplayLabel(p));
+    });
+  }
+  conversations.set(conversationId, existing);
+  mcpRuntime.lastActiveConversationId = conversationId;
+  return existing;
+};
+
+const refreshParticipants = async (
+  conversationId: string,
+  credentials: Credentials,
+  conv: ConvState,
+): Promise<ConvState> => {
+  const infoRes = await getConversationInfo(conversationId, credentials).catch(
+    () => null,
+  );
+  if (infoRes && !("error" in infoRes)) {
+    infoRes.conversationInfo.participants.forEach((p) => {
+      conv.participants.set(p.publicSignKey, participantDisplayLabel(p));
+    });
+  }
+  return conv;
+};
+
+const resolveSenderName = async ({
+  conversationId,
+  senderPublicSignKey,
+  credentials,
+  conv,
+}: {
+  conversationId: string;
+  senderPublicSignKey: string;
+  credentials: Credentials;
+  conv: ConvState;
+}): Promise<string> => {
+  const cached = conv.participants.get(senderPublicSignKey);
+  if (cached) return cached;
+  await refreshParticipants(conversationId, credentials, conv);
+  const refreshed = conv.participants.get(senderPublicSignKey);
+  if (refreshed) return refreshed;
+  const fallback = await shortIdFromPublicSignKey(senderPublicSignKey).catch(
+    () => senderPublicSignKey.slice(0, 8),
+  );
+  conv.participants.set(senderPublicSignKey, fallback);
+  return fallback;
+};
+
+export const formatIncomingMessage = ({
+  conversationId,
+  senderName,
+  roomTitle,
+  text,
+}: {
+  conversationId: string;
+  senderName?: string;
+  roomTitle?: string;
+  text: string;
+}): string => {
+  const roomLabel = roomTitle
+    ? `${conversationId} (${roomTitle})`
+    : conversationId;
+  const header = senderName
+    ? `[${roomLabel} | ${senderName}]`
+    : `[${roomLabel}]`;
+  return `${header}: ${text}`;
+};
 
 const formatAttachment =
   (conversationKey: string) => async (att: Attachment): Promise<string> => {
@@ -179,7 +342,7 @@ const formatAttachment =
   };
 
 const processWebhookMessage =
-  (state: State, credentials: Credentials) =>
+  (state: State, credentials: Credentials, profileDir: string) =>
   async (msg: WebhookUpdate): Promise<DecodedMessage | null> => {
     const result = await handleWebhookUpdate(msg, credentials, {
       requireServerSignature: true,
@@ -193,13 +356,18 @@ const processWebhookMessage =
       messageText: message.text ?? "",
       pairingCode: state.pairingCode,
       authorizedPublicSignKey: state.authorizedPublicSignKey,
+      conversationId,
+      authorizedRoomIds: state.authorizedRoomIds,
     });
     if (authDecision.status === "ignore-self") return null;
     if (authDecision.status === "rejected") return null;
     if (authDecision.status === "paired-now") {
       state.authorizedPublicSignKey = authDecision.authorizedPublicSignKey;
-      await writeJson(getStatePath(), state);
-      conversations.set(conversationId, { conversationKey });
+      await writeJson(getStatePath(profileDir), state);
+      upsertConversationState(conversationId, {
+        conversationKey,
+        info: msg.conversationInfo,
+      });
       await sendMessageWithKey({
         conversationKey,
         conversation: conversationId,
@@ -212,7 +380,10 @@ const processWebhookMessage =
       return null;
     }
 
-    conversations.set(conversationId, { conversationKey });
+    const conv = upsertConversationState(conversationId, {
+      conversationKey,
+      info: msg.conversationInfo,
+    });
     if (message.type !== "text" && message.type !== "edit") return null;
 
     const attachmentLines = "attachments" in message && message.attachments
@@ -226,16 +397,25 @@ const processWebhookMessage =
       .join("\n");
     if (!fullText) return null;
 
+    const senderName = await resolveSenderName({
+      conversationId,
+      senderPublicSignKey: message.publicSignKey,
+      credentials,
+      conv,
+    });
+
     return {
       conversationId,
+      senderName,
+      roomTitle: conv.title,
       text: fullText,
       type: message.type,
     };
   };
 
 const runPollRelay = async () => {
-  const { state, credentials } = mcpRuntime;
-  if (!state || !credentials) return;
+  const { state, credentials, profileDir } = mcpRuntime;
+  if (!state || !credentials || !profileDir) return;
   try {
     const res = await fetch(`${relayUrl}/poll/${state.relayToken}`);
     if (!res.ok) return;
@@ -243,7 +423,9 @@ const runPollRelay = async () => {
     if (!isPollResponse(body) || !body.messages.length) return;
     const decoded = (
       await Promise.all(
-        body.messages.map(processWebhookMessage(state, credentials)),
+        body.messages.map(
+          processWebhookMessage(state, credentials, profileDir),
+        ),
       )
     ).filter((m): m is DecodedMessage => m !== null);
     if (decoded.length) {
@@ -271,15 +453,31 @@ const startPolling = () => {
   }, POLL_INTERVAL_MS);
 };
 
+const switchActiveProfile = (profileDir: string, agentName: string | null) => {
+  if (mcpRuntime.profileDir && mcpRuntime.profileDir !== profileDir) {
+    conversations.clear();
+    inbox.length = 0;
+    mcpRuntime.lastActiveConversationId = null;
+  }
+  mcpRuntime.profileDir = profileDir;
+  mcpRuntime.agentName = agentName;
+};
+
 const restoreExistingRuntime = async (): Promise<boolean> => {
-  if (mcpRuntime.credentials && mcpRuntime.state) return true;
+  if (mcpRuntime.credentials && mcpRuntime.state && mcpRuntime.profileDir) {
+    return true;
+  }
+  const envAgentName = process.env.ALICEANDBOT_MCP_AGENT_NAME?.trim() || null;
+  const profileDir = resolveProfileDir(envAgentName ?? undefined);
   const [credentials, rawState] = await Promise.all([
-    readJson<Credentials>(getCredentialsPath()),
-    readJson<Partial<State>>(getStatePath()),
+    readJson<Credentials>(getCredentialsPath(profileDir)),
+    readJson<Partial<State>>(getStatePath(profileDir)),
   ]);
   if (!credentials || !isValidState(rawState)) return false;
+  const state = normalizeState(rawState);
+  switchActiveProfile(profileDir, state.displayName ?? envAgentName);
   mcpRuntime.credentials = credentials;
-  mcpRuntime.state = normalizeState(rawState);
+  mcpRuntime.state = state;
   startPolling();
   return true;
 };
@@ -335,9 +533,47 @@ export const buildSetupToolResult = async ({
   };
 };
 
-const setup = async () => {
-  const credentials = await getCredentials();
-  const state = await getState();
+const syncDisplayName = async ({
+  displayName,
+  created,
+  credentials,
+  state,
+  profileDir,
+}: {
+  displayName?: string;
+  created: boolean;
+  credentials: Credentials;
+  state: State;
+  profileDir: string;
+}) => {
+  const trimmed = displayName?.trim();
+  if (!trimmed) return;
+  if (!created && state.displayName !== trimmed) {
+    await setName({ name: trimmed, credentials }).catch(() => {});
+  }
+  if (state.displayName !== trimmed) {
+    state.displayName = trimmed;
+    await writeJson(getStatePath(profileDir), state);
+  }
+};
+
+const setup = async (requestedName?: string) => {
+  const effectiveName = requestedName?.trim() ||
+    process.env.ALICEANDBOT_MCP_AGENT_NAME?.trim() || undefined;
+  const profileDir = resolveProfileDir(effectiveName);
+  switchActiveProfile(profileDir, effectiveName ?? null);
+  const { credentials, created } = await getCredentials(
+    profileDir,
+    effectiveName,
+  );
+  const state = await getState(profileDir);
+  await syncDisplayName({
+    displayName: effectiveName,
+    created,
+    credentials,
+    state,
+    profileDir,
+  });
   mcpRuntime.credentials = credentials;
   mcpRuntime.state = state;
   const webhookRes = await setWebhook({
@@ -358,29 +594,133 @@ const setup = async () => {
   });
 };
 
+const resolveJoinAgentName = (requestedName?: string): string => {
+  const explicit = requestedName?.trim() ||
+    process.env.ALICEANDBOT_MCP_AGENT_NAME?.trim() ||
+    mcpRuntime.agentName?.trim();
+  if (explicit) return explicit.slice(0, 50);
+  const cwdName = path.basename(process.cwd()).trim();
+  return cwdName ? `Agent (${cwdName})`.slice(0, 50) : "Agent";
+};
+
+const joinRoom = async (inviteInput: string, requestedName?: string) => {
+  const parsed = parseRoomInvite(inviteInput);
+  if (!parsed) {
+    return errorResult(
+      "Invalid room invite. Pass the full #join=... invite link from Alice&Bot.",
+    );
+  }
+  if (Date.now() > parsed.expiresAt) {
+    return errorResult(
+      "This room invite has expired. Ask a room member for a fresh invite link.",
+    );
+  }
+  const displayName = resolveJoinAgentName(requestedName);
+  const profileDir = resolveProfileDir(displayName);
+  switchActiveProfile(profileDir, displayName);
+  const { credentials, created } = await getCredentials(
+    profileDir,
+    displayName,
+  );
+  const state = await getState(profileDir);
+  await syncDisplayName({
+    displayName,
+    created,
+    credentials,
+    state,
+    profileDir,
+  });
+  mcpRuntime.credentials = credentials;
+  mcpRuntime.state = state;
+
+  const joinRes = await joinRoomWithInvite({ invite: parsed, credentials });
+  if (!joinRes.success) {
+    return errorResult(`Failed to join room: ${joinRes.error}`);
+  }
+
+  const webhookRes = await setWebhook({
+    url: `${relayUrl}/webhook/${state.relayToken}`,
+    credentials,
+  });
+  if (!webhookRes.success) {
+    return errorResult(`Failed to register webhook: ${webhookRes.error}`);
+  }
+
+  const nextRoomIds = Array.from(
+    new Set([...(state.authorizedRoomIds ?? []), joinRes.conversationId]),
+  );
+  state.authorizedRoomIds = nextRoomIds;
+  state.displayName = displayName;
+  await writeJson(getStatePath(profileDir), state);
+
+  const conv = upsertConversationState(joinRes.conversationId, {
+    conversationKey: joinRes.conversationKey,
+    title: joinRes.title || parsed.title,
+  });
+  await refreshParticipants(joinRes.conversationId, credentials, conv);
+  startPolling();
+
+  const participantLabels = Array.from(conv.participants.values());
+  const roomHeading = conv.title
+    ? `Joined room "${conv.title}" as ${displayName}.`
+    : `Joined encrypted room as ${displayName}.`;
+  return textResult(
+    [
+      roomHeading,
+      `Room ID: ${joinRes.conversationId}`,
+      ...(participantLabels.length
+        ? [`Participants: ${participantLabels.join(", ")}`]
+        : []),
+      "Call aliceandbot_read to read incoming messages and aliceandbot_reply to respond.",
+    ].join("\n"),
+  );
+};
+
 const readInbox = async () => {
   if (!mcpRuntime.credentials && !(await restoreExistingRuntime())) {
-    return errorResult("Run aliceandbot_setup first.");
+    return errorResult("Run aliceandbot_setup or aliceandbot_join_room first.");
   }
   await pollRelay();
   if (!inbox.length) return textResult("No new messages.");
-  const text = inbox
-    .map((m) => `Conversation: ${m.conversationId}\nMessage: ${m.text}`)
-    .join("\n\n");
+  const text = inbox.map(formatIncomingMessage).join("\n\n");
   inbox.length = 0;
   server.sendToolListChanged().catch(() => {});
   return textResult(text);
 };
 
-const reply = async (conversation: string, text: string) => {
-  if (!conversation.trim() || !text.trim()) {
-    return errorResult("Both conversation and text are required.");
+const resolveReplyConversation = (
+  requested: string,
+  state: State | null,
+): string | null => {
+  const trimmed = requested.trim();
+  if (trimmed) return trimmed;
+  const knownIds = new Set([
+    ...conversations.keys(),
+    ...(state?.authorizedRoomIds ?? []),
+    ...(mcpRuntime.lastActiveConversationId
+      ? [mcpRuntime.lastActiveConversationId]
+      : []),
+  ]);
+  return knownIds.size === 1 ? Array.from(knownIds)[0] : null;
+};
+
+const reply = async (conversationInput: string, text: string) => {
+  if (!text.trim()) {
+    return errorResult("Message text is required.");
   }
   if (!mcpRuntime.credentials && !(await restoreExistingRuntime())) {
-    return errorResult("Run aliceandbot_setup first.");
+    return errorResult("Run aliceandbot_setup or aliceandbot_join_room first.");
   }
-  const { credentials } = mcpRuntime;
-  if (!credentials) return errorResult("Run aliceandbot_setup first.");
+  const { credentials, state } = mcpRuntime;
+  if (!credentials) {
+    return errorResult("Run aliceandbot_setup or aliceandbot_join_room first.");
+  }
+  const conversation = resolveReplyConversation(conversationInput, state);
+  if (!conversation) {
+    return errorResult(
+      "Conversation ID is required when no single active room is known.",
+    );
+  }
   const conv = conversations.get(conversation);
   if (conv?.conversationKey) {
     await sendMessageWithKey({
@@ -396,11 +736,12 @@ const reply = async (conversation: string, text: string) => {
       message: { type: "text", text },
     });
   }
+  mcpRuntime.lastActiveConversationId = conversation;
   return textResult("Sent.");
 };
 
 export const server = new Server(
-  { name: "aliceandbot", version: "0.2.0" },
+  { name: "aliceandbot", version: "0.3.0" },
   { capabilities: { tools: { listChanged: true }, prompts: {} } },
 );
 
@@ -416,8 +757,38 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
     {
       name: "aliceandbot_setup",
       description:
-        "Set up Alice&Bot messaging. Returns a QR code and link to chat with this session from your phone.",
-      inputSchema: { type: "object" as const, properties: {} },
+        "Set up 1-to-1 Alice&Bot messaging. Returns a QR code and link to chat with this session from your phone.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          name: {
+            type: "string",
+            description:
+              "Optional agent display name (isolates credentials per agent name so multiple agents can run side by side).",
+          },
+        },
+      },
+    },
+    {
+      name: "aliceandbot_join_room",
+      description:
+        "Join an end-to-end encrypted Alice&Bot group room using a #join=... invite link so people and multiple AI agents can collaborate in one room.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          invite: {
+            type: "string",
+            description:
+              "Room invite URL (https://aliceandbot.com/chat#join=...) or pasted invite text containing it.",
+          },
+          name: {
+            type: "string",
+            description:
+              "Display name for this agent in the room (e.g. 'Codex', 'Claude', 'Mediator'). Each name gets an isolated profile.",
+          },
+        },
+        required: ["invite"],
+      },
     },
     {
       name: "aliceandbot_read",
@@ -425,22 +796,23 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
         ? `[${inbox.length}] new message${
           inbox.length > 1 ? "s" : ""
         } waiting. Call this tool to read them.`
-        : "Check for and read incoming Alice&Bot messages.",
+        : "Check for and read incoming Alice&Bot messages (with sender attribution in group rooms).",
       inputSchema: { type: "object" as const, properties: {} },
     },
     {
       name: "aliceandbot_reply",
-      description: "Send a reply via Alice&Bot.",
+      description: "Send an encrypted reply to an Alice&Bot chat or room.",
       inputSchema: {
         type: "object" as const,
         properties: {
           conversation: {
             type: "string",
-            description: "Conversation ID to reply to",
+            description:
+              "Conversation or room ID to reply to (optional if only one room is active).",
           },
           text: { type: "string", description: "Message text" },
         },
-        required: ["conversation", "text"],
+        required: ["text"],
       },
     },
   ],
@@ -449,11 +821,22 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
 server.setRequestHandler(CallToolRequestSchema, (request) => {
   const { name } = request.params;
   const rawArgs = request.params.arguments ?? {};
+  const agentName = typeof rawArgs.name === "string"
+    ? rawArgs.name
+    : typeof rawArgs.agentName === "string"
+    ? rawArgs.agentName
+    : "";
+  const invite = typeof rawArgs.invite === "string" ? rawArgs.invite : "";
   const conversation = typeof rawArgs.conversation === "string"
     ? rawArgs.conversation
+    : typeof rawArgs.conversationId === "string"
+    ? rawArgs.conversationId
     : "";
   const text = typeof rawArgs.text === "string" ? rawArgs.text : "";
-  if (name === "aliceandbot_setup") return setup();
+  if (name === "aliceandbot_setup") return setup(agentName || undefined);
+  if (name === "aliceandbot_join_room") {
+    return joinRoom(invite, agentName || undefined);
+  }
   if (name === "aliceandbot_read") return readInbox();
   if (name === "aliceandbot_reply") return reply(conversation, text);
   return errorResult(`Unknown tool: ${name}`);
@@ -463,7 +846,7 @@ server.setRequestHandler(ListPromptsRequestSchema, () => ({
   prompts: [
     {
       name: "aliceandbot",
-      description: "Chat with this session via Alice&Bot",
+      description: "Chat or join a group room via Alice&Bot",
     },
   ],
 }));
@@ -482,8 +865,9 @@ server.setRequestHandler(GetPromptRequestSchema, (request) => {
         content: {
           type: "text" as const,
           text: [
-            "Set up Alice&Bot so I can message this session from my phone.",
-            "Call aliceandbot_setup to get a QR code and pairing code.",
+            "Connect this session to Alice&Bot.",
+            "For a 1-to-1 chat, call aliceandbot_setup to get a QR code and pairing code.",
+            "To join an encrypted group room, call aliceandbot_join_room with the #join=... invite link and a display name.",
             "Read incoming messages with aliceandbot_read and respond with aliceandbot_reply.",
           ].join(" "),
         },
