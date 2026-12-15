@@ -187,9 +187,12 @@ import {
 
 import {
   buildChatUrl,
+  chatConversationHistoryState,
   type ChatView,
+  hasChatListBackState,
   parseChatUrlState,
   parsePairFragment,
+  planInitialConversationHistory,
 } from "./chatUrlState.ts";
 
 // --- Styles ---
@@ -532,12 +535,46 @@ let currentDark = false;
 let currentIsMobile = false;
 let chatInitialized = false;
 
+type CloseWatcherLike = {
+  addEventListener: (type: "close", listener: () => void) => void;
+  destroy: () => void;
+};
+
+const isCloseWatcherLike = (value: unknown): value is CloseWatcherLike =>
+  typeof value === "object" &&
+  value !== null &&
+  "addEventListener" in value &&
+  typeof value.addEventListener === "function" &&
+  "destroy" in value &&
+  typeof value.destroy === "function";
+
+const createCloseWatcher = (): CloseWatcherLike | null => {
+  const ctor: unknown = Reflect.get(globalThis, "CloseWatcher");
+  if (typeof ctor !== "function") return null;
+  try {
+    const instance: unknown = Reflect.construct(ctor, []);
+    return isCloseWatcherLike(instance) ? instance : null;
+  } catch {
+    return null;
+  }
+};
+
+let initialChatCloseWatcher: CloseWatcherLike | null = null;
+
+const destroyInitialChatCloseWatcher = () => {
+  if (!initialChatCloseWatcher) return;
+  const watcher = initialChatCloseWatcher;
+  initialChatCloseWatcher = null;
+  watcher.destroy();
+};
+
 subscribeDarkMode((d) => {
   currentDark = d;
   if (chatInitialized) rerenderChat();
 });
 subscribeIsMobile((m) => {
   currentIsMobile = m;
+  if (!m) destroyInitialChatCloseWatcher();
   if (chatInitialized) rerenderChat();
 });
 subscribePwaInstall(() => {
@@ -1166,6 +1203,7 @@ const mobileSwipeBack = createMobileSwipeBackController({
     !renameModalConvId &&
     !selectionFolderPickerOpen,
   onStartClosing: () => {
+    destroyInitialChatCloseWatcher();
     blurActiveInputOnMobile();
     if (!mobileSwipeBackState.skipUrlSync) {
       clearConversationFromUrl();
@@ -1231,6 +1269,7 @@ const archiveConversation = (conversationId: string) => {
     writeCachedConversations(creds.publicSignKey, conversations);
   }
   if (selectedConversation === conversationId) {
+    destroyInitialChatCloseWatcher();
     selectedConversation = null;
   }
   syncPreviewTargets();
@@ -1719,6 +1758,56 @@ const generateTransferQr = async (url: string) => {
 
 // --- URL sync ---
 
+const handleInitialChatCloseRequest = (watcher: CloseWatcherLike) => () => {
+  if (initialChatCloseWatcher !== watcher) return;
+  initialChatCloseWatcher = null;
+  if (!currentIsMobile || !selectedConversation || view !== "chats") return;
+  if (hasChatListBackState(globalThis.history.state)) {
+    globalThis.history.back();
+    return;
+  }
+  closeConversation();
+};
+
+const armInitialChatCloseWatcher = () => {
+  destroyInitialChatCloseWatcher();
+  const watcher = createCloseWatcher();
+  if (!watcher) return;
+  initialChatCloseWatcher = watcher;
+  watcher.addEventListener("close", handleInitialChatCloseRequest(watcher));
+};
+
+const syncInitialConversationHistory = (
+  conversationId: string,
+  archived: boolean,
+) => {
+  const plan = planInitialConversationHistory({
+    basePath: chatPath,
+    currentUrl: `${globalThis.location.pathname}${globalThis.location.search}`,
+    currentSearch: globalThis.location.search,
+    conversationId,
+    showArchived: archived,
+    historyState: globalThis.history.state,
+  });
+  if (plan.kind === "push") {
+    globalThis.history.pushState(
+      chatConversationHistoryState,
+      "",
+      plan.chatUrl,
+    );
+  } else if (plan.kind === "replace_then_push") {
+    globalThis.history.replaceState(null, "", plan.listUrl);
+    globalThis.history.pushState(
+      chatConversationHistoryState,
+      "",
+      plan.chatUrl,
+    );
+  }
+  if (currentIsMobile) {
+    armInitialChatCloseWatcher();
+  }
+};
+
 const syncUrlFromState = (push = false) => {
   if (!credentials) return;
   if (!initializedFromQuery) return;
@@ -1748,9 +1837,11 @@ const syncStateFromUrl = () => {
   if (!credentials) return;
   const q = currentQuery();
   if (q["chatWith"]) return;
+  const isInitialSync = !initializedFromQuery;
+  if (!isInitialSync) destroyInitialChatCloseWatcher();
   const parsed = parseChatUrlState(
     q,
-    initializedFromQuery ? null : readLastConversation(),
+    isInitialSync ? readLastConversation() : null,
   );
   if (parsed.view === "identity" || parsed.view === "new_chat") {
     if (selectedConversation !== null) selectedConversation = null;
@@ -1763,7 +1854,7 @@ const syncStateFromUrl = () => {
       if (!yourKeyBalanceData) fetchBalance();
       refreshPushStatus();
     }
-    if (!initializedFromQuery) initializedFromQuery = true;
+    if (isInitialSync) initializedFromQuery = true;
     rerenderChat();
     return;
   }
@@ -1780,6 +1871,12 @@ const syncStateFromUrl = () => {
       openChatUnreadBanner = null;
       setSelectedConversation(parsed.conversationId);
     }
+    if (isInitialSync) {
+      syncInitialConversationHistory(
+        parsed.conversationId,
+        parsed.showArchived,
+      );
+    }
     acknowledgeActiveConversation(true);
   } else {
     if (view !== "chats") view = "chats";
@@ -1795,7 +1892,7 @@ const syncStateFromUrl = () => {
       selectedConversation = null;
     }
   }
-  if (!initializedFromQuery) initializedFromQuery = true;
+  if (isInitialSync) initializedFromQuery = true;
   rerenderChat();
   if (parsed.conversationId) {
     scrollActiveChatToBottom();
@@ -1842,13 +1939,8 @@ const handleChatWithInvite = async () => {
   if (pendingMcpPair.code) {
     pendingMcpPair.conversationId = conversationId;
   }
-  const params = new URLSearchParams(globalThis.location.search);
-  params.delete("chatWith");
-  params.delete("topic");
-  params.delete("login");
-  params.delete("view");
-  params.set("c", conversationId);
-  navigate(`${chatPath}?${params.toString()}`, true);
+  syncInitialConversationHistory(conversationId, showArchived);
+  initializedFromQuery = true;
   handledChatWith = handledKey;
   chatWithInFlight = false;
   rerenderChat();
@@ -4244,6 +4336,7 @@ const blurActiveInputOnMobile = () => {
 };
 
 const setView_ = (v: View) => {
+  destroyInitialChatCloseWatcher();
   blurActiveInputOnMobile();
   selectedChatIds.clear();
   if (v === "chats" && showArchived) {
@@ -4269,6 +4362,7 @@ const scrollActiveChatToBottom = () => {
 };
 
 const selectConversation = (id: string) => {
+  destroyInitialChatCloseWatcher();
   blurActiveInputOnMobile();
   const wasMobileListVisible = currentIsMobile &&
     (!selectedConversation || mobileSwipeBack.isClosing());
@@ -4295,7 +4389,13 @@ const selectConversation = (id: string) => {
     conversationId: id,
     showArchived,
   });
-  globalThis.history.pushState(null, "", nextUrl);
+  const currentUrl =
+    `${globalThis.location.pathname}${globalThis.location.search}`;
+  if (
+    currentUrl !== nextUrl || !hasChatListBackState(globalThis.history.state)
+  ) {
+    globalThis.history.pushState(chatConversationHistoryState, "", nextUrl);
+  }
   acknowledgeActiveConversation(true);
   rerenderChat();
   if (wasMobileListVisible) {
@@ -6866,7 +6966,18 @@ const desktopSidebar = () => {
 // --- Chat panel (renders connected-chat custom element) ---
 
 const closeConversation = () => {
+  const canPopInitialChat = currentIsMobile &&
+    initialChatCloseWatcher !== null &&
+    selectedConversation !== null &&
+    view === "chats" &&
+    hasChatListBackState(globalThis.history.state);
+  destroyInitialChatCloseWatcher();
   blurActiveInputOnMobile();
+  if (canPopInitialChat) {
+    if (mobileSwipeBack.isClosing()) return;
+    globalThis.history.back();
+    return;
+  }
   if (currentIsMobile && selectedConversation && view === "chats") {
     if (mobileSwipeBack.isClosing()) return;
     mobileSwipeBackState.skipUrlSync = false;
@@ -7802,20 +7913,13 @@ const acknowledgeActiveConversation = (
 const pendingNotificationScroll = { active: false };
 
 const onWindowFocusOrVisible = () => {
-  if (globalThis.document?.visibilityState === "hidden") {
-    blurActiveInputOnMobile();
-    return;
-  }
+  if (globalThis.document?.visibilityState === "hidden") return;
   acknowledgeActiveConversation(true, true);
   rerenderChat();
   if (pendingNotificationScroll.active) {
     pendingNotificationScroll.active = false;
     scrollActiveChatToBottom();
   }
-};
-
-const onPageHide = () => {
-  blurActiveInputOnMobile();
 };
 
 const onMessengerKeydown = (e: KeyboardEvent) => {
@@ -8108,10 +8212,10 @@ const cleanup = () => {
   nameCache.clear();
   notificationAckState.lastRemoteAckKey = "";
   clearRemoteDismissTimer();
+  destroyInitialChatCloseWatcher();
   globalThis.removeEventListener("popstate", onPopstate);
   globalThis.removeEventListener("keydown", onMessengerKeydown);
   globalThis.removeEventListener("focus", onWindowFocusOrVisible);
-  globalThis.removeEventListener("pagehide", onPageHide);
   globalThis.document?.removeEventListener(
     "visibilitychange",
     onWindowFocusOrVisible,
@@ -8220,7 +8324,6 @@ export const chat = (): TemplateResult => {
     globalThis.addEventListener("popstate", onPopstate);
     globalThis.addEventListener("keydown", onMessengerKeydown);
     globalThis.addEventListener("focus", onWindowFocusOrVisible);
-    globalThis.addEventListener("pagehide", onPageHide);
     globalThis.document?.addEventListener(
       "visibilitychange",
       onWindowFocusOrVisible,

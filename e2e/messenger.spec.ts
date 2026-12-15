@@ -390,14 +390,14 @@ test.describe("Messenger (landing /chat)", () => {
     await context.close();
   });
 
-  test("mobile messenger does not auto-focus input on open, landscape touch open, conversation select, or returning from background", async ({ browser }) => {
+  test("mobile messenger does not auto-focus input on open or conversation select, and preserves keyboard focus across app switches", async ({ browser }) => {
     const isInputFocused = (page: import("@playwright/test").Page) =>
       page.evaluate(() => {
         const el = document.activeElement;
         return el?.tagName === "TEXTAREA" || el?.tagName === "INPUT";
       });
 
-    // 1. Portrait mobile direct open + search-to-chat transition + background blur
+    // 1. Portrait mobile direct open + search-to-chat transition + app switch focus preservation
     const portraitContext = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 3,
@@ -420,6 +420,7 @@ test.describe("Messenger (landing /chat)", () => {
     });
     expect(await isInputFocused(portraitPage)).toBe(false);
 
+    // Switching away and returning while composer is focused preserves focus (keeps Android keyboard open)
     const msgInput = portraitPage.getByTestId("message-input");
     await msgInput.focus();
     expect(await isInputFocused(portraitPage)).toBe(true);
@@ -429,8 +430,15 @@ test.describe("Messenger (landing /chat)", () => {
         get: () => "hidden",
       });
       document.dispatchEvent(new Event("visibilitychange"));
+      globalThis.dispatchEvent(new Event("pagehide"));
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      globalThis.dispatchEvent(new Event("focus"));
     });
-    expect(await isInputFocused(portraitPage)).toBe(false);
+    expect(await isInputFocused(portraitPage)).toBe(true);
     await portraitContext.close();
 
     // 2. Landscape / wide touch device (>768px) must still not auto-focus message input
@@ -3143,5 +3151,181 @@ test.describe("Messenger (landing /chat)", () => {
     ).toBeLessThan(5);
 
     await context.close();
+  });
+
+  test("reopening mobile messenger into the last chat returns to the chat list on back instead of exiting", async ({ browser }) => {
+    const mobileContextOptions = {
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    };
+
+    // 1. Cold open to /chat with a remembered last conversation (Android PWA start_url)
+    const context = await browser.newContext(mobileContextOptions);
+    const page = await context.newPage();
+    await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.addInitScript(
+      ({ key, convId }) => {
+        localStorage.setItem(key, convId);
+      },
+      {
+        key: `alicebot_last_conversation:${data.alice.publicSignKey}`,
+        convId: data.conversationId,
+      },
+    );
+    await page.goto("/chat");
+    await expect(page.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(new URL(page.url()).searchParams.get("c")).toBe(data.conversationId);
+
+    // System back (history) returns to chat list instead of leaving /chat
+    await page.goBack();
+    await expect(page.locator("#mobile-chat-panel")).toHaveCount(0, {
+      timeout: 5_000,
+    });
+    expect(new URL(page.url()).pathname).toBe("/chat");
+    expect(new URL(page.url()).searchParams.get("c")).toBeNull();
+    await expect(page.getByText("Test Conversation").first()).toBeVisible({
+      timeout: 5_000,
+    });
+    await context.close();
+
+    // 2. Cold open with no user gesture + platform close request (Android hardware/gesture back via CloseWatcher)
+    const closeWatcherContext = await browser.newContext(mobileContextOptions);
+    const closeWatcherPage = await closeWatcherContext.newPage();
+    await setupMessengerMocks(closeWatcherPage, data);
+    await injectMessengerCredentials(closeWatcherPage, data, credKey);
+    await closeWatcherPage.addInitScript(
+      ({ key, convId }) => {
+        localStorage.setItem(key, convId);
+        const NativeCloseWatcher = Reflect.get(globalThis, "CloseWatcher");
+        if (typeof NativeCloseWatcher === "function") {
+          const tracked: unknown[] = [];
+          Reflect.set(globalThis, "__trackedCloseWatchers", tracked);
+          const WrappedCloseWatcher = function () {
+            const instance = Reflect.construct(NativeCloseWatcher, []);
+            tracked.push(instance);
+            return instance;
+          };
+          Reflect.set(globalThis, "CloseWatcher", WrappedCloseWatcher);
+        }
+      },
+      {
+        key: `alicebot_last_conversation:${data.alice.publicSignKey}`,
+        convId: data.conversationId,
+      },
+    );
+    await closeWatcherPage.goto("/chat");
+    await expect(closeWatcherPage.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 15_000,
+    });
+    // Trigger the native CloseWatcher close request (same path as Android hardware/gesture back)
+    const triggeredCloseWatcher = await closeWatcherPage.evaluate(() => {
+      const tracked: unknown = Reflect.get(
+        globalThis,
+        "__trackedCloseWatchers",
+      );
+      if (!Array.isArray(tracked) || tracked.length === 0) return false;
+      const watcher: unknown = tracked[tracked.length - 1];
+      if (
+        typeof watcher === "object" &&
+        watcher !== null &&
+        "requestClose" in watcher &&
+        typeof watcher.requestClose === "function"
+      ) {
+        watcher.requestClose();
+        return true;
+      }
+      return false;
+    });
+    expect(triggeredCloseWatcher).toBe(true);
+    await expect(closeWatcherPage.locator("#mobile-chat-panel")).toHaveCount(
+      0,
+      { timeout: 5_000 },
+    );
+    expect(new URL(closeWatcherPage.url()).pathname).toBe("/chat");
+    expect(new URL(closeWatcherPage.url()).searchParams.get("c")).toBeNull();
+    // We are back at history index 0 (no duplicate /chat entry behind us)
+    expect(
+      await closeWatcherPage.evaluate(() => {
+        const nav: unknown = Reflect.get(globalThis, "navigation");
+        if (
+          typeof nav !== "object" || nav === null || !("currentEntry" in nav)
+        ) {
+          return { index: 0, urls: [] as string[] };
+        }
+        const entry = nav.currentEntry;
+        const entriesFn = "entries" in nav && typeof nav.entries === "function"
+          ? nav.entries
+          : null;
+        const rawEntries: unknown[] = entriesFn ? entriesFn.call(nav) : [];
+        return {
+          index: typeof entry === "object" && entry !== null && "index" in entry
+            ? entry.index
+            : -1,
+          urls: rawEntries.map((e) =>
+            typeof e === "object" && e !== null && "url" in e
+              ? String(e.url)
+              : ""
+          ),
+        };
+      }),
+    ).toEqual({
+      index: 0,
+      urls: [
+        "http://localhost:3000/chat",
+        `http://localhost:3000/chat?c=${
+          encodeURIComponent(data.conversationId)
+        }`,
+      ],
+    });
+    await closeWatcherContext.close();
+
+    // 3. Cold open directly to /chat?c=... (e.g., notification openWindow or Android restoring URL) + reload
+    const directContext = await browser.newContext(mobileContextOptions);
+    const directPage = await directContext.newPage();
+    await setupMessengerMocks(directPage, data);
+    await injectMessengerCredentials(directPage, data, credKey);
+    await directPage.goto(
+      `/chat?c=${encodeURIComponent(data.conversationId)}`,
+    );
+    await expect(directPage.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 15_000,
+    });
+    const historyLengthBeforeReload = await directPage.evaluate(() =>
+      globalThis.history.length
+    );
+    // Reloading should not stack duplicate /chat entries
+    await directPage.reload();
+    await expect(directPage.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(await directPage.evaluate(() => globalThis.history.length)).toBe(
+      historyLengthBeforeReload,
+    );
+    await directPage.goBack();
+    await expect(directPage.locator("#mobile-chat-panel")).toHaveCount(0, {
+      timeout: 5_000,
+    });
+    expect(new URL(directPage.url()).pathname).toBe("/chat");
+    expect(new URL(directPage.url()).searchParams.get("c")).toBeNull();
+    expect(
+      await directPage.evaluate(() => {
+        const nav: unknown = Reflect.get(globalThis, "navigation");
+        if (
+          typeof nav !== "object" || nav === null || !("currentEntry" in nav)
+        ) {
+          return 0;
+        }
+        const entry = nav.currentEntry;
+        return typeof entry === "object" && entry !== null && "index" in entry
+          ? entry.index
+          : -1;
+      }),
+    ).toBe(0);
+    await directContext.close();
   });
 });

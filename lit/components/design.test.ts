@@ -30,14 +30,17 @@ Deno.test("primary hue is a calm dusk slate instead of green/teal", () => {
 
 Deno.test("default primary matches warm landing palette in light and dark mode", () => {
   assertEquals(defaultPrimary(false), "hsl(215, 38%, 36%)");
-  assertEquals(defaultPrimary(true), "hsl(215, 34%, 28%)");
+  assertEquals(defaultPrimary(true), "hsl(215, 36%, 32%)");
 });
 
 Deno.test("chat surfaces match warm paper and carbon landing palette", () => {
   assertEquals(widgetColors(false).backgroundColor, "#f6f4ee");
   assertEquals(widgetColors(true).backgroundColor, "#0c0c0b");
   assertEquals(defaultOtherBubble(false), "#ffffff");
-  assertEquals(defaultOtherBubble(true), "#171614");
+  assertEquals(defaultOtherBubble(true), "#252420");
+  const darkBubbleRgb = resolveCssRgb(defaultOtherBubble(true));
+  const darkBgRgb = resolveCssRgb(widgetColors(true).backgroundColor);
+  assertEquals(contrastRatio(darkBubbleRgb, darkBgRgb) >= 1.25, true);
 });
 
 Deno.test("chat header uses clean neutral surface even with custom primary and supports explicit headerBackground", () => {
@@ -79,7 +82,7 @@ Deno.test("avatar palette avoids harsh green hues", () => {
 
 Deno.test("quote bar color matches primary in light and dark mode", () => {
   assertEquals(quoteBarColor(false), "hsl(215, 38%, 36%)");
-  assertEquals(quoteBarColor(true), "hsl(215, 34%, 28%)");
+  assertEquals(quoteBarColor(true), "hsl(215, 36%, 32%)");
 });
 
 Deno.test("suggested message buttons are themed with primary color in light and dark mode", () => {
@@ -318,6 +321,10 @@ Deno.test("chat background provides a subtle multi-motif wallpaper in both light
   assertStringIncludes(darkBg, "<path");
   assertStringIncludes(lightBg, "#f6f4ee");
   assertStringIncludes(darkBg, "#0c0c0b");
+  const darkStrokeOpacity = Number(
+    darkBg.match(/stroke-linejoin="round" opacity="([\d.]+)"/)?.[1] ?? "0",
+  );
+  assertEquals(darkStrokeOpacity >= 0.11, true);
   assertFalse(lightBg === darkBg);
 });
 

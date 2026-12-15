@@ -3,8 +3,8 @@ import type { CustomColors } from "./types.ts";
 const chatWallpaperSvg = (isDarkMode: boolean) => {
   const bg = isDarkMode ? "#0c0c0b" : "#f6f4ee";
   const stroke = isDarkMode ? "#ded8cc" : "#8d8270";
-  const opacity = isDarkMode ? "0.068" : "0.145";
-  const dotOpacity = isDarkMode ? "0.09" : "0.18";
+  const opacity = isDarkMode ? "0.115" : "0.145";
+  const dotOpacity = isDarkMode ? "0.15" : "0.18";
   const svg =
     `<svg width="280" height="280" viewBox="0 0 280 280" xmlns="http://www.w3.org/2000/svg">` +
     `<rect width="280" height="280" fill="${bg}"/>` +
@@ -96,7 +96,7 @@ export const centerFillStyle = (isDarkMode: boolean) =>
   }`;
 
 export const defaultOtherBubble = (isDark: boolean) =>
-  isDark ? "#171614" : "#ffffff";
+  isDark ? "#252420" : "#ffffff";
 
 export const defaultInputBackground = (isDark: boolean) =>
   isDark ? "#2c2b27" : "#ffffff";
@@ -154,7 +154,7 @@ export const inputFocusBorderColor = (
     : "rgba(255,255,255,0.4)";
 
 export const defaultPrimary = (isDark: boolean) =>
-  isDark ? `hsl(${primaryHue}, 34%, 28%)` : `hsl(${primaryHue}, 38%, 36%)`;
+  isDark ? `hsl(${primaryHue}, 36%, 32%)` : `hsl(${primaryHue}, 38%, 36%)`;
 
 export const attachmentPrimaryColor = (
   isDark: boolean,

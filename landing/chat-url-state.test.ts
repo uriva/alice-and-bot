@@ -1,8 +1,11 @@
 import { assertEquals } from "@std/assert";
 import {
   buildChatUrl,
+  chatConversationHistoryState,
+  hasChatListBackState,
   parseChatUrlState,
   parsePairFragment,
+  planInitialConversationHistory,
 } from "./src/chatUrlState.ts";
 
 Deno.test("parseChatUrlState parses active, archived, conversation, and secondary views", () => {
@@ -96,6 +99,80 @@ Deno.test("buildChatUrl syncs archived and conversation params cleanly without l
       showArchived: true,
     }),
     "/chat?view=identity",
+  );
+});
+
+Deno.test("planInitialConversationHistory ensures a chat list entry sits behind initially opened chats", () => {
+  assertEquals(hasChatListBackState(chatConversationHistoryState), true);
+  assertEquals(hasChatListBackState(null), false);
+  assertEquals(hasChatListBackState({}), false);
+
+  assertEquals(
+    planInitialConversationHistory({
+      basePath: "/chat",
+      currentUrl: "/chat",
+      currentSearch: "",
+      conversationId: "conv-remembered",
+      showArchived: false,
+      historyState: null,
+    }),
+    { kind: "push", chatUrl: "/chat?c=conv-remembered" },
+  );
+
+  assertEquals(
+    planInitialConversationHistory({
+      basePath: "/chat",
+      currentUrl: "/chat?c=conv-direct",
+      currentSearch: "?c=conv-direct",
+      conversationId: "conv-direct",
+      showArchived: false,
+      historyState: null,
+    }),
+    {
+      kind: "replace_then_push",
+      listUrl: "/chat",
+      chatUrl: "/chat?c=conv-direct",
+    },
+  );
+
+  assertEquals(
+    planInitialConversationHistory({
+      basePath: "/chat",
+      currentUrl: "/chat?c=conv-direct",
+      currentSearch: "?c=conv-direct",
+      conversationId: "conv-direct",
+      showArchived: false,
+      historyState: chatConversationHistoryState,
+    }),
+    { kind: "noop" },
+  );
+
+  assertEquals(
+    planInitialConversationHistory({
+      basePath: "/chat",
+      currentUrl: "/chat?archived=1&c=conv-arch",
+      currentSearch: "?archived=1&c=conv-arch",
+      conversationId: "conv-arch",
+      showArchived: true,
+      historyState: null,
+    }),
+    {
+      kind: "replace_then_push",
+      listUrl: "/chat?archived=1",
+      chatUrl: "/chat?archived=1&c=conv-arch",
+    },
+  );
+
+  assertEquals(
+    planInitialConversationHistory({
+      basePath: "/chat",
+      currentUrl: "/chat",
+      currentSearch: "",
+      conversationId: null,
+      showArchived: false,
+      historyState: null,
+    }),
+    { kind: "noop" },
   );
 });
 

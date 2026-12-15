@@ -454,7 +454,7 @@ test.describe("Chat (full encryption pipeline)", () => {
       .toBeLessThan(1);
   });
 
-  test("desktop: long incoming message scrolls all the way to its end after typing indicator, spinner, quick replies, or manual scroll to bottom", async ({ page }) => {
+  test("desktop: normal incoming messages scroll to bottom while viewport-exceeding messages anchor at their start", async ({ page }) => {
     const { makeEncryptedMessage } = await import("./mocks/test-data.ts");
     await page.setViewportSize({ width: 1280, height: 720 });
     const baseTs = Date.now() - 60_000;
@@ -495,61 +495,39 @@ test.describe("Chat (full encryption pipeline)", () => {
       );
     await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
 
-    const makeLongText = (label: string, paragraphs: number) =>
+    const makeParagraphs = (label: string, paragraphs: number) =>
+      `${label} FIRST_START_MARKER\n\n` +
       Array.from(
         { length: paragraphs },
         (_, i) =>
           `${label} paragraph ${
             i + 1
-          }: detailed multi-line response content to ensure this single message exceeds the viewport height.`,
+          }: detailed multi-line response content for scroll verification.`,
       ).join("\n\n") + `\n\n${label} FINAL_END_MARKER`;
 
-    // 1. Typing indicator appears -> long message arrives (clearing typing) -> must scroll to end
+    // 1. Typing indicator appears -> normal multi-line message arrives -> scrolls to bottom
     wsMock.pushTypingSnapshot(Date.now());
     await expect(page.getByText("Bob is typing")).toBeVisible({
       timeout: 10_000,
     });
     await page.waitForTimeout(100);
 
-    const longAfterTyping = makeLongText("AfterTyping", 24);
-    await page.evaluate(() => {
-      const el = document.querySelector(
-        '[data-testid="message-list"]',
-      ) as HTMLElement;
-      const content = el.querySelector("[data-content-inner]")!;
-      const mo = new MutationObserver(() => {
-        const last = content.querySelector("chat-message:last-of-type");
-        if (last?.textContent?.includes("AfterTyping FINAL_END_MARKER")) {
-          mo.disconnect();
-          el.dispatchEvent(new Event("scroll"));
-        }
-      });
-      mo.observe(content, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-      });
-    });
     wsMock.pushNewMessage({
       id: crypto.randomUUID(),
       payload: await makeEncryptedMessage(
         data.conversationKey,
         data.bob,
-        longAfterTyping,
+        makeParagraphs("AfterTyping", 3),
       ),
       timestamp: Date.now() + 1_000,
       senderPublicSignKey: data.bob.publicSignKey,
     });
-    await expect(page.getByText("AfterTyping FINAL_END_MARKER")).toBeAttached({
+    await expect(page.getByText("AfterTyping FINAL_END_MARKER")).toBeVisible({
       timeout: 10_000,
     });
     await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
-    await expect(page.getByText("AfterTyping FINAL_END_MARKER")).toBeVisible({
-      timeout: 5_000,
-    });
 
-    // 2. Previous message with quick-reply buttons hides those buttons (shrinking content)
-    // as a new long message arrives and clamp scroll fires before rAF -> must scroll to end
+    // 2. Quick-reply message followed by a medium message -> still scrolls to bottom
     const quickReplyMsg =
       "Choose an option:\n\n<button>Option A</button> <button>Option B</button>";
     wsMock.pushNewMessage({
@@ -567,72 +545,56 @@ test.describe("Chat (full encryption pipeline)", () => {
     });
     await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
 
-    const longAfterQuickReply = makeLongText("AfterQuickReply", 24);
-    const quickReplyFollowupPayload = await makeEncryptedMessage(
-      data.conversationKey,
-      data.bob,
-      longAfterQuickReply,
-    );
-    await page.evaluate(() => {
-      const el = document.querySelector(
-        '[data-testid="message-list"]',
-      ) as HTMLElement;
-      const content = el.querySelector("[data-content-inner]")!;
-      const mo = new MutationObserver(() => {
-        const last = content.querySelector("chat-message:last-of-type");
-        if (last?.textContent?.includes("AfterQuickReply FINAL_END_MARKER")) {
-          mo.disconnect();
-          el.dispatchEvent(new Event("scroll"));
-        }
-      });
-      mo.observe(content, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-      });
-    });
-    wsMock.pushNewMessage({
-      id: crypto.randomUUID(),
-      payload: quickReplyFollowupPayload,
-      timestamp: Date.now() + 3_000,
-      senderPublicSignKey: data.bob.publicSignKey,
-    });
-    await expect(page.getByText("AfterQuickReply FINAL_END_MARKER"))
-      .toBeAttached({ timeout: 10_000 });
-    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
-    await expect(page.getByText("AfterQuickReply FINAL_END_MARKER"))
-      .toBeVisible({ timeout: 5_000 });
-
-    // 3. User manually scrolls up and back down to bottom, then a very long message arrives -> must scroll to end
-    await list.evaluate((el) => {
-      el.scrollTop = 100;
-      el.dispatchEvent(new Event("scroll"));
-    });
-    await page.waitForTimeout(50);
-    await list.evaluate((el) => {
-      el.scrollTop = el.scrollHeight - el.clientHeight;
-      el.dispatchEvent(new Event("scroll"));
-    });
-    await page.waitForTimeout(50);
-
-    const longAfterManualScroll = makeLongText("AfterManualScroll", 24);
     wsMock.pushNewMessage({
       id: crypto.randomUUID(),
       payload: await makeEncryptedMessage(
         data.conversationKey,
         data.bob,
-        longAfterManualScroll,
+        makeParagraphs("AfterQuickReply", 3),
+      ),
+      timestamp: Date.now() + 3_000,
+      senderPublicSignKey: data.bob.publicSignKey,
+    });
+    await expect(page.getByText("AfterQuickReply FINAL_END_MARKER"))
+      .toBeVisible({ timeout: 10_000 });
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+
+    // 3. Large incoming message (> viewport height) anchors at its start instead of yanking past the top to its end
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: await makeEncryptedMessage(
+        data.conversationKey,
+        data.bob,
+        makeParagraphs("VeryLarge", 24),
       ),
       timestamp: Date.now() + 4_000,
       senderPublicSignKey: data.bob.publicSignKey,
     });
-    await expect(page.getByText("AfterManualScroll FINAL_END_MARKER"))
-      .toBeAttached({ timeout: 10_000 });
-    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
-    await expect(page.getByText("AfterManualScroll FINAL_END_MARKER"))
-      .toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText("VeryLarge FINAL_END_MARKER")).toBeAttached({
+      timeout: 10_000,
+    });
+    await page.waitForTimeout(200);
+    // The start of the large message must be visible inside the scroll container, not pushed off the top
+    const startOffsetInList = await list.evaluate((el) => {
+      const msgs = el.querySelectorAll('[data-testid="message"]');
+      const last = msgs[msgs.length - 1];
+      if (!last) return -999;
+      return last.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+    expect(startOffsetInList).toBeGreaterThanOrEqual(0);
+    expect(startOffsetInList).toBeLessThan(120);
+    expect(await distanceFromBottom()).toBeGreaterThan(200);
 
-    // 4. Wheel scroll up cancels auto-scroll and keeps user's reading position when a long message arrives
+    // Clicking the floating scroll-down button jumps to the end of the large message
+    const scrollDownBtn = page.locator(".scroll-down-btn");
+    await expect(scrollDownBtn).toBeVisible({ timeout: 5_000 });
+    await scrollDownBtn.click();
+    await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
+    await expect(page.getByText("VeryLarge FINAL_END_MARKER")).toBeVisible({
+      timeout: 5_000,
+    });
+
+    // 4. Wheel scroll up cancels auto-scroll and keeps user's reading position when another message arrives
     await list.evaluate((el) => {
       el.dispatchEvent(
         new WheelEvent("wheel", { deltaY: -200, bubbles: true }),
@@ -641,13 +603,12 @@ test.describe("Chat (full encryption pipeline)", () => {
       el.dispatchEvent(new Event("scroll"));
     });
     await page.waitForTimeout(50);
-    const longWhileScrolledUp = makeLongText("WhileScrolledUp", 24);
     wsMock.pushNewMessage({
       id: crypto.randomUUID(),
       payload: await makeEncryptedMessage(
         data.conversationKey,
         data.bob,
-        longWhileScrolledUp,
+        makeParagraphs("WhileScrolledUp", 24),
       ),
       timestamp: Date.now() + 5_000,
       senderPublicSignKey: data.bob.publicSignKey,

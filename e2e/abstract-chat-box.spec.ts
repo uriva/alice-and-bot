@@ -501,7 +501,7 @@ test.describe("AbstractChatBox (example app)", () => {
     await expect(inputArea.getByText("You", { exact: true })).not.toBeVisible();
   });
 
-  test("typing indicator overlays above input without moving messages, and spinner-to-long-message scrolls to end", async ({ page }) => {
+  test("typing indicator overlays above input without moving messages, and spinner-to-long-message anchors at message start", async ({ page }) => {
     const list = page.locator(tid("message-list"));
     const distanceFromBottom = () =>
       list.evaluate((el) =>
@@ -560,7 +560,7 @@ test.describe("AbstractChatBox (example app)", () => {
     expect(Math.abs(afterTyping.scrollHeight - beforeTyping.scrollHeight))
       .toBeLessThan(1);
 
-    // Spinner cleared simultaneously with a long message arriving -> scrolls all the way to end
+    // Spinner cleared simultaneously with a viewport-exceeding message -> anchors at start instead of yanking past top
     await page.evaluate(() => {
       const chatBox = document.querySelector("chat-box") as
         & HTMLElement
@@ -577,7 +577,7 @@ test.describe("AbstractChatBox (example app)", () => {
       .toBeVisible({ timeout: 2_000 });
     await expect.poll(distanceFromBottom, { timeout: 5_000 }).toBeLessThan(5);
 
-    const longBody = Array.from(
+    const longBody = "STANDALONE_START_MARKER\n\n" + Array.from(
       { length: 24 },
       (_, i) => `Standalone long paragraph ${i + 1} with extra detail.`,
     ).join("\n\n") + "\n\nSTANDALONE_END_MARKER";
@@ -612,6 +612,20 @@ test.describe("AbstractChatBox (example app)", () => {
         },
       ];
     }, longBody);
+    await expect(page.getByText("STANDALONE_START_MARKER")).toBeVisible({
+      timeout: 5_000,
+    });
+    const startOffsetInList = await list.evaluate((el) => {
+      const msgs = el.querySelectorAll('[data-testid="message"]');
+      const last = msgs[msgs.length - 1];
+      if (!last) return -999;
+      return last.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+    expect(startOffsetInList).toBeGreaterThanOrEqual(0);
+    expect(startOffsetInList).toBeLessThan(120);
+    const scrollDownBtn = page.locator(".scroll-down-btn");
+    await expect(scrollDownBtn).toBeVisible({ timeout: 5_000 });
+    await scrollDownBtn.click();
     await expect(page.getByText("STANDALONE_END_MARKER")).toBeVisible({
       timeout: 5_000,
     });

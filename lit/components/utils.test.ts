@@ -4,6 +4,7 @@ import {
   canConvertTextToTxtFile,
   captionFitsWithAttachments,
   collectIdentityKeys,
+  computeIncomingScrollTarget,
   computeTextareaResize,
   createPendingOptimisticMessage,
   createTxtFileFromText,
@@ -11,6 +12,7 @@ import {
   extractInlineIdentityDetails,
   filterParticipants,
   findCompletedSpinners,
+  findFirstAppendedIncomingId,
   findNewIncomingMessages,
   formatFullTimestamp,
   getActiveSpinnerIds,
@@ -150,6 +152,83 @@ Deno.test("shouldShowScrollDownButton returns true if user has scrolled up a bun
   assertEquals(shouldShowScrollDownButton(1000, 500, 50), true); // 1000 - 500 - 50 = 450 > 400
   assertEquals(shouldShowScrollDownButton(1000, 599, 1), false); // 1000 - 599 - 1 = 400 not > 400 (false)
   assertEquals(shouldShowScrollDownButton(1000, 600, 50), false); // 1000 - 600 - 50 = 350 <= 400
+});
+
+Deno.test("computeIncomingScrollTarget scrolls to bottom for normal messages and anchors at top for tall messages", () => {
+  assertEquals(
+    computeIncomingScrollTarget({
+      scrollHeight: 1800,
+      clientHeight: 700,
+      currentScrollTop: 1000,
+      incomingMessageTop: 1700,
+    }),
+    { scrollTop: 1100, atBottom: true },
+  );
+  assertEquals(
+    computeIncomingScrollTarget({
+      scrollHeight: 3200,
+      clientHeight: 700,
+      currentScrollTop: 1000,
+      incomingMessageTop: 1700,
+    }),
+    { scrollTop: 1628, atBottom: false },
+  );
+  assertEquals(
+    computeIncomingScrollTarget({
+      scrollHeight: 1700,
+      clientHeight: 700,
+      currentScrollTop: 0,
+      incomingMessageTop: 200,
+    }),
+    { scrollTop: 0, atBottom: false },
+  );
+});
+
+Deno.test("findFirstAppendedIncomingId finds only newly appended messages from other participants", () => {
+  const mk = (id: string, authorId: string, timestamp: number) => ({
+    id,
+    authorId,
+    authorName: authorId,
+    timestamp,
+    text: id,
+  });
+  const base = [mk("m1", "me", 100), mk("m2", "bot", 200)];
+  assertEquals(
+    findFirstAppendedIncomingId({
+      messages: [...base, mk("m3", "bot", 300), mk("m4", "bot", 400)],
+      prevLastMessageId: "m2",
+      userId: "me",
+      skip: false,
+    }),
+    "m3",
+  );
+  assertEquals(
+    findFirstAppendedIncomingId({
+      messages: [...base, mk("m3", "me", 300)],
+      prevLastMessageId: "m2",
+      userId: "me",
+      skip: false,
+    }),
+    null,
+  );
+  assertEquals(
+    findFirstAppendedIncomingId({
+      messages: [mk("m0", "bot", 50), ...base],
+      prevLastMessageId: "m2",
+      userId: "me",
+      skip: false,
+    }),
+    null,
+  );
+  assertEquals(
+    findFirstAppendedIncomingId({
+      messages: [...base, mk("m3", "bot", 300)],
+      prevLastMessageId: "m2",
+      userId: "me",
+      skip: true,
+    }),
+    null,
+  );
 });
 
 Deno.test("preprocessText converts initial asterisks to standard list bullets and ignores code blocks", () => {

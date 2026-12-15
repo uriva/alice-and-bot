@@ -609,6 +609,64 @@ export const shouldShowScrollDownButton = (
   clientHeight: number,
 ) => scrollHeight - scrollTop - clientHeight > 400;
 
+export const computeIncomingScrollTarget = ({
+  scrollHeight,
+  clientHeight,
+  currentScrollTop,
+  incomingMessageTop,
+}: {
+  scrollHeight: number;
+  clientHeight: number;
+  currentScrollTop: number;
+  incomingMessageTop: number;
+}): { scrollTop: number; atBottom: boolean } => {
+  const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
+  const topContextMargin = Math.min(72, Math.round(clientHeight * 0.12));
+  const anchoredTop = Math.max(
+    currentScrollTop,
+    incomingMessageTop - topContextMargin,
+  );
+  if (anchoredTop < maxScrollTop) {
+    const alreadyWellVisible =
+      incomingMessageTop <= currentScrollTop + Math.round(clientHeight * 0.45);
+    return {
+      scrollTop: alreadyWellVisible ? currentScrollTop : anchoredTop,
+      atBottom: false,
+    };
+  }
+  return { scrollTop: maxScrollTop, atBottom: true };
+};
+
+export const lastMessageIdByTimestamp = (
+  messages: readonly AbstracChatMessage[],
+): string | null => {
+  if (messages.length === 0) return null;
+  const sorted = sortKey((m: AbstracChatMessage) => m.timestamp)([...messages]);
+  return sorted[sorted.length - 1].id;
+};
+
+export const findFirstAppendedIncomingId = ({
+  messages,
+  prevLastMessageId,
+  userId,
+  skip,
+}: {
+  messages: readonly AbstracChatMessage[];
+  prevLastMessageId: string | null;
+  userId: string;
+  skip: boolean;
+}): string | null => {
+  if (skip || messages.length === 0) return null;
+  const sorted = sortKey((m: AbstracChatMessage) => m.timestamp)([...messages]);
+  const prevIdx = prevLastMessageId
+    ? sorted.findIndex((m) => m.id === prevLastMessageId)
+    : -1;
+  const appended = prevLastMessageId
+    ? (prevIdx >= 0 ? sorted.slice(prevIdx + 1) : [])
+    : sorted;
+  return appended.find((m) => m.authorId !== userId)?.id ?? null;
+};
+
 const locationZoom = 15;
 const tileSize = 256;
 export const locationCardWidth = 256;
