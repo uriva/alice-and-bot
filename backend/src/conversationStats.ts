@@ -1,9 +1,13 @@
+import { empty } from "@uri/gamla";
 import { query, transact, tx } from "./db.ts";
 
 export const dayMs = 24 * 3600 * 1000;
 export const weekMs = 7 * dayMs;
 export const weeksShown = 12;
 export const maxWeeks = 26;
+
+const messagePageSize = 10_000;
+const participantChunkSize = 200;
 
 // Only totals are ever stored or returned. A row says how many conversations a
 // week carried, how many of those had an agent, and how many different people
@@ -27,6 +31,15 @@ export type CountedConversation = {
   updatedAt?: number | null;
   participants: CountedParticipant[];
 };
+
+export type MessagePageCursor = { upperBound: number; inclusive: boolean };
+
+export type TimedMessage = {
+  timestamp: number;
+  conversation?: { id: string } | null;
+};
+
+type CountedConversationWithId = CountedConversation & { id: string };
 
 const isMissingSchemaAttrError = (err: unknown): boolean =>
   err instanceof Error &&
@@ -55,18 +68,19 @@ export const isRealConversation = (
 export const includesAgent = (conversation: CountedConversation): boolean =>
   conversation.participants.some(isAgentParticipant);
 
-const distinctRealParticipants = (
+const distinctParticipants = (
   conversations: CountedConversation[],
 ): CountedParticipant[] =>
   Array.from(
     new Map(
-      conversations
-        .filter(isRealConversation)
-        .flatMap(({ participants }) =>
-          participants.map((participant) =>
-            [participant.id, participant] as const
-          )
-        ),
+      conversations.flatMap(({ participants }) =>
+        participants.map(
+          (participant): [string, CountedParticipant] => [
+            participant.id,
+            participant,
+          ],
+        )
+      ),
     ).values(),
   );
 
@@ -77,7 +91,7 @@ export const countConversations = (
   "conversations" | "conversationsWithAgent" | "people" | "agents"
 > => {
   const real = conversations.filter(isRealConversation);
-  const participants = distinctRealParticipants(conversations);
+  const participants = distinctParticipants(real);
   return {
     conversations: real.length,
     conversationsWithAgent: real.filter(includesAgent).length,
@@ -88,44 +102,124 @@ export const countConversations = (
   };
 };
 
-// A conversation carries the time of its last message, so the week it falls in
-// is the week it was actually used. InstantDB accepts only one range comparator
-// per field, so load the matching timestamps first and fetch participants only
-// for conversations inside this week.
-const conversationsActiveInWeek = async (
-  weekStart: number,
-): Promise<CountedConversation[]> => {
-  const { conversations } = await query({
-    conversations: {
-      $: { where: { updatedAt: { $gte: weekStart } }, fields: ["updatedAt"] },
+const weekBucketStart = (timestamp: number, rangeStart: number): number =>
+  rangeStart + Math.floor((timestamp - rangeStart) / weekMs) * weekMs;
+
+export const addMessagesToWeekBuckets = (
+  buckets: Map<number, Set<string>>,
+  messages: TimedMessage[],
+  rangeStart: number,
+  rangeEnd: number,
+): Map<number, Set<string>> =>
+  messages
+    .filter(({ timestamp }) => timestamp >= rangeStart && timestamp < rangeEnd)
+    .reduce((acc, { timestamp, conversation }) => {
+      if (!conversation?.id) return acc;
+      const bucket = weekBucketStart(timestamp, rangeStart);
+      const ids = acc.get(bucket);
+      return acc.set(
+        bucket,
+        ids ? ids.add(conversation.id) : new Set([conversation.id]),
+      );
+    }, buckets);
+
+export const nextMessageCursor = (
+  page: TimedMessage[],
+  rangeStart: number,
+  pageSize = messagePageSize,
+): MessagePageCursor | null => {
+  if (page.length < pageSize) return null;
+  const oldest = page[page.length - 1].timestamp;
+  if (oldest < rangeStart) return null;
+  return {
+    upperBound: oldest,
+    inclusive: oldest < page[0].timestamp,
+  };
+};
+
+// InstantDB only honors one range comparator per field (and `and` range
+// intersections scan slowly), so page messages descending from rangeEnd with a
+// single upper bound until we cross rangeStart. Only conversations with at
+// least one message inside a week are bucketed into that week.
+const fetchMessagePage = async (
+  { upperBound, inclusive }: MessagePageCursor,
+): Promise<TimedMessage[]> => {
+  const { messages } = await query({
+    messages: {
+      $: {
+        where: {
+          timestamp: inclusive ? { $lte: upperBound } : { $lt: upperBound },
+        },
+        order: { timestamp: "desc" },
+        limit: messagePageSize,
+        fields: ["timestamp"],
+      },
+      conversation: { $: { fields: ["id"] } },
     },
   });
-  const boundedIds = conversations
-    .filter((conversation) =>
-      conversation.updatedAt != null &&
-      conversation.updatedAt < weekStart + weekMs
-    )
-    .map(({ id }) => id);
-  if (boundedIds.length === 0) return [];
-  const queryWithKind = () =>
-    query({
+  return messages;
+};
+
+const scanActiveConversationIdsByWeek = async (
+  rangeStart: number,
+  rangeEnd: number,
+  cursor: MessagePageCursor = { upperBound: rangeEnd, inclusive: false },
+  buckets: Map<number, Set<string>> = new Map(),
+): Promise<Map<number, Set<string>>> => {
+  const page = await fetchMessagePage(cursor);
+  const updated = addMessagesToWeekBuckets(
+    buckets,
+    page,
+    rangeStart,
+    rangeEnd,
+  );
+  const next = nextMessageCursor(page, rangeStart);
+  return next
+    ? scanActiveConversationIdsByWeek(rangeStart, rangeEnd, next, updated)
+    : updated;
+};
+
+const chunkArray = <T>(items: T[], size: number): T[][] =>
+  Array.from(
+    { length: Math.ceil(items.length / size) },
+    (_, index) => items.slice(index * size, (index + 1) * size),
+  );
+
+const fetchConversationChunk = (
+  ids: string[],
+): Promise<{ conversations: CountedConversationWithId[] }> =>
+  query({
+    conversations: {
+      participants: { $: { fields: ["webhook", "kind"] } },
+      $: { where: { id: { $in: ids } }, fields: ["id"] },
+    },
+  }).catch((err) => {
+    if (!isMissingSchemaAttrError(err)) throw err;
+    return query({
       conversations: {
-        participants: { $: { fields: ["webhook", "kind"] } },
-        $: { where: { id: { $in: boundedIds } }, fields: ["updatedAt"] },
+        participants: { $: { fields: ["webhook"] } },
+        $: { where: { id: { $in: ids } }, fields: ["id"] },
       },
     });
-  const { conversations: boundedConversations } = await queryWithKind().catch(
-    (err) => {
-      if (!isMissingSchemaAttrError(err)) throw err;
-      return query({
-        conversations: {
-          participants: { $: { fields: ["webhook"] } },
-          $: { where: { id: { $in: boundedIds } }, fields: ["updatedAt"] },
-        },
-      });
-    },
+  });
+
+const fetchConversationsById = async (
+  ids: string[],
+): Promise<Map<string, CountedConversation>> => {
+  if (empty(ids)) return new Map();
+  const pages = await Promise.all(
+    chunkArray(ids, participantChunkSize).map(fetchConversationChunk),
   );
-  return boundedConversations;
+  return new Map(
+    pages.flatMap(({ conversations }) =>
+      conversations.map(
+        (conversation): [string, CountedConversation] => [
+          conversation.id,
+          conversation,
+        ],
+      )
+    ),
+  );
 };
 
 // InstantDB ids are uuids, so each week gets the same uuid on every run: the
@@ -144,16 +238,10 @@ export const statsIdForWeek = async (weekStart: number): Promise<string> => {
   }-${hex.slice(20)}`;
 };
 
-export const rollUpWeek = async (
-  weekStart: number,
-  nowMs: number = Date.now(),
+const writeWeekStats = async (
+  row: WeeklyConversationCount,
 ): Promise<WeeklyConversationCount> => {
-  const row: WeeklyConversationCount = {
-    weekStart,
-    ...countConversations(await conversationsActiveInWeek(weekStart)),
-    computedAt: nowMs,
-  };
-  const statsId = await statsIdForWeek(weekStart);
+  const statsId = await statsIdForWeek(row.weekStart);
   await transact(tx.conversationStats[statsId].update(row)).catch((err) => {
     if (!isMissingSchemaAttrError(err)) throw err;
     return transact(tx.conversationStats[statsId].update({
@@ -166,17 +254,51 @@ export const rollUpWeek = async (
   return row;
 };
 
+const rollUpWeekRange = async (
+  weekStarts: number[],
+  nowMs: number,
+): Promise<WeeklyConversationCount[]> => {
+  const rangeStart = Math.min(...weekStarts);
+  const rangeEnd = Math.max(...weekStarts) + weekMs;
+  const buckets = await scanActiveConversationIdsByWeek(rangeStart, rangeEnd);
+  const allIds = Array.from(
+    new Set(Array.from(buckets.values()).flatMap((ids) => Array.from(ids))),
+  );
+  const conversationsById = await fetchConversationsById(allIds);
+  return Promise.all(
+    weekStarts.map((weekStart) => {
+      const weekConversations = Array.from(buckets.get(weekStart) ?? [])
+        .flatMap((conversationId) => {
+          const conversation = conversationsById.get(conversationId);
+          return conversation ? [conversation] : [];
+        });
+      return writeWeekStats({
+        weekStart,
+        ...countConversations(weekConversations),
+        computedAt: nowMs,
+      });
+    }),
+  );
+};
+
+export const rollUpWeek = async (
+  weekStart: number,
+  nowMs: number = Date.now(),
+): Promise<WeeklyConversationCount> => {
+  const [row] = await rollUpWeekRange([weekStart], nowMs);
+  return row;
+};
+
 // Each run refreshes the running week and finalizes the week that just closed.
 export const rollUpRecentWeeks = (
   { nowMs = Date.now(), weeks = 2 }: { nowMs?: number; weeks?: number } = {},
 ): Promise<WeeklyConversationCount[]> => {
   const currentWeekStart = weekStartMs(nowMs);
-  return Promise.all(
-    Array.from(
-      { length: Math.max(weeks, 1) },
-      (_, index) => currentWeekStart - index * weekMs,
-    ).map((weekStart) => rollUpWeek(weekStart, nowMs)),
+  const weekStarts = Array.from(
+    { length: Math.max(weeks, 1) },
+    (_, index) => currentWeekStart - index * weekMs,
   );
+  return rollUpWeekRange(weekStarts, nowMs);
 };
 
 export const readRecentStats = async (
