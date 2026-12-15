@@ -1,6 +1,7 @@
 import { map } from "@uri/gamla";
 import { html, type TemplateResult } from "lit";
 import { buttonClass } from "./components.ts";
+import { siteFooter } from "./footer.ts";
 import { header } from "./header.ts";
 import { type PillarArtKey, renderPillarArt } from "./pillar-art.ts";
 import {
@@ -9,9 +10,6 @@ import {
   docsPath,
   manifestoPath,
   mcpGuidePath,
-  privacyPath,
-  securityPath,
-  termsPath,
 } from "./paths.ts";
 import {
   type StarterAgent,
@@ -22,11 +20,16 @@ import { retentionDays } from "../../protocol/src/retention.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 import { triggerPwaInstall } from "./pwaInstall.ts";
 
+const githubUrl = "https://github.com/uriva/alice-and-bot";
+
 const primaryHeroCtaStyle =
-  "px-5 py-2.5 text-sm bg-[#181715] hover:bg-[#2c2a26] dark:bg-[#f3f1ea] dark:hover:bg-white text-[#faf9f5] dark:text-[#181715] font-semibold rounded-full transition-all duration-200 flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0 shadow-sm whitespace-nowrap";
+  "px-4 py-2.5 text-sm bg-[#181715] hover:bg-[#2c2a26] dark:bg-[#f3f1ea] dark:hover:bg-white text-[#faf9f5] dark:text-[#181715] font-semibold rounded-full transition-all duration-200 flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0 shadow-sm whitespace-nowrap";
 
 const secondaryHeroCtaStyle =
-  "px-5 py-2.5 text-sm bg-white/80 hover:bg-white dark:bg-[#171614] dark:hover:bg-[#21201d] text-[#181715] dark:text-[#f3f1ea] border border-[#d6d2c7] dark:border-[#2e2d28] font-semibold rounded-full transition-all duration-200 flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap";
+  "px-4 py-2.5 text-sm bg-white/80 hover:bg-white dark:bg-[#171614] dark:hover:bg-[#21201d] text-[#181715] dark:text-[#f3f1ea] border border-[#d6d2c7] dark:border-[#2e2d28] font-semibold rounded-full transition-all duration-200 flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap";
+
+const heroUtilityLinkStyle =
+  "text-xs font-medium text-[#57534e] dark:text-[#a8a298] hover:text-[#181715] dark:hover:text-[#f3f1ea] underline underline-offset-4 decoration-[#d2cec3] dark:decoration-[#3a3832] transition-colors";
 
 type FeatureItem = {
   art: PillarArtKey;
@@ -450,20 +453,37 @@ const heroSection = () =>
           </p>
 
           <div
-            class="anim-rise-delay-2 flex flex-wrap justify-center lg:justify-start gap-2.5 w-full sm:w-auto"
+            class="anim-rise-delay-2 flex flex-wrap justify-center lg:justify-start gap-2 w-full sm:w-auto"
           >
             <a href="${chatPath}" class="${primaryHeroCtaStyle}">
               Open Messenger
             </a>
+            <a href="${mcpGuidePath}" class="${secondaryHeroCtaStyle}">
+              Connect via MCP
+            </a>
+            <a href="${docsPath}" class="${secondaryHeroCtaStyle}">
+              Docs & SDK
+            </a>
+          </div>
+          <div
+            class="anim-rise-delay-2 mt-3.5 flex flex-wrap items-center justify-center lg:justify-start gap-x-3 gap-y-1.5 text-xs text-[#78736a] dark:text-[#8c867c]"
+          >
             <button
               type="button"
-              class="${secondaryHeroCtaStyle}"
+              class="${heroUtilityLinkStyle}"
               @click="${() => triggerPwaInstall()}"
             >
               Install App
             </button>
-            <a href="${docsPath}" class="${secondaryHeroCtaStyle}">
-              See the API
+            <span aria-hidden="true" class="text-[#cbc6b9] dark:text-[#3a3832]"
+            >·</span>
+            <a
+              href="${githubUrl}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="${heroUtilityLinkStyle}"
+            >
+              GitHub &rarr;
             </a>
           </div>
         </div>
@@ -772,10 +792,10 @@ const getStartedSection = () =>
           </p>
           <div class="flex flex-wrap gap-2">
             <a href="${docsPath}" class="${buttonClass("secondary", "sm")}">
-              See the API
+              Docs & SDK
             </a>
             <a
-              href="https://github.com/uriva/alice-and-bot"
+              href="${githubUrl}"
               target="_blank"
               rel="noopener noreferrer"
               class="${buttonClass("outline", "sm")}"
@@ -796,55 +816,7 @@ const landingTemplate = (): TemplateResult =>
     >
       ${heroSection()} ${pillarsSection()} ${explainerSection()}
       ${embedShowcaseSection()} ${comparisonSection()} ${getStartedSection()}
-      <footer
-        class="w-full border-t border-[#e5e1d6] dark:border-[#22211d] mt-4 py-10 bg-[#faf9f5]/70 dark:bg-[#111110]/80"
-      >
-        <div class="max-w-6xl mx-auto px-4 flex flex-col items-center gap-3">
-          <nav class="flex flex-wrap justify-center gap-6 text-sm">
-            <a
-              href="${docsPath}"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >Docs</a>
-            <a
-              href="${mcpGuidePath}"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >MCP</a>
-            <a
-              href="${comparePath}"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >Compare</a>
-            <a
-              href="${securityPath}"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >Security</a>
-            <a
-              href="${manifestoPath}"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >Manifesto</a>
-            <a
-              href="${privacyPath}"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >Privacy Policy</a>
-            <a
-              href="${termsPath}"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >Terms of Service</a>
-            <a
-              href="https://github.com/uriva/alice-and-bot"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >GitHub</a>
-            <a
-              href="mailto:support@aliceandbot.com"
-              class="text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition"
-            >support@aliceandbot.com</a>
-          </nav>
-          <p class="text-xs text-[#8c867c]">
-            Open source · Self-hostable · End-to-end encrypted
-          </p>
-        </div>
-      </footer>
+      ${siteFooter()}
     </main>
   `;
 

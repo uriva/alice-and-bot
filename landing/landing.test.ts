@@ -7,6 +7,7 @@ import {
 
 const indexUrl = new URL("./index.html", import.meta.url);
 const manifestUrl = new URL("./public/manifest.json", import.meta.url);
+const headerTsUrl = new URL("./src/header.ts", import.meta.url);
 const landingTsUrl = new URL("./src/landing.ts", import.meta.url);
 const appCssUrl = new URL("./src/app.css", import.meta.url);
 const chatTsUrl = new URL("./src/chat.ts", import.meta.url);
@@ -125,4 +126,35 @@ Deno.test("messenger chat performs optimistic rename modal and settings saves wi
     priceOptimisticIdx > 0 && priceOptimisticIdx < priceCallIdx,
     true,
   );
+});
+
+Deno.test("home hero and header surface Docs and MCP above the fold without code walls", async () => {
+  const [landingTs, headerTs] = await Promise.all([
+    Deno.readTextFile(landingTsUrl),
+    Deno.readTextFile(headerTsUrl),
+  ]);
+
+  const heroMatch = landingTs.match(
+    /const heroSection =[\s\S]*?\n {2}`;$/m,
+  );
+  const heroBody = heroMatch?.[0] ?? "";
+  assertStringIncludes(heroBody, 'href="${chatPath}"');
+  assertStringIncludes(heroBody, 'href="${mcpGuidePath}"');
+  assertStringIncludes(heroBody, 'href="${docsPath}"');
+  assertStringIncludes(heroBody, 'href="${githubUrl}"');
+  assertStringIncludes(heroBody, "Connect via MCP");
+  assertStringIncludes(heroBody, "Docs & SDK");
+  assertStringIncludes(heroBody, "starterAgents.map(renderStarterPill)");
+  assertFalse(landingTs.includes("<pre"));
+  assertFalse(landingTs.includes("<code"));
+  assertStringIncludes(landingTs, "siteFooter()");
+
+  const docsNavIdx = headerTs.indexOf("{ href: docsPath");
+  const mcpNavIdx = headerTs.indexOf("{ href: mcpGuidePath");
+  const manifestoNavIdx = headerTs.indexOf("{ href: manifestoPath");
+  assertEquals(
+    docsNavIdx > 0 && docsNavIdx < mcpNavIdx && mcpNavIdx < manifestoNavIdx,
+    true,
+  );
+  assertStringIncludes(headerTs, "mobileQuickLinks");
 });
