@@ -38,8 +38,28 @@ const chatWallpaperSvg = (isDarkMode: boolean) => {
 const chatBackgroundPattern = (isDarkMode: boolean) =>
   chatWallpaperSvg(isDarkMode);
 
-export const messageWrapMaxWidth = (noBubble: boolean) =>
-  noBubble ? "100%" : "min(80%, 600px)";
+export const groupAvatarOffsetPx = 38;
+
+export const messageListHorizontalPadding = (isMobile = false) =>
+  isMobile ? "8px" : "12px";
+
+export const messageBubblePadding = (noBubble: boolean, isMobile = false) =>
+  noBubble ? "2px 0" : isMobile ? "8px 11px" : "8px 13px";
+
+export const messageWrapMaxWidth = (
+  noBubble: boolean,
+  isMobile = false,
+  avatarOffsetPx = 0,
+) =>
+  noBubble
+    ? avatarOffsetPx > 0 ? `calc(100% - ${avatarOffsetPx}px)` : "100%"
+    : isMobile
+    ? avatarOffsetPx > 0
+      ? `min(calc(92% - ${avatarOffsetPx}px), 600px)`
+      : "min(90%, 600px)"
+    : avatarOffsetPx > 0
+    ? `min(calc(80% - ${avatarOffsetPx}px), 600px)`
+    : "min(80%, 600px)";
 
 export const messageBubbleRadius = (
   { noBubble, isOwn, isStartOfSequence }: {

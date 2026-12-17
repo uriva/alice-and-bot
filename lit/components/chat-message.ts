@@ -3,8 +3,10 @@ import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import type { Attachment } from "../../protocol/src/clientApi.ts";
 import {
   attachmentPrimaryColor,
+  groupAvatarOffsetPx,
   isLightColor,
   messageBubbleColor,
+  messageBubblePadding,
   messageBubbleRadius,
   messageParticipantColor,
   messageWrapMaxWidth,
@@ -1108,7 +1110,7 @@ export class ChatMessage extends LitElement {
       : isLightColor(baseColor, isDark)
       ? "#222"
       : "#fff";
-    const avatarSpace = isOwn ? 0 : (this.isGroupChat ? 36 : 0);
+    const avatarOffset = !isOwn && this.isGroupChat ? groupAvatarOffsetPx : 0;
     const canEdit = !!(isOwn && this.onEdit &&
       Date.now() - timestamp < editWindowMs);
     const hasEdits = !empty(editHistory ?? []);
@@ -1281,7 +1283,11 @@ export class ChatMessage extends LitElement {
             ? "flex-end"
             : "flex-start"};position:relative;max-width:${messageWrapMaxWidth(
               noBubble,
-            )}${noBubble ? ";width:100%" : ""}${this.isMobile
+              this.isMobile,
+              avatarOffset,
+            )}${noBubble ? ";flex:1" : ""}${!showAvatar && avatarOffset
+            ? `;margin-left:${avatarOffset}px`
+            : ""}${this.isMobile
             ? ";user-select:none;-webkit-user-select:none;-webkit-touch-callout:none"
             : ""}"
           @contextmenu="${(e: Event) => {
@@ -1314,13 +1320,10 @@ export class ChatMessage extends LitElement {
                 noBubble,
                 isOwn,
                 isStartOfSequence,
-              })};padding:${noBubble ? "2px 0" : "8px 13px"};margin-left:${isOwn
-              ? "0"
-              : showAvatar
-              ? "0"
-              : avatarSpace + "px"};margin-right:${isOwn
-              ? (showAvatar ? "0" : avatarSpace + "px")
-              : "0"};overflow-x:hidden;overflow-y:hidden;word-break:break-word;overflow-wrap:anywhere;transition:box-shadow .22s ease,filter .22s ease${bubbleDecoration}${longPressBubbleEffect}"
+              })};padding:${messageBubblePadding(
+                noBubble,
+                this.isMobile,
+              )};overflow-x:hidden;overflow-y:hidden;word-break:break-word;overflow-wrap:anywhere;transition:box-shadow .22s ease,filter .22s ease${bubbleDecoration}${longPressBubbleEffect}"
           >
             ${shouldShowName({
                 isStartOfSequence,

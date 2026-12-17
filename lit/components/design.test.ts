@@ -9,13 +9,16 @@ import {
   defaultInputBackground,
   defaultOtherBubble,
   defaultPrimary,
+  groupAvatarOffsetPx,
   inputBorderColor,
   inputFocusBorderColor,
   inputPlaceholderColor,
   inputSurfaceIsLight,
   inputTextColor,
   isLightColor,
+  messageBubblePadding,
   messageBubbleRadius,
+  messageListHorizontalPadding,
   messageWrapMaxWidth,
   primaryHue,
   quoteBarColor,
@@ -278,6 +281,25 @@ Deno.test("dark input surface lifts clearly above dark background and adapts tex
 Deno.test("chat bubbles cap width on wide screens and use crisp 12px corners", () => {
   assertEquals(messageWrapMaxWidth(false), "min(80%, 600px)");
   assertEquals(messageWrapMaxWidth(true), "100%");
+  assertEquals(messageWrapMaxWidth(false, true), "min(90%, 600px)");
+  assertEquals(
+    messageWrapMaxWidth(false, true, groupAvatarOffsetPx),
+    "min(calc(92% - 38px), 600px)",
+  );
+  assertEquals(
+    messageWrapMaxWidth(false, false, groupAvatarOffsetPx),
+    "min(calc(80% - 38px), 600px)",
+  );
+  assertEquals(
+    messageWrapMaxWidth(true, true, groupAvatarOffsetPx),
+    "calc(100% - 38px)",
+  );
+  assertEquals(groupAvatarOffsetPx, 38);
+  assertEquals(messageListHorizontalPadding(false), "12px");
+  assertEquals(messageListHorizontalPadding(true), "8px");
+  assertEquals(messageBubblePadding(false, false), "8px 13px");
+  assertEquals(messageBubblePadding(false, true), "8px 11px");
+  assertEquals(messageBubblePadding(true, true), "2px 0");
   assertEquals(
     messageBubbleRadius({
       noBubble: false,

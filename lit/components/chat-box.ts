@@ -20,6 +20,7 @@ import {
   inputTextColor,
   isLightColor,
   loadingStyle,
+  messageListHorizontalPadding,
   quoteBarColor,
   suggestedGridStyle,
   suggestedMessageButtonStyle,
@@ -961,6 +962,7 @@ export class ChatBox extends LitElement {
     _showScrollDownButton: { state: true },
     _isEditingTitle: { state: true },
     _titleDraft: { state: true },
+    _isMobile: { state: true },
   };
 
   declare conversationId: string;
@@ -1070,6 +1072,7 @@ export class ChatBox extends LitElement {
   declare private _showScrollDownButton: boolean;
   declare private _isEditingTitle: boolean;
   declare private _titleDraft: string;
+  declare private _isMobile: boolean;
 
   constructor() {
     super();
@@ -1124,6 +1127,7 @@ export class ChatBox extends LitElement {
     this._showScrollDownButton = false;
     this._isEditingTitle = false;
     this._titleDraft = "";
+    this._isMobile = false;
   }
 
   private _messagesContainerEl: HTMLDivElement | null = null;
@@ -1165,7 +1169,10 @@ export class ChatBox extends LitElement {
   private _inputResizeObserver: ResizeObserver | null = null;
   private _inputAreaEl: HTMLDivElement | null = null;
   private _attachOutsideHandler: ((e: MouseEvent) => void) | null = null;
-  private _isMobile = false;
+  private _mobileMediaQuery: MediaQueryList | null = null;
+  private _handleMobileMediaChange = (e: MediaQueryListEvent) => {
+    this._isMobile = e.matches;
+  };
 
   public focusInput = (): void => {
     if (
@@ -1206,13 +1213,25 @@ export class ChatBox extends LitElement {
     this.style.maxWidth = "100%";
     this.style.width = "100%";
     this.style.overflow = "hidden";
-    this._isMobile = isMobileCheck();
+    this._mobileMediaQuery = typeof globalThis.matchMedia === "function"
+      ? globalThis.matchMedia("(max-width: 768px)")
+      : null;
+    this._isMobile = this._mobileMediaQuery?.matches ?? false;
+    this._mobileMediaQuery?.addEventListener?.(
+      "change",
+      this._handleMobileMediaChange,
+    );
     globalThis.addEventListener("keydown", this._globalKeydownHandler);
     globalThis.addEventListener("click", this._outsideClickHandler);
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
+    this._mobileMediaQuery?.removeEventListener?.(
+      "change",
+      this._handleMobileMediaChange,
+    );
+    this._mobileMediaQuery = null;
     globalThis.removeEventListener("keydown", this._globalKeydownHandler);
     globalThis.removeEventListener("click", this._outsideClickHandler);
     if (this._resizeObserver) {
@@ -3420,10 +3439,13 @@ export class ChatBox extends LitElement {
           >
           <div
             data-content-inner
-            style="display:flex;flex-direction:column;gap:8px;padding:12px 12px ${this
-              ._inputAreaHeight}px 12px;flex-grow:1;width:100%;max-width:100%;box-sizing:border-box;min-width:0;${contentMaxWidthStyle(
-                customColors,
-              )}"
+            style="display:flex;flex-direction:column;gap:8px;padding:12px ${messageListHorizontalPadding(
+              this._isMobile,
+            )} ${this._inputAreaHeight}px ${messageListHorizontalPadding(
+              this._isMobile,
+            )};flex-grow:1;width:100%;max-width:100%;box-sizing:border-box;min-width:0;${contentMaxWidthStyle(
+              customColors,
+            )}"
           >
             ${this.roomBanner && this.roomBanner !== nothing
               ? html`
@@ -4111,6 +4133,8 @@ export class ChatBox extends LitElement {
         .onAvatarClick="${this.onAvatarClick}"
         .customColors="${customColors}"
         .isDark="${isDark}"
+        .isMobile="${this._isMobile}"
+        .isGroupChat="${this.isGroupChat}"
         @quick-reply="${(e: CustomEvent<{ text: string }>) =>
           this._handleQuickReply(e.detail.text, entry.stream.elementId)}"
       ></chat-message>

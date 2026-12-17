@@ -450,3 +450,23 @@ Deno.test(
     assertEquals(typingCode.includes("border:1px"), false);
   },
 );
+
+Deno.test(
+  "chat-box uses tighter mobile list horizontal padding, reacts to viewport width changes, and forwards mobile/group flags to stream messages",
+  () => {
+    const chatBoxCode = Deno.readTextFileSync(
+      new URL("./chat-box.ts", import.meta.url).pathname,
+    );
+    assertMatch(
+      chatBoxCode,
+      /messageListHorizontalPadding\(\s*this\._isMobile,?\s*\)/,
+    );
+    assertMatch(chatBoxCode, /_isMobile:\s*\{\s*state:\s*true\s*\}/);
+    assertStringIncludes(chatBoxCode, "_mobileMediaQuery");
+    assertStringIncludes(chatBoxCode, "_handleMobileMediaChange");
+    assertMatch(
+      chatBoxCode,
+      /<chat-message[\s\S]*?\.streamActive="\$\{entry\.stream\.active\}"[\s\S]*?\.isMobile="\$\{this\._isMobile\}"[\s\S]*?\.isGroupChat="\$\{this\.isGroupChat\}"/,
+    );
+  },
+);

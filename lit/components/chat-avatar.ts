@@ -6,7 +6,7 @@ export const avatarContainerStyle = (
   isDark: boolean,
   hasImage: boolean,
 ) =>
-  `display:flex;align-items:center;justify-content:center;flex-shrink:0;width:32px;height:32px;padding:${
+  `display:flex;align-items:center;justify-content:center;flex-shrink:0;box-sizing:border-box;width:32px;height:32px;padding:${
     hasImage ? "0" : "4px"
   };overflow:hidden;border-radius:50%;background:${
     hasImage ? "transparent" : baseColor

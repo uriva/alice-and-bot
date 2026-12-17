@@ -3377,4 +3377,208 @@ test.describe("Messenger (landing /chat)", () => {
     ).toBe(0);
     await directContext.close();
   });
+
+  test("mobile chat bubbles use wider horizontal space without overflowing in 1:1 and group chats", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    const now = Date.now();
+    const { wsMock } = await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto(`/chat?c=${data.conversationId}`);
+
+    await expect(page.locator("#mobile-chat-panel")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId("message-list")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const longOutgoing = "OUTGOING-WIDE-CHECK: " +
+      "This long outgoing message fills the mobile bubble width cleanly across multiple lines while keeping a clear gutter. "
+        .repeat(3);
+    const longIncoming1 = "INCOMING-WIDE-ONE: " +
+      "This long incoming message fills the mobile bubble width cleanly across multiple lines while keeping a clear gutter. "
+        .repeat(3);
+    const longIncoming2 = "INCOMING-WIDE-TWO: " +
+      "This second consecutive incoming message verifies group-chat alignment and prevents overflow on mobile screens. "
+        .repeat(3);
+
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: await makeEncryptedMessage(
+        data.conversationKey,
+        data.alice,
+        longOutgoing,
+      ),
+      timestamp: now + 5_000,
+      senderPublicSignKey: data.alice.publicSignKey,
+    });
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: await makeEncryptedMessage(
+        data.conversationKey,
+        data.bob,
+        longIncoming1,
+      ),
+      timestamp: now + 6_000,
+      senderPublicSignKey: data.bob.publicSignKey,
+    });
+
+    const outgoingBubble = page.locator(".msg-bubble", {
+      hasText: "OUTGOING-WIDE-CHECK:",
+    });
+    const incomingBubble1 = page.locator(".msg-bubble", {
+      hasText: "INCOMING-WIDE-ONE:",
+    });
+    await expect(outgoingBubble).toBeVisible({ timeout: 10_000 });
+    await expect(incomingBubble1).toBeVisible({ timeout: 10_000 });
+
+    const oneToOne = await page.evaluate(() => {
+      const vw = globalThis.innerWidth;
+      const msgList = document.querySelector<HTMLElement>(
+        '[data-testid="message-list"]',
+      )!;
+      const bubbles = Array.from(
+        document.querySelectorAll<HTMLElement>(".msg-bubble"),
+      );
+      const findBox = (marker: string) => {
+        const el = bubbles.find((b) => b.textContent?.includes(marker))!;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, width: r.width };
+      };
+      return {
+        vw,
+        docScrollWidth: document.documentElement.scrollWidth,
+        msgListScrollWidth: msgList.scrollWidth,
+        msgListClientWidth: msgList.clientWidth,
+        incoming: findBox("INCOMING-WIDE-ONE:"),
+        outgoing: findBox("OUTGOING-WIDE-CHECK:"),
+      };
+    });
+
+    expect(oneToOne.docScrollWidth).toBeLessThanOrEqual(oneToOne.vw);
+    expect(oneToOne.msgListScrollWidth).toBeLessThanOrEqual(
+      oneToOne.msgListClientWidth + 1,
+    );
+    expect(oneToOne.incoming.width).toBeGreaterThanOrEqual(325);
+    expect(oneToOne.incoming.width).toBeLessThanOrEqual(355);
+    expect(oneToOne.incoming.left).toBeLessThanOrEqual(10);
+    expect(oneToOne.vw - oneToOne.incoming.right).toBeGreaterThanOrEqual(35);
+
+    expect(oneToOne.outgoing.width).toBeGreaterThanOrEqual(325);
+    expect(oneToOne.outgoing.width).toBeLessThanOrEqual(355);
+    expect(oneToOne.vw - oneToOne.outgoing.right).toBeLessThanOrEqual(10);
+    expect(oneToOne.outgoing.left).toBeGreaterThanOrEqual(35);
+
+    wsMock.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: await makeEncryptedMessage(
+        data.conversationKey,
+        data.bob,
+        longIncoming2,
+      ),
+      timestamp: now + 7_000,
+      senderPublicSignKey: data.bob.publicSignKey,
+    });
+    const incomingBubble2 = page.locator(".msg-bubble", {
+      hasText: "INCOMING-WIDE-TWO:",
+    });
+    await expect(incomingBubble2).toBeVisible({ timeout: 10_000 });
+
+    await page.evaluate(async () => {
+      const box = document.querySelector("chat-box");
+      if (box && "updateComplete" in box) {
+        Reflect.set(box, "isGroupChat", true);
+        await box.updateComplete;
+        const msgs = Array.from(box.querySelectorAll("chat-message"));
+        await Promise.all(
+          msgs.map((m) =>
+            "updateComplete" in m ? m.updateComplete : Promise.resolve()
+          ),
+        );
+      }
+    });
+
+    await expect(page.locator("chat-message chat-avatar").first()).toBeVisible({
+      timeout: 5_000,
+    });
+
+    const groupMetrics = await page.evaluate(() => {
+      const vw = globalThis.innerWidth;
+      const msgList = document.querySelector<HTMLElement>(
+        '[data-testid="message-list"]',
+      )!;
+      const bubbles = Array.from(
+        document.querySelectorAll<HTMLElement>(".msg-bubble"),
+      );
+      const findBox = (marker: string) => {
+        const el = bubbles.find((b) => b.textContent?.includes(marker))!;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, width: r.width };
+      };
+      return {
+        vw,
+        docScrollWidth: document.documentElement.scrollWidth,
+        msgListScrollWidth: msgList.scrollWidth,
+        msgListClientWidth: msgList.clientWidth,
+        first: findBox("INCOMING-WIDE-ONE:"),
+        second: findBox("INCOMING-WIDE-TWO:"),
+      };
+    });
+
+    expect(groupMetrics.docScrollWidth).toBeLessThanOrEqual(groupMetrics.vw);
+    expect(groupMetrics.msgListScrollWidth).toBeLessThanOrEqual(
+      groupMetrics.msgListClientWidth + 1,
+    );
+    expect(Math.abs(groupMetrics.first.left - groupMetrics.second.left))
+      .toBeLessThanOrEqual(1);
+    expect(groupMetrics.first.left).toBeGreaterThanOrEqual(44);
+    expect(groupMetrics.first.left).toBeLessThanOrEqual(48);
+    expect(Math.abs(groupMetrics.first.right - groupMetrics.second.right))
+      .toBeLessThanOrEqual(1);
+    expect(groupMetrics.first.right).toBeLessThanOrEqual(360);
+    expect(groupMetrics.first.width).toBeGreaterThanOrEqual(295);
+    expect(groupMetrics.second.width).toBeGreaterThanOrEqual(295);
+
+    await context.close();
+
+    // Desktop (>768px) remains capped at <= 600px
+    const desktopContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+    });
+    const desktopPage = await desktopContext.newPage();
+    const { wsMock: desktopWs } = await setupMessengerMocks(desktopPage, data);
+    await injectMessengerCredentials(desktopPage, data, credKey);
+    await desktopPage.goto(`/chat?c=${data.conversationId}`);
+    await expect(desktopPage.getByTestId("message-list")).toBeVisible({
+      timeout: 15_000,
+    });
+    desktopWs.pushNewMessage({
+      id: crypto.randomUUID(),
+      payload: await makeEncryptedMessage(
+        data.conversationKey,
+        data.bob,
+        "DESKTOP-CAP-CHECK: " +
+          "This extra long message on desktop must still stop at the 600px max width cap cleanly. "
+            .repeat(5),
+      ),
+      timestamp: Date.now() + 8_000,
+      senderPublicSignKey: data.bob.publicSignKey,
+    });
+    const desktopBubble = desktopPage.locator(".msg-bubble", {
+      hasText: "DESKTOP-CAP-CHECK:",
+    });
+    await expect(desktopBubble).toBeVisible({ timeout: 10_000 });
+    const desktopWidth = await desktopBubble.evaluate((el) =>
+      el.getBoundingClientRect().width
+    );
+    expect(desktopWidth).toBeLessThanOrEqual(600.5);
+    expect(desktopWidth).toBeGreaterThanOrEqual(500);
+    await desktopContext.close();
+  });
 });

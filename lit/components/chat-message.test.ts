@@ -460,3 +460,29 @@ Deno.test(
     );
   },
 );
+
+Deno.test(
+  "chat-message widens mobile bubbles, passes avatar offset to messageWrapMaxWidth, and indents .msg-wrap in group chats",
+  () => {
+    const code = Deno.readTextFileSync(
+      new URL("./chat-message.ts", import.meta.url).pathname,
+    );
+    assertStringIncludes(code, "groupAvatarOffsetPx");
+    assertMatch(
+      code,
+      /messageWrapMaxWidth\(\s*noBubble,\s*this\.isMobile,\s*avatarOffset\s*,?\s*\)/,
+    );
+    assertMatch(
+      code,
+      /padding:\$\{messageBubblePadding\(\s*noBubble,\s*this\.isMobile,?\s*\)\}/,
+    );
+    assertMatch(
+      code,
+      /class="msg-wrap"[\s\S]*?margin-left:\$\{avatarOffset\}px[\s\S]*?class="msg-bubble"/,
+    );
+    assertFalse(
+      /class="msg-bubble"[\s\S]*?margin-left:/.test(code),
+      "group-chat indent must sit on .msg-wrap rather than .msg-bubble",
+    );
+  },
+);

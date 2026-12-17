@@ -23,4 +23,8 @@ Deno.test("avatar image container has no colored inset ring", () => {
     avatarContainerStyle("#f0a", true, false),
     "background:#f0a",
   );
+  assertStringIncludes(
+    avatarContainerStyle("#f0a", true, false),
+    "box-sizing:border-box",
+  );
 });
