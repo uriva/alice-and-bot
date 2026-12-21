@@ -41,22 +41,22 @@ jobs:
             | gcloud compute ssh webrtc-bridge \
               --zone=us-central1-a \
               --project=alice-and-bot \
-              --command="sudo install -d -m 700 /etc/alice-bridge && sudo tee /etc/alice-bridge/env >/dev/null && sudo chmod 600 /etc/alice-bridge/env"
+              --command="sudo install -d -m 700 /var/lib/alice-bridge && sudo tee /var/lib/alice-bridge/env >/dev/null && sudo chmod 600 /var/lib/alice-bridge/env"
           gcloud compute ssh webrtc-bridge \
             --zone=us-central1-a \
             --project=alice-and-bot \
-            --command="sudo docker container prune -f && sudo docker image prune -af && docker-credential-gcr configure-docker --registries=gcr.io && docker pull gcr.io/alice-and-bot/webrtc-bridge:latest && (docker rm -f bridge || true) && sudo docker run -d --name bridge --network host --restart always --env-file /etc/alice-bridge/env gcr.io/alice-and-bot/webrtc-bridge:latest"
+            --command="sudo docker container prune -f && sudo docker image prune -af && docker-credential-gcr configure-docker --registries=gcr.io && docker pull gcr.io/alice-and-bot/webrtc-bridge:latest && (docker rm -f bridge || true) && sudo docker run -d --name bridge --network host --restart always --memory 512m --memory-swap 512m --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 --log-opt tag='{{.Name}}' --env-file /var/lib/alice-bridge/env gcr.io/alice-and-bot/webrtc-bridge:latest"
 
       - name: Sync Caddyfile
         run: |
           cat bridge/Caddyfile | gcloud compute ssh webrtc-bridge \
             --zone=us-central1-a \
             --project=alice-and-bot \
-            --command="sudo install -d -m 755 /etc/alice-caddy && sudo tee /etc/alice-caddy/Caddyfile >/dev/null && sudo chmod 644 /etc/alice-caddy/Caddyfile"
+            --command="sudo install -d -m 755 /var/lib/alice-caddy && sudo tee /var/lib/alice-caddy/Caddyfile >/dev/null && sudo chmod 644 /var/lib/alice-caddy/Caddyfile"
 
       - name: Restart caddy TLS front
         run: |
           gcloud compute ssh webrtc-bridge \
             --zone=us-central1-a \
             --project=alice-and-bot \
-            --command="sudo docker pull caddy:2 && (sudo docker rm -f caddy || true) && sudo docker run -d --name caddy --network host --restart always -v caddy_data:/data -v caddy_config:/config -v /etc/alice-caddy/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2 caddy run --config /etc/caddy/Caddyfile && sudo docker image prune -f"
+            --command="sudo docker pull caddy:2 && (sudo docker rm -f caddy || true) && sudo docker run -d --name caddy --network host --restart always --memory 96m --memory-swap 96m --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 --log-opt tag='{{.Name}}' -v caddy_data:/data -v caddy_config:/config -v /var/lib/alice-caddy/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2 caddy run --config /etc/caddy/Caddyfile && sudo docker image prune -f"
