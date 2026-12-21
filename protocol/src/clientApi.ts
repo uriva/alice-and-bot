@@ -245,6 +245,15 @@ export const wrapConversationKey = (
     ? encryptPq(participant.publicEncryptKey, symmetricKey)
     : encryptAsymmetric(participant.publicEncryptKey, symmetricKey);
 
+const getPqPrivateKey = (
+  credentials: Pick<Credentials, "privateEncryptKey" | "privatePqEncryptKey">,
+): string | undefined =>
+  isPqPrivateKey(credentials.privatePqEncryptKey)
+    ? credentials.privatePqEncryptKey
+    : isPqPrivateKey(credentials.privateEncryptKey)
+    ? credentials.privateEncryptKey
+    : undefined;
+
 export const unwrapConversationKey = (
   credentials: Pick<Credentials, "privateEncryptKey" | "privatePqEncryptKey">,
   encryptedKey: EncryptedConversationKey,
@@ -255,11 +264,7 @@ export const unwrapConversationKey = (
       encryptedKey,
     );
   }
-  const pqPrivateKey = isPqPrivateKey(credentials.privatePqEncryptKey)
-    ? credentials.privatePqEncryptKey
-    : isPqPrivateKey(credentials.privateEncryptKey)
-    ? credentials.privateEncryptKey
-    : undefined;
+  const pqPrivateKey = getPqPrivateKey(credentials);
   if (!pqPrivateKey) {
     return Promise.reject(
       new Error("Missing PQ private key for PQ-encrypted conversation key"),
@@ -742,14 +747,13 @@ export const createIdentity = async (
   kind?: "person" | "agent",
 ): Promise<Credentials> => {
   const { publicKey, privateKey } = await generateKeyPair("sign");
-  const encryptKey = await generateKeyPair("encrypt");
   const pqKey = generatePqKeyPair();
   await apiClient({
     endpoint: "createAnonymousIdentity",
     payload: {
       name,
       publicSignKey: publicKey,
-      publicEncryptKey: encryptKey.publicKey,
+      publicEncryptKey: `pq1-ref:${crypto.randomUUID()}`,
       publicPqEncryptKey: pqKey.publicKey,
       ...(alias ? { alias } : {}),
       ...(kind ? { kind } : {}),
@@ -758,7 +762,7 @@ export const createIdentity = async (
   return registerCredentials({
     publicSignKey: publicKey,
     privateSignKey: privateKey,
-    privateEncryptKey: encryptKey.privateKey,
+    privateEncryptKey: pqKey.privateKey,
     privatePqEncryptKey: pqKey.privateKey,
   });
 };
@@ -910,9 +914,7 @@ export const upgradeCredentialsToPq = async (
     error: "not-found" | "invalid-auth" | "invalid-key";
   }
 > => {
-  const existingPqPrivate = isPqPrivateKey(credentials.privatePqEncryptKey)
-    ? credentials.privatePqEncryptKey
-    : undefined;
+  const existingPqPrivate = getPqPrivateKey(credentials);
   const pair = existingPqPrivate
     ? {
       privateKey: existingPqPrivate,
@@ -950,11 +952,7 @@ export const rewrapConversationKey = async ({
     error: "missing-pq-key" | "not-found" | "invalid-auth" | "invalid-key";
   }
 > => {
-  const pqPrivateKey = isPqPrivateKey(credentials.privatePqEncryptKey)
-    ? credentials.privatePqEncryptKey
-    : isPqPrivateKey(credentials.privateEncryptKey)
-    ? credentials.privateEncryptKey
-    : undefined;
+  const pqPrivateKey = getPqPrivateKey(credentials);
   if (!pqPrivateKey) {
     return { success: false, error: "missing-pq-key" };
   }

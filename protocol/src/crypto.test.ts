@@ -1,5 +1,9 @@
 import { assertEquals, assertRejects } from "@std/assert";
-import { unwrapConversationKey, wrapConversationKey } from "./clientApi.ts";
+import {
+  createIdentity,
+  unwrapConversationKey,
+  wrapConversationKey,
+} from "./clientApi.ts";
 import {
   decryptAsymmetric,
   decryptSecretAtRest,
@@ -146,6 +150,19 @@ Deno.test("wrapConversationKey and unwrapConversationKey support PQ and legacy R
     ),
     symKey,
   );
+});
+
+Deno.test("createIdentity generates X-Wing PQ encryption keys directly without RSA encryption key", async () => {
+  const creds = await createIdentity("pq-only-identity-test");
+  assertEquals(isPqPrivateKey(creds.privateEncryptKey), true);
+  assertEquals(creds.privatePqEncryptKey, creds.privateEncryptKey);
+  const symKey = await generateSymmetricKey();
+  const wrapped = await wrapConversationKey(
+    { publicEncryptKey: derivePqPublicKey(creds.privateEncryptKey) },
+    symKey,
+  );
+  assertEquals(isPqCiphertext(wrapped), true);
+  assertEquals(await unwrapConversationKey(creds, wrapped), symKey);
 });
 
 Deno.test("encryptSecretAtRest and decryptSecretAtRest support key rotation and reject tampering", async () => {

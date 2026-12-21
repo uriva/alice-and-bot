@@ -168,74 +168,6 @@ const verifyInviteSignature = (
     roomInviteSigningString(conversationId, expiresAt),
   ).catch(() => false);
 
-const isMissingSchemaAttrError = (err: unknown): boolean =>
-  err instanceof Error &&
-  err.message.includes("Attributes are missing in your schema");
-
-const transactWithOptionalSchemaFields = async <
-  TBase extends Record<string, unknown>,
->(
-  base: TBase,
-  optionalFields: {
-    instantEmail?: string;
-    publicPqEncryptKey?: string;
-    kind?: string;
-  },
-  write: (
-    fields: TBase & {
-      instantEmail?: string;
-      publicPqEncryptKey?: string;
-      kind?: string;
-    },
-  ) => Promise<unknown>,
-): Promise<void> => {
-  // Ordered oldest -> newest so fallback peels off newest schema attributes first
-  // (e.g. dropping `kind` without losing `publicPqEncryptKey` or `instantEmail`).
-  const candidates = [
-    {
-      ...base,
-      ...(optionalFields.instantEmail
-        ? { instantEmail: optionalFields.instantEmail }
-        : {}),
-      ...(optionalFields.publicPqEncryptKey
-        ? { publicPqEncryptKey: optionalFields.publicPqEncryptKey }
-        : {}),
-      ...(optionalFields.kind ? { kind: optionalFields.kind } : {}),
-    },
-    ...(optionalFields.kind
-      ? [{
-        ...base,
-        ...(optionalFields.instantEmail
-          ? { instantEmail: optionalFields.instantEmail }
-          : {}),
-        ...(optionalFields.publicPqEncryptKey
-          ? { publicPqEncryptKey: optionalFields.publicPqEncryptKey }
-          : {}),
-      }]
-      : []),
-    ...(optionalFields.publicPqEncryptKey
-      ? [{
-        ...base,
-        ...(optionalFields.instantEmail
-          ? { instantEmail: optionalFields.instantEmail }
-          : {}),
-      }]
-      : []),
-    base,
-  ];
-  let lastErr: unknown;
-  for (const fields of candidates) {
-    try {
-      await write(fields);
-      return;
-    } catch (err) {
-      if (!isMissingSchemaAttrError(err)) throw err;
-      lastErr = err;
-    }
-  }
-  throw lastErr;
-};
-
 const createIdentityForAccount = async (
   { publicSignKey, publicEncryptKey, publicPqEncryptKey, account }: {
     publicSignKey: string;
@@ -251,16 +183,15 @@ const createIdentityForAccount = async (
       isValidPqPublicKeyFormat(publicPqEncryptKey)
     ? publicPqEncryptKey
     : undefined;
-  const baseFields = {
-    publicSignKey,
-    publicEncryptKey,
-    shortId,
-  };
-  await transactWithOptionalSchemaFields(
-    baseFields,
-    { instantEmail, publicPqEncryptKey: validPqKey, kind: "person" },
-    (fields) =>
-      transact(tx.identities[identityId].update(fields).link({ account })),
+  await transact(
+    tx.identities[identityId].update({
+      publicSignKey,
+      publicEncryptKey,
+      shortId,
+      instantEmail,
+      kind: "person",
+      ...(validPqKey ? { publicPqEncryptKey: validPqKey } : {}),
+    }).link({ account }),
   );
   return { success: true };
 };
@@ -640,18 +571,18 @@ export const endpoints: BackendApiImpl = {
           isValidPqPublicKeyFormat(publicPqEncryptKey)
         ? publicPqEncryptKey
         : undefined;
-      const baseFields = {
-        name,
-        publicSignKey,
-        publicEncryptKey,
-        shortId,
-        ...(finalAlias ? { alias: finalAlias } : {}),
-      };
       const instantEmail = await instantEmailFromPublicSignKey(publicSignKey);
-      await transactWithOptionalSchemaFields(
-        baseFields,
-        { instantEmail, publicPqEncryptKey: validPqKey, kind },
-        (fields) => transact(tx.identities[identityId].update(fields)),
+      await transact(
+        tx.identities[identityId].update({
+          name,
+          publicSignKey,
+          publicEncryptKey,
+          shortId,
+          instantEmail,
+          ...(finalAlias ? { alias: finalAlias } : {}),
+          ...(validPqKey ? { publicPqEncryptKey: validPqKey } : {}),
+          ...(kind ? { kind } : {}),
+        }),
       );
       invalidateIdentity(publicSignKey, { aliases: [finalAlias], shortId });
       return {};
@@ -1755,10 +1686,7 @@ export const endpoints: BackendApiImpl = {
       const identity = identities[0];
       const instantEmail = await instantEmailFromPublicSignKey(publicSignKey);
       if (identity.instantEmail !== instantEmail) {
-        await transact(tx.identities[identity.id].update({ instantEmail }))
-          .catch((err) => {
-            if (!isMissingSchemaAttrError(err)) throw err;
-          });
+        await transact(tx.identities[identity.id].update({ instantEmail }));
         invalidateIdentity(publicSignKey);
       }
       const token = await auth.createToken(instantEmail);

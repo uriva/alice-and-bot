@@ -34,7 +34,7 @@ const compareRows: CompareRow[] = [
   },
   {
     dimension: "Identity creation",
-    alice: "1 call: createIdentity() (X-Wing PQ + RSA keypairs)",
+    alice: "1 call: createIdentity() (X-Wing PQ + RSA signing keypairs)",
     whatsapp: "Phone number + Meta Business verification",
     telegram: "BotFather token (humans still need phone #)",
     slackDiscord: "App registration, OAuth, workspace invite",
@@ -112,7 +112,7 @@ const whenAliceWins: TradeoffCard[] = [
   {
     title: "Sensitive prompts and private agents",
     body:
-      "Every message, file, and canvas is encrypted client-side with a per-conversation AES-256-GCM key wrapped using X-Wing hybrid post-quantum KEM (ML-KEM-768 + X25519, with legacy RSA fallback). Even over MCP or push notifications, the relay only sees ciphertext.",
+      "Every message, file, and canvas is encrypted client-side with a per-conversation AES-256-GCM key wrapped using X-Wing hybrid post-quantum KEM (ML-KEM-768 + X25519). Even over MCP or push notifications, the relay only sees ciphertext.",
   },
   {
     title: "Shipping a polished AI chat UI in minutes",

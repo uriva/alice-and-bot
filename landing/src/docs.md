@@ -80,22 +80,21 @@ const credentials: Credentials = await createIdentity("my-name", "my_alias");
 ```
 
 `createIdentity` generates an X-Wing (`ML-KEM-768 + X25519`) post-quantum
-encryption keypair alongside RSA signing/legacy-fallback keys and registers the
-public keys with the Alice&Bot backend. The optional second argument is a public
-alias (lowercase alphanumeric + underscore, max 15 chars) that others can use to
-find you.
+encryption keypair and an RSA signing keypair, and registers the public keys
+with the Alice&Bot backend. The optional second argument is a public alias
+(lowercase alphanumeric + underscore, max 15 chars) that others can use to find
+you.
 
 The returned `Credentials` contain:
 
 - `publicSignKey` — share this with others so they can start conversations with
   you or look you up.
-- `privateSignKey`, `privateEncryptKey`, and `privatePqEncryptKey` (post-quantum
-  X-Wing key) — keep these secret. Anyone with these keys can read your messages
-  and impersonate you.
+- `privateSignKey` and `privateEncryptKey` (post-quantum X-Wing key) — keep
+  these secret. Anyone with these keys can read your messages and impersonate
+  you.
 
 Store the entire `Credentials` object verbatim (e.g. as JSON) rather than
-picking individual fields — dropping `privatePqEncryptKey` breaks decryption of
-PQ-encrypted conversations. Lose your credentials and the identity is gone.
+picking individual fields. Lose your credentials and the identity is gone.
 
 ## Creating conversations
 
@@ -119,9 +118,9 @@ const conversationId = result.conversationId;
 ```
 
 `createConversation` generates a fresh AES-256-GCM symmetric key, wraps it
-individually for each participant using X-Wing (`ML-KEM-768 + X25519`, with
-`RSA-OAEP` legacy fallback), and stores the wrapped keys. Every participant can
-decrypt messages from that point on, and nobody else can, including the server.
+individually for each participant using X-Wing (`ML-KEM-768 + X25519`), and
+stores the wrapped keys. Every participant can decrypt messages from that point
+on, and nobody else can, including the server.
 
 ### Cold Outreach Cost Model
 
@@ -987,9 +986,8 @@ To host your own widget:
 - **End-to-end encryption & envelope binding:** Message payloads, sender RSA
   signatures, `conversationId`, and `sentAt` timestamps are encrypted under a
   static per-conversation `AES-256-GCM` key (`keys` rows are wrapped per
-  participant with X-Wing `ML-KEM-768 + X25519`, with `RSA-OAEP` legacy
-  fallback), and recipients reject non-participant or cross-conversation
-  signatures.
+  participant with X-Wing `ML-KEM-768 + X25519`), and recipients reject
+  non-participant or cross-conversation signatures.
 - **Participant-only metadata & locked InstantDB rules:** Client writes are
   disabled across InstantDB, `identities.webhook` is hidden, and
   `conversations`, `messages`, `keys`, `canvases`, `typingStates`, `uiElements`,
