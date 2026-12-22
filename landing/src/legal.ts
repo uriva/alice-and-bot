@@ -110,7 +110,7 @@ const legalShell = (
         <article class="${cardClass}">
           <header class="mb-8">
             <div
-              class="inline-flex items-center gap-2 text-xs font-mono text-[#78736a] dark:text-[#8c867c] mb-3"
+              class="inline-flex items-center gap-2 text-xs font-mono text-[#5c5851] dark:text-[#9c968c] mb-3"
             >
               <span>Alice&amp;Bot</span>
               <span>·</span>
@@ -123,7 +123,7 @@ const legalShell = (
           ${body}
 
           <footer
-            class="mt-10 pt-6 border-t border-[#ece8df] dark:border-[#24231f] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#78736a] dark:text-[#8c867c]"
+            class="mt-10 pt-6 border-t border-[#ece8df] dark:border-[#24231f] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#5c5851] dark:text-[#9c968c]"
           >
             <div>
               Questions? Contact the operator via ${contactLinks()}

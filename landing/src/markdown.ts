@@ -69,8 +69,11 @@ const highlightCodeBlocks = (htmlStr: string) =>
     },
   );
 
+const makePreFocusable = (htmlStr: string) =>
+  htmlStr.replaceAll("<pre>", '<pre tabindex="0">');
+
 const postProcess = (htmlStr: string) =>
-  highlightCodeBlocks(addHeadingIds(htmlStr));
+  makePreFocusable(highlightCodeBlocks(addHeadingIds(htmlStr)));
 
 const stripLeadingHeading = (source: string) =>
   source.replace(/^#\s+[^\n]+\n+/, "");

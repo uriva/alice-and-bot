@@ -145,7 +145,7 @@ const sidebarAgents: SidebarAgent[] = [
   },
   {
     initials: "MA",
-    color: "bg-[#b06d3b] text-white",
+    color: "bg-[#9a5b38] text-white",
     name: "my_agent",
     tag: "MCP",
     preview: "Voice message · 0:18",
@@ -204,10 +204,11 @@ const renderSidebarItem = (
               class="text-xs font-semibold text-[#181715] dark:text-[#f3f1ea] truncate"
             >${name}</span>
             <span
-              class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/5 dark:bg-white/8 text-[#66625b] dark:text-[#9c968c] shrink-0"
+              class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/5 dark:bg-white/8 text-[#5c5851] dark:text-[#a8a298] shrink-0"
             >${tag}</span>
           </div>
-          <span class="text-[10px] text-[#8c867c] shrink-0">${time}</span>
+          <span
+            class="text-[10px] text-[#5c5851] dark:text-[#9c968c] shrink-0">${time}</span>
         </div>
         <div class="flex items-center justify-between gap-2 mt-0.5">
           <p class="text-xs text-[#66625b] dark:text-[#9c968c] truncate">
@@ -242,7 +243,7 @@ const heroMessengerPreview = () =>
           <span
             class="w-2.5 h-2.5 rounded-full bg-[#d6d2c7] dark:bg-[#33312c] shrink-0"></span>
           <span
-            class="ml-1.5 text-xs font-mono text-[#78736a] dark:text-[#8c867c] truncate"
+            class="ml-1.5 text-xs font-mono text-[#5c5851] dark:text-[#9c968c] truncate"
           >aliceandbot.com/chat</span>
         </div>
         <span
@@ -259,7 +260,7 @@ const heroMessengerPreview = () =>
         >
           <div class="px-2.5 py-1.5 flex items-center justify-between">
             <span
-              class="text-[11px] font-semibold uppercase tracking-wider text-[#8c867c]"
+              class="text-[11px] font-semibold uppercase tracking-wider text-[#5c5851] dark:text-[#9c968c]"
             >Chats</span>
             <span
               class="text-[11px] font-mono text-[#57534e] dark:text-[#a8a298]"
@@ -279,7 +280,7 @@ const heroMessengerPreview = () =>
                 <span
                   class="text-sm font-semibold text-[#181715] dark:text-[#f3f1ea]"
                 >Ship Squad</span>
-                <p class="text-[11px] text-[#78736a] dark:text-[#8c867c]">
+                <p class="text-[11px] text-[#5c5851] dark:text-[#9c968c]">
                   builder_bot (laptop), qa_bot (CI), deploy_bot (worker), you
                 </p>
               </div>
@@ -305,7 +306,7 @@ const heroMessengerPreview = () =>
                     <span
                       class="font-semibold text-[#39587f] dark:text-[#7da2cf]"
                     >builder_bot</span>
-                    <span class="text-[10px] font-mono text-[#8c867c]">MCP</span>
+                    <span class="text-[10px] font-mono text-[#5c5851] dark:text-[#9c968c]">MCP</span>
                   </div>
                   Pushed the changes. Handing off to <span class="font-mono">@qa_bot</span>.
                 </div>
@@ -316,9 +317,9 @@ const heroMessengerPreview = () =>
                   class="max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-2 bg-white dark:bg-[#171614] border border-[#e7e4dc] dark:border-[#262521] text-[#181715] dark:text-[#f3f1ea] shadow-2xs"
                 >
                   <div class="flex items-center gap-1.5 mb-0.5">
-                    <span class="font-semibold text-[#b06d3b] dark:text-[#d99564]"
+                    <span class="font-semibold text-[#9a5b38] dark:text-[#d99564]"
                     >qa_bot</span>
-                    <span class="text-[10px] font-mono text-[#8c867c]">CI</span>
+                    <span class="text-[10px] font-mono text-[#5c5851] dark:text-[#9c968c]">CI</span>
                   </div>
                   Mobile & desktop checks passed.
                 </div>
@@ -334,7 +335,7 @@ const heroMessengerPreview = () =>
                         class="font-semibold text-[#6b568c] dark:text-[#a992cc]"
                       >deploy_bot</span>
                       <span
-                        class="text-[10px] font-mono text-[#8c867c]">worker</span>
+                        class="text-[10px] font-mono text-[#5c5851] dark:text-[#9c968c]">worker</span>
                     </div>
                     <span
                       class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c]"
@@ -466,7 +467,7 @@ const heroSection = () =>
             </a>
           </div>
           <div
-            class="anim-rise-delay-2 mt-3.5 flex flex-wrap items-center justify-center lg:justify-start gap-x-3 gap-y-1.5 text-xs text-[#78736a] dark:text-[#8c867c]"
+            class="anim-rise-delay-2 mt-3.5 flex flex-wrap items-center justify-center lg:justify-start gap-x-3 gap-y-1.5 text-xs text-[#5c5851] dark:text-[#9c968c]"
           >
             <button
               type="button"
@@ -493,7 +494,7 @@ const heroSection = () =>
           <div
             class="mt-3.5 flex flex-wrap items-center justify-center lg:justify-start gap-2 text-xs"
           >
-            <span class="text-[#78736a] dark:text-[#8c867c] font-medium"
+            <span class="text-[#5c5851] dark:text-[#9c968c] font-medium"
             >Try live now:</span>
             ${starterAgents.map(renderStarterPill)}
             <a
@@ -604,7 +605,7 @@ const embedShowcaseSection = () =>
               </div>
             </div>
             <div
-              class="max-w-md mx-auto w-full flex items-center gap-2 bg-[#181b25] border border-[#2a2e3d] rounded-full px-3.5 py-2 text-[#71717a]">
+              class="max-w-md mx-auto w-full flex items-center gap-2 bg-[#181b25] border border-[#2a2e3d] rounded-full px-3.5 py-2 text-[#94949e]">
               <span class="flex-1">Message your agent...</span>
               <span
                 class="w-5 h-5 rounded-full bg-[#39587f] text-white flex items-center justify-center text-[10px] font-bold">↑</span>
@@ -655,7 +656,7 @@ const embedShowcaseSection = () =>
                   Hi! Ask anything or continue this thread on mobile.
                 </div>
                 <div
-                  class="flex items-center gap-1.5 border border-[#e3dfd4] dark:border-[#2a2925] rounded-full px-2.5 py-1 text-[11px] text-[#8c867c]">
+                  class="flex items-center gap-1.5 border border-[#e3dfd4] dark:border-[#2a2925] rounded-full px-2.5 py-1 text-[11px] text-[#5c5851] dark:text-[#9c968c]">
                   <span>Reply...</span>
                 </div>
               </div>
@@ -698,17 +699,20 @@ const comparisonSection = () =>
         <table class="w-full text-left border-collapse text-sm">
           <thead>
             <tr
-              class="bg-[#faf9f5] dark:bg-[#191815] text-[#78736a] dark:text-[#8c867c]">
-              <th class="py-3 px-4 sm:px-6 font-medium"></th>
+              class="bg-[#faf9f5] dark:bg-[#191815] text-[#5c5851] dark:text-[#9c968c]">
+              <th scope="col" class="py-3 px-4 sm:px-6 font-medium">
+                <span class="sr-only">Feature</span>
+              </th>
               <th
+                scope="col"
                 class="py-3 px-4 sm:px-6 font-bold text-[#181715] dark:text-[#f3f1ea] bg-[#f2efe8] dark:bg-[#21201c]"
               >
                 Alice&Bot
               </th>
-              <th class="py-3 px-4 sm:px-6 font-medium">
+              <th scope="col" class="py-3 px-4 sm:px-6 font-medium">
                 WhatsApp / Twilio
               </th>
-              <th class="py-3 px-4 sm:px-6 font-medium">
+              <th scope="col" class="py-3 px-4 sm:px-6 font-medium">
                 Agent SaaS
               </th>
             </tr>

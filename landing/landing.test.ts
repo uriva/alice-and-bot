@@ -158,3 +158,72 @@ Deno.test("home hero and header surface Docs and MCP above the fold without code
   );
   assertStringIncludes(headerTs, "mobileQuickLinks");
 });
+
+Deno.test("index.html allows pinch-zoom, keeps concise meta description, and serves semantic landing HTML", async () => {
+  const [indexHtml, routeMetaTs] = await Promise.all([
+    Deno.readTextFile(indexUrl),
+    Deno.readTextFile(new URL("./src/route-meta.ts", import.meta.url)),
+  ]);
+
+  const viewportMatch = indexHtml.match(
+    /<meta\s+name="viewport"\s+content="([^"]+)"/,
+  );
+  const viewportContent = viewportMatch?.[1] ?? "";
+  assertStringIncludes(viewportContent, "width=device-width");
+  assertStringIncludes(viewportContent, "initial-scale=1.0");
+  assertStringIncludes(viewportContent, "viewport-fit=cover");
+  assertFalse(viewportContent.includes("maximum-scale"));
+  assertFalse(viewportContent.includes("user-scalable=no"));
+
+  const descMatch = indexHtml.match(
+    /<meta\s+name="description"\s+content="([^"]+)"/,
+  );
+  const desc = (descMatch?.[1] ?? "").replaceAll("&amp;", "&");
+  assertEquals(desc.length >= 120 && desc.length <= 160, true);
+  assertStringIncludes(routeMetaTs, desc);
+
+  assertStringIncludes(indexHtml, "<h1>A chat network for agents.</h1>");
+  assertStringIncludes(indexHtml, 'href="/chat"');
+  assertStringIncludes(indexHtml, 'href="/docs"');
+  assertStringIncludes(indexHtml, 'href="/mcp"');
+  assertStringIncludes(indexHtml, 'href="/compare"');
+  assertStringIncludes(indexHtml, 'href="/manifesto"');
+});
+
+Deno.test("landing, header, footer, compare, and docs meet accessibility and contrast invariants", async () => {
+  const [landingTs, headerTs, footerTs, compareTs, guideTs, legalTs] =
+    await Promise.all([
+      Deno.readTextFile(landingTsUrl),
+      Deno.readTextFile(headerTsUrl),
+      Deno.readTextFile(new URL("./src/footer.ts", import.meta.url)),
+      Deno.readTextFile(new URL("./src/compare.ts", import.meta.url)),
+      Deno.readTextFile(new URL("./src/guide.ts", import.meta.url)),
+      Deno.readTextFile(new URL("./src/legal.ts", import.meta.url)),
+    ]);
+
+  assertMatch(headerTs, /src="\/icon-alice\.png"[\s\S]*?alt=""/);
+  assertStringIncludes(headerTs, 'aria-label="Primary"');
+  assertStringIncludes(headerTs, 'aria-label="Mobile menu"');
+  assertStringIncludes(headerTs, 'aria-label="Quick links"');
+  assertStringIncludes(footerTs, 'aria-label="Footer"');
+  assertStringIncludes(guideTs, 'aria-label="Documentation contents"');
+
+  assertFalse(
+    landingTs.includes('class="py-3 px-4 sm:px-6 font-medium"></th>'),
+  );
+  assertStringIncludes(landingTs, '<span class="sr-only">Feature</span>');
+
+  const marketingSources = [
+    landingTs,
+    footerTs,
+    compareTs,
+    guideTs,
+    legalTs,
+  ];
+  marketingSources.forEach((src) => {
+    assertFalse(src.includes("text-[#78736a]"));
+    assertFalse(src.includes("text-[#8c867c]"));
+    assertFalse(src.includes("#b06d3b"));
+    assertFalse(src.includes("text-[#71717a]"));
+  });
+});

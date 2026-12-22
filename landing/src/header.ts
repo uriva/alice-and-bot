@@ -141,7 +141,7 @@ const mobileMenu = (open: boolean) =>
       <div
         class="md:hidden border-t border-[#e7e4dc] dark:border-[#24231f] bg-[#f6f4ee]/95 dark:bg-[#111110]/95 backdrop-blur-md overflow-y-auto max-h-[calc(100vh-3.5rem)]"
       >
-        <nav class="flex flex-col px-4 py-3 gap-2">
+        <nav aria-label="Mobile menu" class="flex flex-col px-4 py-3 gap-2">
           <a href="${chatPath}" class="${messengerLinkClass}">Messenger</a>
           ${renderNavLinks(navLinks)}
           <a
@@ -181,13 +181,13 @@ const headerTemplate = (): TemplateResult =>
         <a href="${homePath}" class="flex items-center gap-2 shrink-0">
           <img
             src="/icon-alice.png"
-            alt="Alice&Bot"
+            alt=""
             class="w-8 h-8 object-contain"
           />
           <span class="font-bold tracking-tight text-[#181715] dark:text-[#f3f1ea] text-lg"
           >Alice&Bot</span>
         </a>
-        <nav class="hidden md:flex items-center gap-6">
+        <nav aria-label="Primary" class="hidden md:flex items-center gap-6">
           ${renderNavLinks(navLinks)}
         </nav>
         <div class="flex items-center gap-1">

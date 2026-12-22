@@ -36,12 +36,15 @@ const renderNavItem = ({ id, label }: { id: string; label: string }) =>
 
 const navSidebar = () =>
   html`
-    <nav class="w-60 shrink-0 hidden lg:block">
+    <nav
+      aria-label="Documentation contents"
+      class="w-60 shrink-0 hidden lg:block"
+    >
       <div
         class="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto bg-white dark:bg-[#151513] rounded-2xl border border-[#e7e4dc] dark:border-[#252420] shadow-[0_1px_2px_rgba(24,23,21,0.04)] p-4"
       >
         <p
-          class="text-[11px] font-mono uppercase tracking-wider text-[#8c867c] mb-3 px-2.5"
+          class="text-[11px] font-mono uppercase tracking-wider text-[#5c5851] dark:text-[#9c968c] mb-3 px-2.5"
         >
           Contents
         </p>

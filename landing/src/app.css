@@ -70,7 +70,7 @@
   .hljs-string,
   .hljs-regexp,
   .hljs-addition {
-    color: #50a14f;
+    color: #2b7029;
   }
   .hljs-number,
   .hljs-doctag {
@@ -79,21 +79,21 @@
   .hljs-function,
   .hljs-title.function_,
   .hljs-class {
-    color: #4078f2;
+    color: #2558c4;
   }
   .hljs-variable,
   .hljs-template-variable,
   .hljs-selector-id,
   .hljs-selector-class {
-    color: #e45649;
+    color: #c03227;
   }
   .hljs-comment,
   .hljs-deletion {
-    color: #a0a1a7;
+    color: #5e6066;
   }
   .hljs-operator,
   .hljs-tag {
-    color: #0184bc;
+    color: #016a99;
   }
   .hljs-punctuation,
   .hljs-params,
@@ -101,20 +101,20 @@
     color: #383a42;
   }
   .hljs-property {
-    color: #e45649;
+    color: #c03227;
   }
   .hljs-built_in,
   .hljs-builtin-name {
-    color: #c18401;
+    color: #8d5e00;
   }
   .hljs-title {
-    color: #4078f2;
+    color: #2558c4;
   }
   .hljs-meta {
     color: #a626a4;
   }
   .hljs-tag .hljs-name {
-    color: #e45649;
+    color: #c03227;
   }
   .hljs-tag .hljs-attr {
     color: #986801;

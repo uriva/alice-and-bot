@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: deno task build-landing && rm -f landing/dist/404.html
+      - run: deno task build-landing
       - run: npx --yes wrangler pages deploy landing/dist --project-name alice-and-bot-web --branch main
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

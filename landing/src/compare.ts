@@ -246,18 +246,27 @@ export const compare = (): TemplateResult => {
           <table class="w-full text-left border-collapse text-sm min-w-[780px]">
             <thead>
               <tr
-                class="bg-[#faf9f5] dark:bg-[#191815] text-[#78736a] dark:text-[#8c867c]"
+                class="bg-[#faf9f5] dark:bg-[#191815] text-[#5c5851] dark:text-[#9c968c]"
               >
-                <th class="py-3.5 px-4 font-medium">Dimension</th>
+                <th scope="col" class="py-3.5 px-4 font-medium">Dimension</th>
                 <th
+                  scope="col"
                   class="py-3.5 px-4 font-bold text-[#181715] dark:text-[#f3f1ea] bg-[#f2efe8] dark:bg-[#21201c]"
                 >
                   Alice&Bot
                 </th>
-                <th class="py-3.5 px-4 font-medium">WhatsApp Business</th>
-                <th class="py-3.5 px-4 font-medium">Telegram Bots</th>
-                <th class="py-3.5 px-4 font-medium">Slack / Discord</th>
-                <th class="py-3.5 px-4 font-medium">Custom WebSockets</th>
+                <th scope="col" class="py-3.5 px-4 font-medium">
+                  WhatsApp Business
+                </th>
+                <th scope="col" class="py-3.5 px-4 font-medium">
+                  Telegram Bots
+                </th>
+                <th scope="col" class="py-3.5 px-4 font-medium">
+                  Slack / Discord
+                </th>
+                <th scope="col" class="py-3.5 px-4 font-medium">
+                  Custom WebSockets
+                </th>
               </tr>
             </thead>
             <tbody>
