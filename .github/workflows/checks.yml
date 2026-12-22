@@ -23,17 +23,14 @@ jobs:
       # its time budget for no extra signal on plain unit-level regressions.
       # landing/build.test.ts is also skipped because it reads the HTML emitted
       # by `deno task build-landing`, i.e. it needs a full Vite build first.
-      # InstantDB integration tests need the project admin token and a live database.
-      # Locally they skip themselves when INSTANT_ADMIN_TOKEN is missing; on the
-      # runner the token comes from Actions secrets and they must all run, so a
-      # missing token fails the job instead of quietly dropping 38 tests.
+      # Database tests run against an isolated in-memory mock DB via dbTest /
+      # withTestEnv. Deny network access to production InstantDB and the live
+      # API so no test can silently read or write production data.
       - name: Unit tests
-        env:
-          INSTANT_ADMIN_TOKEN: ${{ secrets.INSTANT_ADMIN_TOKEN }}
-        run: deno test -A backend canvas landing lit protocol widget --ignore='**/build.test.ts'
+        run: deno test -A --deny-net=db.aliceandbot.com,api.aliceandbot.com backend canvas landing lit protocol widget --ignore='**/build.test.ts'
       - name: Bridge tests
         working-directory: bridge
-        run: deno test -A main_test.ts
+        run: deno test -A --deny-net=db.aliceandbot.com,api.aliceandbot.com main_test.ts
       - name: MCP server tests
         working-directory: mcp
-        run: deno test -A mcp.test.ts
+        run: deno test -A --deny-net=db.aliceandbot.com,api.aliceandbot.com mcp.test.ts

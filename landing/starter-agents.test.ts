@@ -1,5 +1,4 @@
 import { assert, assertEquals } from "@std/assert";
-import { getProfile, resolveHandle } from "../protocol/src/clientApi.ts";
 import {
   fetchStarterAgentAvatars,
   inviteContextLabel,
@@ -51,19 +50,33 @@ Deno.test("resolveStarterAgentAvatar prefers live profile avatar, falls back to 
   );
 });
 
-Deno.test("fetchStarterAgentAvatars resolves live Alice&Bot profile avatars", async () => {
+Deno.test("fetchStarterAgentAvatars resolves Alice&Bot profile avatars", async () => {
+  const keysByHandle: Record<string, string> = {
+    find_scene: "pk-find-scene",
+    prompt2bot: "pk-prompt2bot",
+    agent_fomo: "pk-agent-fomo",
+  };
+  const avatarsByKey: Record<string, string> = {
+    "pk-find-scene": "https://example.com/find-scene.png",
+    "pk-prompt2bot": "https://example.com/prompt2bot.png",
+  };
   const avatars = await fetchStarterAgentAvatars(starterAgents, {
-    resolveHandle,
-    getProfile,
+    resolveHandle: (handle) =>
+      Promise.resolve(
+        handle in keysByHandle
+          ? { publicSignKey: keysByHandle[handle] }
+          : { error: "no-such-handle" },
+      ),
+    getProfile: (publicSignKey) =>
+      Promise.resolve({
+        profile: publicSignKey in avatarsByKey
+          ? { avatar: avatarsByKey[publicSignKey] }
+          : null,
+      }),
   });
-  assert(
-    avatars.get("find_scene")?.startsWith("https://"),
-    "Expected live avatar for @find_scene",
-  );
-  assert(
-    avatars.get("prompt2bot")?.startsWith("https://"),
-    "Expected live avatar for @prompt2bot",
-  );
+  assertEquals(avatars.get("find_scene"), "https://example.com/find-scene.png");
+  assertEquals(avatars.get("prompt2bot"), "https://example.com/prompt2bot.png");
+  assertEquals(avatars.get("agent_fomo"), undefined);
 });
 
 Deno.test("inviteContextLabel formats known starter agents, handles, and friend invite keys", () => {

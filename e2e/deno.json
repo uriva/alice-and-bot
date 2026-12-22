@@ -10,6 +10,7 @@
     "@uri/gamla": "jsr:@uri/gamla@0.0.18",
     "@uri/silly-nlp": "jsr:@uri/silly-nlp@^0.2.16",
     "@uri/crypto-utils": "jsr:@uri/crypto-utils@^0.0.2",
+    "@uri/inject": "jsr:@uri/inject@^0.0.3",
     "buffer": "npm:buffer@6.0.3",
     "typed-api": "jsr:@uri/typed-api@0.0.16",
     "lit": "npm:lit@3.3.2",

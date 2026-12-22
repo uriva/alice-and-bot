@@ -1,4 +1,4 @@
-import { id, init as adminInit } from "@instantdb/admin";
+import { id } from "@instantdb/admin";
 import { dbTest } from "./dbTest.ts";
 import {
   assert,
@@ -9,12 +9,9 @@ import {
   assertRejects,
 } from "@std/assert";
 import rules from "../../instant.perms.ts";
-import schema from "../../instant.schema.ts";
 import {
   type Credentials,
   handleWebhookUpdate,
-  instantApiUri,
-  instantAppId,
   type InternalMessage,
   msgToStr,
   unwrapConversationKey,
@@ -61,6 +58,7 @@ import {
   generateUploadUrl,
   sanitizeUploadContentType,
 } from "./storage.ts";
+import { getActiveTestDb } from "./testDb.ts";
 
 const makeTestIdentity = async (
   name: string,
@@ -1096,23 +1094,10 @@ dbTest("mintInstantToken verifies auth, backfills instantEmail on legacy identit
   const expectedLegacyEmail = await instantEmailFromPublicSignKey(
     legacyUser.creds.publicSignKey,
   );
-  const transactBodies: string[] = [];
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (input, init) => {
-    const url = typeof input === "string"
-      ? input
-      : input instanceof URL
-      ? input.href
-      : input.url;
-    if (url.includes("/admin/transact") && typeof init?.body === "string") {
-      transactBodies.push(init.body);
-    }
-    return origFetch(input, init);
-  };
-  const minted = await endpoints.handlers.mintInstantToken(validSigned).finally(
-    () => {
-      globalThis.fetch = origFetch;
-    },
+  const startTransactBodies = getActiveTestDb().counts.transactBodies.length;
+  const minted = await endpoints.handlers.mintInstantToken(validSigned);
+  const transactBodies = getActiveTestDb().counts.transactBodies.slice(
+    startTransactBodies,
   );
   assert("token" in minted);
   assertEquals(minted.instantEmail, expectedLegacyEmail);
@@ -1136,11 +1121,7 @@ dbTest("mintInstantToken verifies auth, backfills instantEmail on legacy identit
   const verifiedUser = await auth.verifyToken(minted.token);
   assertEquals(verifiedUser.email, expectedLegacyEmail);
 
-  const userScopedDb = adminInit({
-    appId: instantAppId,
-    apiURI: instantApiUri,
-    schema,
-  }).asUser({
+  const userScopedDb = getActiveTestDb().asUser({
     token: minted.token,
   });
   const scopedResult = await userScopedDb.query({
