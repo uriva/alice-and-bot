@@ -1,4 +1,5 @@
 import { empty } from "@uri/gamla";
+import { context } from "@uri/inject";
 import webpush from "web-push";
 import type { PushSubscriptionJSON } from "../../instant.schema.ts";
 import type {
@@ -225,7 +226,13 @@ export const buildMessagePushPayloadJson = ({
     : JSON.stringify(baseCore);
 };
 
-export const getVapidPublicKey = () => Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
+const vapidPublicKeyContext = context(
+  () => Deno.env.get("VAPID_PUBLIC_KEY") ?? "",
+);
+
+export const injectVapidPublicKey = vapidPublicKeyContext.inject;
+
+export const getVapidPublicKey = () => vapidPublicKeyContext.access();
 export const vapidPublicKey = getVapidPublicKey();
 
 const vapidState = { lastConfigured: "" };

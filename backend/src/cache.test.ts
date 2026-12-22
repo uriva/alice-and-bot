@@ -16,6 +16,7 @@ import { issueNonceHelper } from "./auth.ts";
 import { clearBackendCaches, createTtlCache } from "./cache.ts";
 import { query, transact, tx } from "./db.ts";
 import { endpoints, handleRequest, setRequestWaitUntil } from "./main.ts";
+import { getActiveTestDb } from "./testDb.ts";
 
 type AdminCounts = {
   queries: number;
@@ -26,26 +27,19 @@ type AdminCounts = {
 const countAdminDbCalls = async <T>(
   fn: () => Promise<T>,
 ): Promise<{ result: T; counts: AdminCounts }> => {
-  const counts: AdminCounts = { queries: 0, transacts: 0, queryBodies: [] };
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (input, init) => {
-    const url = typeof input === "string"
-      ? input
-      : input instanceof URL
-      ? input.href
-      : input.url;
-    if (url.includes("/admin/query")) {
-      counts.queries += 1;
-      if (typeof init?.body === "string") counts.queryBodies.push(init.body);
-    } else if (url.includes("/admin/transact")) {
-      counts.transacts += 1;
-    }
-    return origFetch(input, init);
+  const { counts } = getActiveTestDb();
+  const startQueries = counts.queries;
+  const startTransacts = counts.transacts;
+  const startQueryBodiesLen = counts.queryBodies.length;
+  const result = await fn();
+  return {
+    result,
+    counts: {
+      queries: counts.queries - startQueries,
+      transacts: counts.transacts - startTransacts,
+      queryBodies: counts.queryBodies.slice(startQueryBodiesLen),
+    },
   };
-  const result = await fn().finally(() => {
-    globalThis.fetch = origFetch;
-  });
-  return { result, counts };
 };
 
 const makeTestIdentity = async (

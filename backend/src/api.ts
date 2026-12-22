@@ -1,5 +1,6 @@
 import type { User } from "@instantdb/core";
 import { hash } from "@uri/gamla";
+import { context } from "@uri/inject";
 import stringify from "safe-stable-stringify";
 import {
   apiClient as apiClientMaker,
@@ -612,10 +613,17 @@ export const backendApiSchema = {
   }),
 } as const;
 
-export const apiClient = apiClientMaker(
+const defaultApiClient = apiClientMaker(
   httpCommunication(serverBaseUrl),
   backendApiSchema,
 );
+
+const apiClientContext = context(defaultApiClient);
+
+export const injectApiClient = apiClientContext.inject;
+
+export const apiClient: typeof defaultApiClient = (req) =>
+  apiClientContext.access(req);
 
 export type BackendApiImpl = ApiImplementation<User, typeof backendApiSchema>;
 

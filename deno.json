@@ -21,6 +21,8 @@
     "@std/testing/time": "jsr:@std/testing@^1.0.17/time",
     "@uri/anomalisa": "jsr:@uri/anomalisa@^0.0.48",
     "@uri/crypto-utils": "jsr:@uri/crypto-utils@^0.0.2",
+    "@uri/inject": "jsr:@uri/inject@^0.0.3",
+    "@uri/instantdb-mock": "jsr:@uri/instantdb-mock@^0.1.1",
     "@deno/vite-plugin": "npm:@deno/vite-plugin@^1.0.5",
     "@google-cloud/storage": "npm:@google-cloud/storage@7.16.0",
     "@instantdb/admin": "npm:@instantdb/admin@1.0.65",

@@ -1,8 +1,7 @@
 // deno-lint-ignore-file no-explicit-any
-import "./instantCorePolyfill.ts";
-
 import { id } from "@instantdb/admin";
 import { init as coreInit } from "@instantdb/core";
+import { context } from "@uri/inject";
 import {
   instantApiUri,
   instantAppId,
@@ -11,6 +10,7 @@ import {
 import { verifyAuthToken } from "./auth.ts";
 import { getCachedConversation } from "./cache.ts";
 import { query, transact, tx } from "./db.ts";
+import { ensureInstantCorePolyfill } from "./instantCorePolyfill.ts";
 
 class DummyStorage {
   constructor(_appId: string, _storeName: string) {}
@@ -31,14 +31,43 @@ class DummyStorage {
   }
 }
 
-const coreDb = coreInit(
-  {
-    appId: instantAppId,
-    apiURI: instantApiUri,
-    websocketURI: instantWebsocketUri,
+type StreamTopicPayload = {
+  elementId: string;
+  text: string;
+  active: boolean;
+  authorId: string;
+  updatedAt: number;
+};
+
+const coreDbState: { instance: ReturnType<typeof coreInit> | null } = {
+  instance: null,
+};
+
+const getCoreDb = () => {
+  if (!coreDbState.instance) {
+    ensureInstantCorePolyfill();
+    coreDbState.instance = coreInit(
+      {
+        appId: instantAppId,
+        apiURI: instantApiUri,
+        websocketURI: instantWebsocketUri,
+      },
+      DummyStorage,
+    );
+  }
+  return coreDbState.instance;
+};
+
+const publishStreamTopicContext = context(
+  (conversationId: string, payload: StreamTopicPayload) => {
+    getCoreDb().joinRoom("conversations", conversationId).publishTopic(
+      "stream",
+      payload,
+    );
   },
-  DummyStorage,
 );
+
+export const injectPublishStreamTopic = publishStreamTopicContext.inject;
 
 export const maxUiUpdateTextLength = 32_768;
 const maxElementIdLength = 256;
@@ -157,8 +186,7 @@ export const handleUiUpdate = async (
     if (!conversationId) {
       return { error: "conversationId is required for stream", status: 400 };
     }
-    const room = coreDb.joinRoom("conversations", conversationId);
-    room.publishTopic("stream", {
+    publishStreamTopicContext.access(conversationId, {
       elementId,
       text: text ?? "",
       active: active ?? true,

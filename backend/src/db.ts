@@ -1,5 +1,6 @@
 import { init, type InstantAdminDatabase } from "@instantdb/admin";
 import { coerce, sleep } from "@uri/gamla";
+import { context } from "@uri/inject";
 import schema from "../../instant.schema.ts";
 import { instantApiUri, instantAppId } from "../../protocol/src/clientApi.ts";
 
@@ -97,9 +98,7 @@ const readAdminToken = (): string | undefined =>
 
 const resolveAdminToken = (): string => readAdminToken() || "dummy-admin-token";
 
-export const hasInstantAdminToken = (): boolean => Boolean(readAdminToken());
-
-export const getDb = (): Db => {
+const getProdDb = (): Db => {
   const token = coerce(resolveAdminToken());
   if (!dbCache.instance || token !== dbCache.token) {
     dbCache.token = token;
@@ -112,6 +111,12 @@ export const getDb = (): Db => {
   }
   return dbCache.instance;
 };
+
+const dbContext = context<() => Db>(getProdDb);
+
+export const injectDb = (db: Db) => dbContext.inject(() => db);
+
+export const getDb = (): Db => dbContext.access();
 
 const dummyDb: Db = init({
   appId: instantAppId,
@@ -144,4 +149,6 @@ export const query: Db["query"] = (q) =>
 export const transact: Db["transact"] = (chunks) =>
   withDefaultRetry(() => getDb().transact(chunks));
 
-export const tx: Db["tx"] = dummyDb.tx;
+export const tx: Db["tx"] = new Proxy(dummyDb.tx, {
+  get: (_target, prop) => Reflect.get(getDb().tx, prop),
+});

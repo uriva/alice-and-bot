@@ -23,8 +23,10 @@
 # Testing & Deployment
 
 - Always write a failing test that reproduces a bug before fixing it.
-- Call real APIs in behavioral tests instead of mocking, and avoid `try`/`catch`
-  in tests unless explicitly approved.
+- Tests must never touch the production InstantDB or live API
+  (`db.aliceandbot.com` / `api.aliceandbot.com`); run database tests against the
+  injected in-memory DB (`dbTest` / `withTestEnv`), and avoid `try`/`catch` in
+  tests unless explicitly approved.
 - Run only affected tests while iterating, then run the full test suite for
   final verification.
 - Backend deploys to Cloudflare Workers (`alice-and-bot`,
