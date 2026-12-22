@@ -25,9 +25,11 @@ export type CountedParticipant = {
   id: string;
   webhook?: string | null;
   kind?: string | null;
+  name?: string | null;
 };
 
 export type CountedConversation = {
+  title?: string | null;
   updatedAt?: number | null;
   participants: CountedParticipant[];
 };
@@ -59,14 +61,29 @@ export const isAgentParticipant = (participant: CountedParticipant): boolean =>
   participant.kind === "agent" ||
   (participant.kind !== "person" && Boolean(participant.webhook));
 
-// A conversation is real once more than one distinct party is in it, and it
-// involves an agent when at least one party is an agent.
-export const isRealConversation = (
-  conversation: CountedConversation,
-): boolean => distinctParticipantCount(conversation.participants) > 1;
+const syntheticTestParticipants = new Set(["ChoiceBot", "Customer"]);
 
 export const includesAgent = (conversation: CountedConversation): boolean =>
   conversation.participants.some(isAgentParticipant);
+
+export const isSyntheticTestConversation = (
+  conversation: CountedConversation,
+): boolean =>
+  conversation.title === "Shipping Choice" &&
+  !includesAgent(conversation) &&
+  conversation.participants.length > 0 &&
+  conversation.participants.every(({ name }) =>
+    Boolean(name && syntheticTestParticipants.has(name))
+  );
+
+// A conversation is real once more than one distinct party is in it, excluding
+// automated synthetic test runs, and it involves an agent when at least one
+// party is an agent.
+export const isRealConversation = (
+  conversation: CountedConversation,
+): boolean =>
+  distinctParticipantCount(conversation.participants) > 1 &&
+  !isSyntheticTestConversation(conversation);
 
 const distinctParticipants = (
   conversations: CountedConversation[],
@@ -190,15 +207,15 @@ const fetchConversationChunk = (
 ): Promise<{ conversations: CountedConversationWithId[] }> =>
   query({
     conversations: {
-      participants: { $: { fields: ["webhook", "kind"] } },
-      $: { where: { id: { $in: ids } }, fields: ["id"] },
+      participants: { $: { fields: ["webhook", "kind", "name"] } },
+      $: { where: { id: { $in: ids } }, fields: ["id", "title"] },
     },
   }).catch((err) => {
     if (!isMissingSchemaAttrError(err)) throw err;
     return query({
       conversations: {
-        participants: { $: { fields: ["webhook"] } },
-        $: { where: { id: { $in: ids } }, fields: ["id"] },
+        participants: { $: { fields: ["webhook", "name"] } },
+        $: { where: { id: { $in: ids } }, fields: ["id", "title"] },
       },
     });
   });

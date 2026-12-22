@@ -148,6 +148,68 @@ Deno.test("an empty week yields all-zero totals", () => {
   });
 });
 
+Deno.test(
+  "synthetic Shipping Choice test runs are excluded while real conversations are kept",
+  () => {
+    const syntheticRun = {
+      title: "Shipping Choice",
+      participants: [
+        { id: "choice-bot", name: "ChoiceBot" },
+        { id: "choice-customer", name: "Customer" },
+      ],
+    };
+    assertEquals(countConversations([syntheticRun]), {
+      conversations: 0,
+      conversationsWithAgent: 0,
+      people: 0,
+      agents: 0,
+    });
+    assertEquals(
+      countConversations([
+        syntheticRun,
+        {
+          title: "Real support chat",
+          participants: [
+            { id: "real-person", name: "Bob", kind: "person" },
+            { id: "real-agent", name: "Helper", kind: "agent" },
+          ],
+        },
+        {
+          title: "Shipping Choice",
+          participants: [
+            {
+              id: "webhook-agent",
+              name: "ChoiceBot",
+              webhook: "https://example.com/hook",
+            },
+            { id: "webhook-customer", name: "Customer" },
+          ],
+        },
+        {
+          title: "Shipping Choice",
+          participants: [
+            { id: "declared-agent", name: "ChoiceBot", kind: "agent" },
+            { id: "declared-customer", name: "Customer" },
+          ],
+        },
+        {
+          title: "Shipping Choice",
+          participants: [
+            { id: "alice-person", name: "Alice" },
+            { id: "alice-customer", name: "Customer" },
+          ],
+        },
+      ]),
+      {
+        conversations: 4,
+        conversationsWithAgent: 3,
+        people: 5,
+        agents: 3,
+      },
+    );
+  },
+);
+
 Deno.test("messages bucket by half-open week intervals and skip orphans", () => {
   const buckets = addMessagesToWeekBuckets(
     new Map(),
