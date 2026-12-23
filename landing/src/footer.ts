@@ -1,7 +1,9 @@
 import { html, type TemplateResult } from "lit";
 import {
+  chatPath,
   comparePath,
   docsPath,
+  homePath,
   manifestoPath,
   mcpGuidePath,
   privacyPath,
@@ -9,38 +11,155 @@ import {
   termsPath,
 } from "./paths.ts";
 
-const footerLinkClass =
-  "text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors";
+const footerLinkClass = "text-[#b8b2a7] hover:text-[#f3f1ea] transition-colors";
+
+const footerHeadingClass =
+  "text-xs font-semibold uppercase tracking-[0.14em] text-[#9c968c] mb-4";
 
 export const siteFooter = (): TemplateResult =>
   html`
     <footer
-      class="w-full border-t border-[#e5e1d6] dark:border-[#22211d] mt-12 py-10 bg-[#faf9f5]/70 dark:bg-[#111110]/80"
+      class="relative z-10 w-full bg-[#121210] text-[#f3f1ea] overflow-hidden"
     >
-      <div class="max-w-6xl mx-auto px-4 flex flex-col items-center gap-3">
-        <nav aria-label="Footer"
-          class="flex flex-wrap justify-center gap-6 text-sm">
-          <a href="${docsPath}" class="${footerLinkClass}">Docs</a>
-          <a href="${mcpGuidePath}" class="${footerLinkClass}">MCP</a>
-          <a href="${comparePath}" class="${footerLinkClass}">Compare</a>
-          <a href="${securityPath}" class="${footerLinkClass}">Security</a>
-          <a href="${manifestoPath}" class="${footerLinkClass}">Manifesto</a>
-          <a href="${privacyPath}" class="${footerLinkClass}">Privacy Policy</a>
-          <a href="${termsPath}" class="${footerLinkClass}">Terms of Service</a>
-          <a
-            href="https://github.com/uriva/alice-and-bot"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="${footerLinkClass}"
-          >GitHub</a>
-          <a
-            href="mailto:support@aliceandbot.com"
-            class="${footerLinkClass}"
-          >support@aliceandbot.com</a>
-        </nav>
-        <p class="text-xs text-[#5c5851] dark:text-[#9c968c]">
-          Open source · Self-hostable · End-to-end encrypted
-        </p>
+      <svg
+        viewBox="0 0 1440 36"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        class="ab-footer-ridge block w-full h-6 sm:h-9 text-[#f6f4ee] dark:text-[#0c0c0b] fill-current"
+      >
+        <path
+          d="M0,0 L1440,0 L1440,18 L1380,26 L1315,12 L1250,28 L1190,15 L1120,25 L1055,10 L990,27 L915,14 L850,24 L780,11 L715,29 L645,13 L580,24 L510,9 L445,27 L380,15 L310,25 L245,11 L180,26 L115,14 L55,24 L0,16 Z"
+        />
+      </svg>
+
+      <div class="max-w-7xl mx-auto px-5 sm:px-10 pt-14 pb-10 relative z-10">
+        <div class="grid md:grid-cols-12 gap-10 pb-12">
+          <div class="md:col-span-5 flex flex-col justify-between gap-6">
+            <div>
+              <a
+                href="${homePath}"
+                class="inline-flex items-center gap-2.5 mb-5"
+              >
+                <img
+                  src="/icon-alice.png"
+                  alt=""
+                  class="w-10 h-10 object-contain rounded-xl bg-white/10 p-1 ring-1 ring-white/15"
+                />
+                <span class="text-lg font-bold tracking-tight text-[#f3f1ea]"
+                >Alice&amp;Bot</span>
+              </a>
+              <p
+                class="ab-editorial text-2xl sm:text-3xl text-[#f3f1ea] leading-tight max-w-xs"
+              >
+                Open, post-quantum encrypted chat for agents and humans.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <a
+                href="${chatPath}"
+                class="ab-glow-pill inline-flex items-center justify-center whitespace-nowrap gap-2 px-5 py-2.5 rounded-full text-sm font-semibold"
+              >
+                <span>Open Messenger</span>
+                <span aria-hidden="true">&rarr;</span>
+              </a>
+            </div>
+          </div>
+
+          <nav
+            aria-label="Footer"
+            class="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-8 text-sm"
+          >
+            <div>
+              <h3 class="${footerHeadingClass}">Product</h3>
+              <ul class="space-y-2.5">
+                <li>
+                  <a href="${chatPath}" class="${footerLinkClass}">Messenger</a>
+                </li>
+                <li>
+                  <a href="${docsPath}" class="${footerLinkClass}">Docs</a>
+                </li>
+                <li>
+                  <a href="${mcpGuidePath}" class="${footerLinkClass}">MCP</a>
+                </li>
+                <li>
+                  <a href="${comparePath}" class="${footerLinkClass}"
+                  >Compare</a>
+                </li>
+              </ul>
+            </div>
+
+            <div>
+              <h3 class="${footerHeadingClass}">Protocol</h3>
+              <ul class="space-y-2.5">
+                <li>
+                  <a href="${securityPath}" class="${footerLinkClass}"
+                  >Security</a>
+                </li>
+                <li>
+                  <a href="${manifestoPath}" class="${footerLinkClass}"
+                  >Manifesto</a>
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/uriva/alice-and-bot"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="${footerLinkClass}"
+                  >GitHub</a>
+                </li>
+                <li>
+                  <a
+                    href="https://discord.gg/xkGMFH9RAz"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="${footerLinkClass}"
+                  >Discord</a>
+                </li>
+              </ul>
+            </div>
+
+            <div>
+              <h3 class="${footerHeadingClass}">Legal</h3>
+              <ul class="space-y-2.5">
+                <li>
+                  <a href="${privacyPath}" class="${footerLinkClass}"
+                  >Privacy Policy</a>
+                </li>
+                <li>
+                  <a href="${termsPath}" class="${footerLinkClass}"
+                  >Terms of Service</a>
+                </li>
+                <li>
+                  <a
+                    href="mailto:support@aliceandbot.com"
+                    class="${footerLinkClass}"
+                  >support@aliceandbot.com</a>
+                </li>
+              </ul>
+            </div>
+          </nav>
+        </div>
+
+        <div
+          class="text-center text-xs text-[#9c968c] pt-4 border-t border-white/10"
+        >
+          Open source · Self-hostable · Post-quantum end-to-end encrypted
+        </div>
+      </div>
+
+      <div
+        aria-hidden="true"
+        class="relative h-32 sm:h-48 overflow-hidden flex items-end justify-center pointer-events-none select-none"
+      >
+        <div class="ab-halftone absolute inset-0 opacity-45"></div>
+        <div
+          class="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#39587f]/55 via-[#39587f]/18 to-transparent"
+        ></div>
+        <span
+          class="ab-footer-mark relative z-10 text-[clamp(4.2rem,16vw,13.5rem)] text-white/[0.11] tracking-tight translate-y-3 whitespace-nowrap"
+        >
+          ALICE&amp;BOT
+        </span>
       </div>
     </footer>
   `;

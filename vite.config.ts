@@ -234,9 +234,17 @@ const buildServiceWorker = (): Plugin => ({
   },
 });
 
+const pinnedPqHybrid = resolve(
+  __dirname,
+  "node_modules/.deno/@noble+post-quantum@0.5.4/node_modules/@noble/post-quantum/hybrid.js",
+);
+
 export default defineConfig({
   root: "./landing",
   server: { port: 3000, allowedHosts: true },
+  resolve: existsSync(pinnedPqHybrid)
+    ? { alias: { "@noble/post-quantum/hybrid.js": pinnedPqHybrid } }
+    : undefined,
   plugins: [buildServiceWorker(), deno(), tailwindcss(), spaFallback()],
   build: { sourcemap: true, outDir: resolve(__dirname, "landing/dist") },
 });
