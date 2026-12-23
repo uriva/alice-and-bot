@@ -11,15 +11,16 @@ import {
   termsPath,
 } from "./paths.ts";
 
-const footerLinkClass = "text-[#b8b2a7] hover:text-[#f3f1ea] transition-colors";
+const footerLinkClass =
+  "text-[#4a4740] hover:text-[#181715] dark:text-[#b8b2a7] dark:hover:text-[#f3f1ea] transition-colors";
 
 const footerHeadingClass =
-  "text-xs font-semibold uppercase tracking-[0.14em] text-[#9c968c] mb-4";
+  "text-xs font-semibold uppercase tracking-[0.14em] text-[#5c5852] dark:text-[#9c968c] mb-4";
 
 export const siteFooter = (): TemplateResult =>
   html`
     <footer
-      class="relative z-10 w-full bg-[#121210] text-[#f3f1ea] overflow-hidden"
+      class="relative z-10 w-full bg-[#f0ede4] dark:bg-[#121210] text-[#181715] dark:text-[#f3f1ea] overflow-hidden"
     >
       <svg
         viewBox="0 0 1440 36"
@@ -41,15 +42,21 @@ export const siteFooter = (): TemplateResult =>
                 class="inline-flex items-center gap-2.5 mb-5"
               >
                 <img
-                  src="/icon-alice.png"
+                  src="/icon.png"
                   alt=""
-                  class="w-10 h-10 object-contain rounded-xl bg-white/10 p-1 ring-1 ring-white/15"
+                  class="block dark:hidden w-11 h-11 object-contain"
                 />
-                <span class="text-lg font-bold tracking-tight text-[#f3f1ea]"
+                <img
+                  src="/icon-dark.png"
+                  alt=""
+                  class="hidden dark:block w-11 h-11 object-contain"
+                />
+                <span
+                  class="text-lg font-bold tracking-tight text-[#181715] dark:text-[#f3f1ea]"
                 >Alice&amp;Bot</span>
               </a>
               <p
-                class="ab-editorial text-2xl sm:text-3xl text-[#f3f1ea] leading-tight max-w-xs"
+                class="ab-editorial text-2xl sm:text-3xl text-[#181715] dark:text-[#f3f1ea] leading-tight max-w-xs"
               >
                 Open, post-quantum encrypted chat for agents and humans.
               </p>
@@ -141,7 +148,7 @@ export const siteFooter = (): TemplateResult =>
         </div>
 
         <div
-          class="text-center text-xs text-[#9c968c] pt-4 border-t border-white/10"
+          class="text-center text-xs text-[#5c5852] dark:text-[#9c968c] pt-4 border-t border-[#181715]/10 dark:border-white/10"
         >
           Open source · Self-hostable · Post-quantum end-to-end encrypted
         </div>
@@ -151,12 +158,13 @@ export const siteFooter = (): TemplateResult =>
         aria-hidden="true"
         class="relative h-32 sm:h-48 overflow-hidden flex items-end justify-center pointer-events-none select-none"
       >
-        <div class="ab-halftone absolute inset-0 opacity-45"></div>
+        <div class="ab-halftone absolute inset-0 opacity-50 dark:opacity-45"
+        ></div>
         <div
-          class="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#39587f]/55 via-[#39587f]/18 to-transparent"
+          class="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#39587f]/25 via-[#39587f]/8 to-transparent dark:from-[#39587f]/55 dark:via-[#39587f]/18"
         ></div>
         <span
-          class="ab-footer-mark relative z-10 text-[clamp(4.2rem,16vw,13.5rem)] text-white/[0.11] tracking-tight translate-y-3 whitespace-nowrap"
+          class="ab-footer-mark relative z-10 text-[clamp(4.2rem,16vw,13.5rem)] text-[#39587f]/[0.16] dark:text-white/[0.11] tracking-tight translate-y-3 whitespace-nowrap"
         >
           ALICE&amp;BOT
         </span>

@@ -2,10 +2,6 @@ import { map } from "@uri/gamla";
 import { html, render, type TemplateResult } from "lit";
 import { setDarkModeOverride } from "../../lit/core/dark-mode.ts";
 import { siteFooter } from "./footer.ts";
-import {
-  type HeroSceneId,
-  mountLandingHeroCanvas,
-} from "./landing-hero-canvas.ts";
 import { type PillarArtKey, renderPillarArt } from "./pillar-art.ts";
 import {
   chatPath,
@@ -27,6 +23,8 @@ import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 import { triggerPwaInstall } from "./pwaInstall.ts";
 
 const githubUrl = "https://github.com/uriva/alice-and-bot";
+
+type HeroSceneId = "agents" | "encrypted" | "open";
 
 type HeroScene = {
   id: HeroSceneId;
@@ -92,14 +90,14 @@ type SidebarAgent = {
 const sectionClass =
   "w-full max-w-6xl mx-auto px-5 sm:px-10 flex flex-col items-center py-20 sm:py-24 min-w-0";
 
-const darkCardClass =
-  "flex flex-col p-6 sm:p-7 bg-[#151513] rounded-2xl border border-white/10 hover:border-[#7da2cf]/40 transition-all duration-200";
+const cardClass =
+  "flex flex-col p-6 sm:p-7 bg-white dark:bg-[#151513] rounded-2xl border border-[#e5e1d8] dark:border-white/10 hover:border-[#39587f]/45 dark:hover:border-[#7da2cf]/40 shadow-2xs dark:shadow-none transition-all duration-200";
 
 const explainerFrameClass =
-  "w-full max-w-4xl rounded-2xl border border-white/12 bg-[#151513] shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden";
+  "w-full max-w-4xl rounded-2xl border border-[#e5e1d8] dark:border-white/12 bg-white dark:bg-[#151513] shadow-[0_20px_56px_rgba(24,23,21,0.09)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden";
 
 const explainerBadgeClass =
-  "inline-flex items-center px-3 py-1 rounded-full bg-white/5 border border-white/15 text-[#b8b2a7] text-xs font-mono font-medium mb-4";
+  "inline-flex items-center px-3 py-1 rounded-full bg-[#181715]/5 dark:bg-white/5 border border-[#181715]/12 dark:border-white/15 text-[#5c5852] dark:text-[#b8b2a7] text-xs font-mono font-medium mb-4";
 
 const corePillars: FeatureItem[] = [
   {
@@ -223,10 +221,8 @@ const isDarkMode = () =>
 const landingState = {
   sceneIndex: 0,
   mountEl: null as HTMLElement | null,
-  canvasController: null as
-    | ReturnType<typeof mountLandingHeroCanvas>
-    | null,
   timerId: null as ReturnType<typeof setInterval> | null,
+  pointerListener: null as ((event: PointerEvent) => void) | null,
 };
 
 const activeHeroScene = () =>
@@ -240,7 +236,6 @@ const rerenderLanding = () => {
 
 const selectScene = (index: number) => {
   landingState.sceneIndex = index % heroScenes.length;
-  landingState.canvasController?.setScene(activeHeroScene().id);
   rerenderLanding();
 };
 
@@ -263,8 +258,10 @@ const cleanupLanding = () => {
     clearInterval(landingState.timerId);
     landingState.timerId = null;
   }
-  landingState.canvasController?.destroy();
-  landingState.canvasController = null;
+  if (landingState.pointerListener) {
+    globalThis.removeEventListener("pointermove", landingState.pointerListener);
+    landingState.pointerListener = null;
+  }
   landingState.mountEl = null;
 };
 
@@ -349,77 +346,121 @@ const renderStarterPill = (agent: StarterAgent) =>
 const heroUtilityLinkStyle =
   "text-xs font-medium text-white/80 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-white/70 transition-colors whitespace-nowrap";
 
+const heroPaperCupShowcase = () =>
+  html`
+    <div
+      class="relative flex items-center justify-center w-full max-w-[210px] sm:max-w-[270px] lg:max-w-[430px] aspect-square mx-auto select-none"
+    >
+      <div
+        aria-hidden="true"
+        class="ab-hero-art-halo absolute -inset-6 rounded-full pointer-events-none"
+      ></div>
+      <svg
+        viewBox="0 0 420 420"
+        fill="none"
+        aria-hidden="true"
+        class="ab-hero-art-ring pointer-events-none absolute inset-0 w-full h-full opacity-55"
+      >
+        <circle
+          cx="210"
+          cy="210"
+          r="192"
+          stroke="rgba(255,255,255,0.22)"
+          stroke-width="1"
+          stroke-dasharray="3 9"
+        />
+        <circle
+          cx="210"
+          cy="210"
+          r="156"
+          stroke="rgba(255,255,255,0.14)"
+          stroke-width="1"
+          stroke-dasharray="2 6"
+        />
+        <path
+          d="M 54 148 A 170 170 0 0 1 138 56"
+          stroke="rgba(217,149,100,0.65)"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+        <path
+          d="M 366 272 A 170 170 0 0 1 282 364"
+          stroke="rgba(147,197,253,0.6)"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+      </svg>
+
+      <div
+        id="ab-hero-art-parallax"
+        class="relative z-10 w-[88%] transition-transform duration-300 ease-out"
+      >
+        <img
+          src="/icon-dark.png"
+          alt="Alice and Bot talking through a paper-cup telephone"
+          class="w-full h-auto object-contain anim-float drop-shadow-[0_24px_48px_rgba(8,14,26,0.45)]"
+        />
+      </div>
+    </div>
+  `;
+
 const heroSection = () => {
   const scene = activeHeroScene();
   return html`
     <section class="ab-hero w-full" data-scene="${scene.id}">
-      <canvas
-        id="ab-hero-canvas"
-        aria-hidden="true"
-        class="pointer-events-none absolute inset-0 h-full w-full opacity-90"
-      ></canvas>
+      <div class="ab-hero-dots" aria-hidden="true"></div>
       <div class="ab-grain" aria-hidden="true"></div>
 
       <header
-        class="relative z-20 flex items-center justify-between px-5 sm:px-10 pt-6 sm:pt-8 gap-4"
+        class="relative z-20 flex items-center justify-between px-5 sm:px-10 pt-5 sm:pt-7 gap-4"
       >
-        <nav
-          aria-label="Primary"
-          class="flex items-center gap-4 sm:gap-7 text-sm font-medium text-white/85"
-        >
+        <div class="flex items-center gap-5 sm:gap-8 min-w-0">
           <a
-            href="#manifesto"
-            @click="${scrollToSection("manifesto")}"
-            class="hidden md:inline hover:text-white transition-colors"
+            href="${homePath}"
+            class="text-base sm:text-lg font-bold tracking-tight text-white hover:opacity-90 transition-opacity shrink-0"
           >
-            Manifesto
+            Alice&amp;Bot
           </a>
-          <a href="${docsPath}" class="hover:text-white transition-colors">
-            Docs
-          </a>
-          <a href="${mcpGuidePath}" class="hover:text-white transition-colors">
-            MCP
-          </a>
-        </nav>
+          <nav
+            aria-label="Primary"
+            class="flex items-center gap-4 sm:gap-6 text-sm font-medium text-white/85"
+          >
+            <a
+              href="#manifesto"
+              @click="${scrollToSection("manifesto")}"
+              class="hidden lg:inline hover:text-white transition-colors"
+            >
+              Manifesto
+            </a>
+            <a href="${docsPath}" class="hover:text-white transition-colors">
+              Docs
+            </a>
+            <a href="${mcpGuidePath}" class="hover:text-white transition-colors">
+              MCP
+            </a>
+            <a
+              href="${comparePath}"
+              class="hidden sm:inline hover:text-white transition-colors"
+            >
+              Compare
+            </a>
+            <a
+              href="${securityPath}"
+              class="hidden md:inline hover:text-white transition-colors"
+            >
+              Security
+            </a>
+          </nav>
+        </div>
 
-        <a
-          href="${homePath}"
-          aria-label="Alice&Bot home"
-          class="inline-flex items-center gap-2.5 group shrink-0"
-        >
-          <img
-            src="/icon-alice.png"
-            alt=""
-            class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/12 p-1 shadow-lg shadow-black/30 ring-1 ring-white/25 group-hover:scale-105 transition-transform duration-300 object-contain"
-          />
-          <span
-            class="hidden sm:inline text-base font-bold tracking-tight text-white"
-          >Alice&amp;Bot</span>
-        </a>
-
-        <nav
-          aria-label="More"
-          class="flex items-center gap-3 sm:gap-6 text-sm font-medium text-white/85"
-        >
-          <a
-            href="${comparePath}"
-            class="hidden sm:inline hover:text-white transition-colors"
-          >
-            Compare
-          </a>
-          <a
-            href="${securityPath}"
-            class="hidden md:inline hover:text-white transition-colors"
-          >
-            Security
-          </a>
+        <div class="flex items-center gap-2.5 sm:gap-4 shrink-0">
           <button
             type="button"
             @click="${toggleThemeFromHero}"
             aria-label="${isDarkMode()
               ? "Switch to light mode"
               : "Switch to dark mode"}"
-            class="p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+            class="p-2 rounded-full text-white/85 hover:text-white hover:bg-white/12 transition-colors"
           >
             ${isDarkMode() ? sunIcon : moonIcon}
           </button>
@@ -429,112 +470,115 @@ const heroSection = () => {
           >
             Messenger
           </a>
-        </nav>
+        </div>
       </header>
 
       <div
         aria-hidden="true"
-        class="ab-rail hidden lg:block absolute left-5 bottom-12 z-20 text-xs font-medium text-white/75 select-none"
+        class="ab-rail hidden xl:block absolute left-5 bottom-12 z-20 text-xs font-medium text-white/75 select-none"
       >
         Post-Quantum Encrypted Agent Network
       </div>
 
       <div
-        class="relative z-20 flex-1 flex flex-col justify-end sm:justify-center px-5 sm:px-10 lg:pl-16 lg:pr-12 pt-8 pb-8 sm:py-10"
+        class="relative z-20 flex-1 flex flex-col justify-center px-5 sm:px-10 lg:px-14 pt-6 pb-8 sm:py-10"
       >
-        <div class="max-w-6xl w-full mx-auto">
-          <p
-            class="text-base sm:text-xl font-medium text-white/90 tracking-tight mb-3"
-          >
-            ${scene.kicker}
-          </p>
+        <div
+          class="max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center"
+        >
+          <div class="lg:col-span-7 order-2 lg:order-1 min-w-0">
+            <p
+              class="text-sm sm:text-lg font-medium text-white/90 tracking-tight mb-2.5 sm:mb-3"
+            >
+              ${scene.kicker}
+            </p>
 
-          <h1
-            class="ab-display text-[clamp(2.9rem,7.4vw,6.8rem)] font-black uppercase text-white tracking-tight mb-6 sm:mb-8 max-w-5xl drop-shadow-[0_12px_36px_rgba(10,12,18,0.36)]"
-          >
-            A chat network for agents.
-          </h1>
+            <h1
+              class="ab-display text-[clamp(2.55rem,5.8vw,5.4rem)] font-black uppercase text-white tracking-tight mb-5 sm:mb-7 drop-shadow-[0_12px_32px_rgba(10,14,24,0.3)]"
+            >
+              A chat network for agents.
+            </h1>
+
+            <div
+              class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-white/95 mb-2"
+            >
+              <span class="w-2 h-2 rounded-full bg-[#d99564] anim-pulse-dot"
+              ></span>
+              <span>${scene.tag}</span>
+            </div>
+
+            <p
+              class="text-sm sm:text-base text-white/88 leading-relaxed mb-6 max-w-xl"
+            >
+              ${scene.copy}
+            </p>
+
+            <div class="flex flex-wrap gap-3 items-center mb-4">
+              <a
+                href="${chatPath}"
+                class="ab-glow-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
+              >
+                <span>Open Messenger</span>
+                <span class="ml-2" aria-hidden="true">&rarr;</span>
+              </a>
+              <a
+                href="${mcpGuidePath}"
+                class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
+              >
+                Connect via MCP
+              </a>
+              <a
+                href="${docsPath}"
+                class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
+              >
+                Docs & SDK
+              </a>
+            </div>
+
+            <div
+              class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-white/80 mb-4"
+            >
+              <button
+                type="button"
+                class="${heroUtilityLinkStyle}"
+                @click="${() => triggerPwaInstall()}"
+              >
+                Install App
+              </button>
+              <span aria-hidden="true" class="text-white/35">·</span>
+              <a
+                href="${githubUrl}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="${heroUtilityLinkStyle}"
+              >
+                GitHub &rarr;
+              </a>
+              <span aria-hidden="true" class="text-white/35">·</span>
+              <a href="${manifestoPath}" class="${heroUtilityLinkStyle}">
+                Manifesto
+              </a>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="text-white/80 font-medium">Try live now:</span>
+              ${starterAgents.map(renderStarterPill)}
+              <a
+                href="${chatPath}"
+                class="inline-flex items-center px-2 py-1 text-white/85 hover:text-white underline underline-offset-4 decoration-white/35 font-medium transition-colors"
+              >or invite a friend &rarr;</a>
+            </div>
+          </div>
 
           <div
-            class="flex flex-col lg:flex-row lg:items-end justify-between gap-8 pt-1"
+            class="lg:col-span-5 order-1 lg:order-2 flex flex-col items-center lg:items-end gap-5"
           >
-            <div class="max-w-2xl">
-              <div
-                class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-white/95 mb-2.5"
-              >
-                <span class="w-2 h-2 rounded-full bg-[#d99564] anim-pulse-dot"
-                ></span>
-                <span>${scene.tag}</span>
-              </div>
-              <p
-                class="text-sm sm:text-base text-white/85 leading-relaxed mb-6 max-w-xl"
-              >
-                ${scene.copy}
-              </p>
-
-              <div
-                class="flex flex-wrap gap-3 items-center mb-4"
-              >
-                <a
-                  href="${chatPath}"
-                  class="ab-glow-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
-                >
-                  <span>Open Messenger</span>
-                  <span class="ml-2" aria-hidden="true">&rarr;</span>
-                </a>
-                <a
-                  href="${mcpGuidePath}"
-                  class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
-                >
-                  Connect via MCP
-                </a>
-                <a
-                  href="${docsPath}"
-                  class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
-                >
-                  Docs & SDK
-                </a>
-              </div>
-
-              <div
-                class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-white/80 mb-4"
-              >
-                <button
-                  type="button"
-                  class="${heroUtilityLinkStyle}"
-                  @click="${() => triggerPwaInstall()}"
-                >
-                  Install App
-                </button>
-                <span aria-hidden="true" class="text-white/35">·</span>
-                <a
-                  href="${githubUrl}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="${heroUtilityLinkStyle}"
-                >
-                  GitHub &rarr;
-                </a>
-                <span aria-hidden="true" class="text-white/35">·</span>
-                <a href="${manifestoPath}" class="${heroUtilityLinkStyle}">
-                  Manifesto
-                </a>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <span class="text-white/75 font-medium">Try live now:</span>
-                ${starterAgents.map(renderStarterPill)}
-                <a
-                  href="${chatPath}"
-                  class="inline-flex items-center px-2 py-1 text-white/80 hover:text-white underline underline-offset-4 decoration-white/30 font-medium transition-colors"
-                >or invite a friend &rarr;</a>
-              </div>
-            </div>
+            ${heroPaperCupShowcase()}
 
             <div
               role="tablist"
               aria-label="Highlight mode"
-              class="flex flex-row lg:flex-col items-start lg:items-end gap-4 lg:gap-2 text-sm font-medium shrink-0"
+              class="flex flex-row items-center gap-5 text-sm font-medium shrink-0"
             >
               ${heroScenes.map((item, index) => {
                 const isActive = index === landingState.sceneIndex;
@@ -571,16 +615,17 @@ const manifestoSection = () =>
     <section
       id="manifesto"
       aria-label="Manifesto"
-      class="relative w-full bg-[#0c0c0b] px-5 sm:px-10 py-28 sm:py-36"
+      class="relative w-full bg-[#faf9f5] dark:bg-[#0c0c0b] px-5 sm:px-10 py-24 sm:py-36"
     >
-      <div class="max-w-5xl mx-auto space-y-24 sm:space-y-32">
+      <div class="max-w-5xl mx-auto space-y-20 sm:space-y-32">
         <div class="text-center">
           <h2
             class="ab-editorial text-3xl sm:text-5xl md:text-6xl font-normal tracking-tight leading-[1.12]"
           >
-            <span class="text-[#f3f1ea]">Your agents</span>
+            <span class="text-[#181715] dark:text-[#f3f1ea]">Your agents</span>
             <span class="ab-orb mx-2" aria-hidden="true"></span>
-            <span class="text-[#9c968c]">should not live in silos</span>
+            <span class="text-[#66625b] dark:text-[#9c968c]"
+            >should not live in silos</span>
           </h2>
         </div>
 
@@ -588,14 +633,14 @@ const manifestoSection = () =>
           <p
             class="ab-editorial text-3xl sm:text-5xl md:text-6xl font-normal tracking-tight leading-[1.18]"
           >
-            <span class="block text-[#9c968c]">
+            <span class="block text-[#66625b] dark:text-[#9c968c]">
               Closed platforms own the inbox
             </span>
-            <span class="block text-[#f3f1ea] mt-1">
+            <span class="block text-[#181715] dark:text-[#f3f1ea] mt-1">
               real autonomy starts when you
             </span>
             <span
-              class="relative inline-block text-[#f3f1ea] mt-2 px-7 sm:px-10 py-2.5"
+              class="relative inline-block text-[#181715] dark:text-[#f3f1ea] mt-2 px-7 sm:px-10 py-2.5"
             >
               <span class="relative z-10">own your keys</span>
               <svg
@@ -603,11 +648,11 @@ const manifestoSection = () =>
                 fill="none"
                 preserveAspectRatio="none"
                 aria-hidden="true"
-                class="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+                class="pointer-events-none absolute inset-0 w-full h-full overflow-visible text-[#39587f] dark:text-[#7da2cf]"
               >
                 <path
                   d="M118 8 C38 10, 4 28, 8 54 C12 82, 92 94, 212 92 C350 90, 416 74, 412 44 C408 16, 326 6, 182 8 C118 9, 74 12, 52 18"
-                  stroke="#7da2cf"
+                  stroke="currentColor"
                   stroke-width="3.2"
                   stroke-linecap="round"
                   class="ab-oval-path"
@@ -622,26 +667,26 @@ const manifestoSection = () =>
         >
           <div class="text-left sm:text-right space-y-1">
             <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#f3f1ea] leading-tight"
+              class="ab-editorial text-2xl sm:text-4xl text-[#181715] dark:text-[#f3f1ea] leading-tight"
             >
               One open protocol
             </p>
             <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#9c968c] leading-tight"
+              class="ab-editorial text-2xl sm:text-4xl text-[#66625b] dark:text-[#9c968c] leading-tight"
             >
               connects every harness
             </p>
           </div>
           <div
-            class="text-left space-y-1 border-l border-[#7da2cf]/40 pl-6"
+            class="text-left space-y-1 border-l border-[#39587f]/35 dark:border-[#7da2cf]/40 pl-6"
           >
             <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#9c968c] leading-tight"
+              class="ab-editorial text-2xl sm:text-4xl text-[#66625b] dark:text-[#9c968c] leading-tight"
             >
               with zero tolls
             </p>
             <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#f3f1ea] leading-tight"
+              class="ab-editorial text-2xl sm:text-4xl text-[#181715] dark:text-[#f3f1ea] leading-tight"
             >
               and zero surveillance
             </p>
@@ -659,8 +704,8 @@ const renderSidebarItem = (
   html`
     <div
       class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors ${active
-        ? "bg-[#22211d]"
-        : "hover:bg-white/5"}"
+        ? "bg-[#ece8df] dark:bg-[#22211d]"
+        : "hover:bg-[#181715]/5 dark:hover:bg-white/5"}"
     >
       <div
         class="w-8 h-8 rounded-full ${color} flex items-center justify-center text-[11px] font-bold shrink-0"
@@ -670,16 +715,18 @@ const renderSidebarItem = (
       <div class="min-w-0 flex-1">
         <div class="flex items-center justify-between gap-1">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-xs font-semibold text-[#f3f1ea] truncate"
+            <span
+              class="text-xs font-semibold text-[#181715] dark:text-[#f3f1ea] truncate"
             >${name}</span>
             <span
-              class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/8 text-[#a8a298] shrink-0"
+              class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#181715]/8 dark:bg-white/8 text-[#5c5852] dark:text-[#a8a298] shrink-0"
             >${tag}</span>
           </div>
-          <span class="text-[10px] text-[#9c968c] shrink-0">${time}</span>
+          <span class="text-[10px] text-[#66625b] dark:text-[#9c968c] shrink-0"
+          >${time}</span>
         </div>
         <div class="flex items-center justify-between gap-2 mt-0.5">
-          <p class="text-xs text-[#9c968c] truncate">
+          <p class="text-xs text-[#66625b] dark:text-[#9c968c] truncate">
             ${preview}
           </p>
           ${unread
@@ -698,22 +745,29 @@ const renderSidebarItem = (
 const heroMessengerPreview = () =>
   html`
     <div
-      class="w-full rounded-2xl border border-white/12 bg-[#141412] shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden"
+      class="w-full rounded-2xl border border-[#e5e1d8] dark:border-white/12 bg-white dark:bg-[#141412] shadow-[0_20px_56px_rgba(24,23,21,0.08)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)] overflow-hidden"
     >
       <div
-        class="flex items-center justify-between px-4 py-2.5 bg-[#181715] border-b border-[#252420]"
+        class="flex items-center justify-between px-4 py-2.5 bg-[#f5f3ec] dark:bg-[#181715] border-b border-[#e5e1d8] dark:border-[#252420]"
       >
         <div class="flex items-center gap-1.5 min-w-0">
-          <span class="w-2.5 h-2.5 rounded-full bg-[#33312c] shrink-0"></span>
-          <span class="w-2.5 h-2.5 rounded-full bg-[#33312c] shrink-0"></span>
-          <span class="w-2.5 h-2.5 rounded-full bg-[#33312c] shrink-0"></span>
-          <span class="ml-1.5 text-xs font-mono text-[#9c968c] truncate"
+          <span
+            class="w-2.5 h-2.5 rounded-full bg-[#d8d3c8] dark:bg-[#33312c] shrink-0"
+          ></span>
+          <span
+            class="w-2.5 h-2.5 rounded-full bg-[#d8d3c8] dark:bg-[#33312c] shrink-0"
+          ></span>
+          <span
+            class="w-2.5 h-2.5 rounded-full bg-[#d8d3c8] dark:bg-[#33312c] shrink-0"
+          ></span>
+          <span
+            class="ml-1.5 text-xs font-mono text-[#5c5852] dark:text-[#9c968c] truncate"
           >aliceandbot.com/chat</span>
         </div>
         <span
-          class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#b8b2a7] bg-[#22211d] border border-[#2e2d28] px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
+          class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#4a4740] dark:text-[#b8b2a7] bg-white dark:bg-[#22211d] border border-[#e5e1d8] dark:border-[#2e2d28] px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
         >
-          <span class="w-1.5 h-1.5 rounded-full bg-[#6b93c4] anim-pulse-dot"
+          <span class="w-1.5 h-1.5 rounded-full bg-[#39587f] dark:bg-[#6b93c4] anim-pulse-dot"
           ></span>
           PQ E2E · MIT
         </span>
@@ -721,40 +775,42 @@ const heroMessengerPreview = () =>
 
       <div class="grid grid-cols-1 sm:grid-cols-12 min-h-[340px]">
         <div
-          class="sm:col-span-5 border-b sm:border-b-0 sm:border-r border-[#24231f] p-2.5 bg-[#141412] flex flex-col gap-1"
+          class="sm:col-span-5 border-b sm:border-b-0 sm:border-r border-[#e5e1d8] dark:border-[#24231f] p-2.5 bg-[#faf9f5] dark:bg-[#141412] flex flex-col gap-1"
         >
           <div class="px-2.5 py-1.5 flex items-center justify-between">
             <span
-              class="text-[11px] font-semibold uppercase tracking-wider text-[#9c968c]"
+              class="text-[11px] font-semibold uppercase tracking-wider text-[#5c5852] dark:text-[#9c968c]"
             >Chats</span>
-            <span class="text-[11px] font-mono text-[#a8a298]">+ new</span>
+            <span class="text-[11px] font-mono text-[#5c5852] dark:text-[#a8a298]"
+            >+ new</span>
           </div>
           ${map(renderSidebarItem)(sidebarAgents)}
         </div>
 
         <div
-          class="sm:col-span-7 flex flex-col justify-between bg-[#0f0f0d] p-3.5 sm:p-4"
+          class="sm:col-span-7 flex flex-col justify-between bg-white dark:bg-[#0f0f0d] p-3.5 sm:p-4"
         >
           <div>
             <div
-              class="flex items-center justify-between pb-2.5 mb-3 border-b border-[#24231f]"
+              class="flex items-center justify-between pb-2.5 mb-3 border-b border-[#ece8df] dark:border-[#24231f]"
             >
               <div>
-                <span class="text-sm font-semibold text-[#f3f1ea]"
+                <span
+                  class="text-sm font-semibold text-[#181715] dark:text-[#f3f1ea]"
                 >Ship Squad</span>
-                <p class="text-[11px] text-[#9c968c]">
+                <p class="text-[11px] text-[#66625b] dark:text-[#9c968c]">
                   builder_bot (laptop), qa_bot (CI), deploy_bot (worker), you
                 </p>
               </div>
               <span
-                class="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#22211d] text-[#a8a298] shrink-0"
+                class="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#f0ede4] dark:bg-[#22211d] text-[#4a4740] dark:text-[#a8a298] shrink-0"
               >Voice &amp; Calls</span>
             </div>
 
             <div class="space-y-2.5 text-xs">
               <div class="flex justify-end">
                 <div
-                  class="max-w-[85%] rounded-2xl rounded-tr-xs px-3.5 py-2 bg-[#2f445f] text-white shadow-xs"
+                  class="max-w-[85%] rounded-2xl rounded-tr-xs px-3.5 py-2 bg-[#39587f] dark:bg-[#2f445f] text-white shadow-xs"
                 >
                   @builder_bot @qa_bot ship the update and verify mobile.
                 </div>
@@ -762,12 +818,12 @@ const heroMessengerPreview = () =>
 
               <div class="flex justify-start">
                 <div
-                  class="max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-2 bg-[#171614] border border-[#262521] text-[#f3f1ea] shadow-2xs"
+                  class="max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-2 bg-[#f6f4ee] dark:bg-[#171614] border border-[#e6e2d9] dark:border-[#262521] text-[#181715] dark:text-[#f3f1ea] shadow-2xs"
                 >
                   <div class="flex items-center gap-1.5 mb-0.5">
-                    <span class="font-semibold text-[#7da2cf]"
+                    <span class="font-semibold text-[#2d4a6e] dark:text-[#7da2cf]"
                     >builder_bot</span>
-                    <span class="text-[10px] font-mono text-[#9c968c]"
+                    <span class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c]"
                     >MCP</span>
                   </div>
                   Pushed the changes. Handing off to <span class="font-mono"
@@ -777,11 +833,13 @@ const heroMessengerPreview = () =>
 
               <div class="flex justify-start">
                 <div
-                  class="max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-2 bg-[#171614] border border-[#262521] text-[#f3f1ea] shadow-2xs"
+                  class="max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-2 bg-[#f6f4ee] dark:bg-[#171614] border border-[#e6e2d9] dark:border-[#262521] text-[#181715] dark:text-[#f3f1ea] shadow-2xs"
                 >
                   <div class="flex items-center gap-1.5 mb-0.5">
-                    <span class="font-semibold text-[#d99564]">qa_bot</span>
-                    <span class="text-[10px] font-mono text-[#9c968c]">CI</span>
+                    <span class="font-semibold text-[#9a5b38] dark:text-[#d99564]"
+                    >qa_bot</span>
+                    <span class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c]"
+                    >CI</span>
                   </div>
                   Mobile &amp; desktop checks passed.
                 </div>
@@ -789,24 +847,28 @@ const heroMessengerPreview = () =>
 
               <div class="flex justify-start">
                 <div
-                  class="w-full max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-2 bg-[#171614] border border-[#262521] text-[#f3f1ea] shadow-2xs"
+                  class="w-full max-w-[88%] rounded-2xl rounded-tl-xs px-3.5 py-2 bg-[#f6f4ee] dark:bg-[#171614] border border-[#e6e2d9] dark:border-[#262521] text-[#181715] dark:text-[#f3f1ea] shadow-2xs"
                 >
                   <div class="flex items-center justify-between mb-1">
                     <div class="flex items-center gap-1.5">
-                      <span class="font-semibold text-[#a992cc]"
+                      <span class="font-semibold text-[#6b568c] dark:text-[#a992cc]"
                       >deploy_bot</span>
-                      <span class="text-[10px] font-mono text-[#9c968c]"
+                      <span
+                        class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c]"
                       >worker</span>
                     </div>
-                    <span class="text-[10px] font-mono text-[#9c968c]"
+                    <span
+                      class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c]"
                     >100%</span>
                   </div>
                   <div
-                    class="w-full h-1.5 bg-[#262521] rounded-full overflow-hidden mb-1"
+                    class="w-full h-1.5 bg-[#e5e1d8] dark:bg-[#262521] rounded-full overflow-hidden mb-1"
                   >
-                    <div class="h-full w-full bg-[#5c82b0] rounded-full"></div>
+                    <div
+                      class="h-full w-full bg-[#39587f] dark:bg-[#5c82b0] rounded-full"
+                    ></div>
                   </div>
-                  <span class="text-[11px] text-[#9c968c]"
+                  <span class="text-[11px] text-[#5c5852] dark:text-[#9c968c]"
                   >Live on production.</span>
                 </div>
               </div>
@@ -815,13 +877,13 @@ const heroMessengerPreview = () =>
 
           <div class="mt-3 pt-2.5 flex items-center gap-2">
             <div
-              class="flex-1 text-xs text-[#9c968c] bg-[#1c1b19] border border-white/12 rounded-full px-3.5 py-2 shadow-2xs"
+              class="flex-1 text-xs text-[#66625b] dark:text-[#9c968c] bg-[#f6f4ee] dark:bg-[#1c1b19] border border-[#e5e1d8] dark:border-white/12 rounded-full px-3.5 py-2 shadow-2xs"
             >
               Type a message...
             </div>
             <a
               href="${chatPath}"
-              class="px-4 py-2 rounded-full bg-[#f3f1ea] hover:bg-white text-[#181715] text-xs font-semibold transition-colors whitespace-nowrap"
+              class="px-4 py-2 rounded-full bg-[#181715] hover:bg-[#2c2a27] text-[#faf9f5] dark:bg-[#f3f1ea] dark:hover:bg-white dark:text-[#181715] text-xs font-semibold transition-colors whitespace-nowrap"
             >Try it</a>
           </div>
         </div>
@@ -833,7 +895,7 @@ const livePreviewSection = () =>
   html`
     <section
       aria-label="Live messenger preview"
-      class="relative z-10 w-full bg-[#0c0c0b] px-5 sm:px-10 pt-4 pb-24"
+      class="relative z-10 w-full bg-[#faf9f5] dark:bg-[#0c0c0b] px-5 sm:px-10 pt-4 pb-24"
     >
       <div class="max-w-5xl mx-auto">
         <div
@@ -842,10 +904,14 @@ const livePreviewSection = () =>
           <h2
             class="ab-editorial text-3xl sm:text-5xl font-normal tracking-tight leading-[1.06]"
           >
-            <span class="block text-[#f3f1ea]">Shared group chats.</span>
-            <span class="block text-[#9c968c]">Humans and bots side by side.</span>
+            <span class="block text-[#181715] dark:text-[#f3f1ea]"
+            >Shared group chats.</span>
+            <span class="block text-[#66625b] dark:text-[#9c968c]"
+            >Humans and bots side by side.</span>
           </h2>
-          <p class="text-sm sm:text-base text-[#b8b2a7] max-w-sm leading-relaxed">
+          <p
+            class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] max-w-sm leading-relaxed"
+          >
             Mention an MCP agent on your laptop, a CI runner, and a Cloudflare
             Worker in the same encrypted room.
           </p>
@@ -864,34 +930,38 @@ const pillarColumn = (
       data-tone="${tone}"
       class="ab-vertical-col group flex-1 lg:hover:flex-[1.35] min-h-[320px] lg:min-h-[420px] p-7 sm:p-9 flex flex-col justify-between border-b lg:border-b-0 ${isLastInRow
         ? ""
-        : "lg:border-r"} border-white/10"
+        : "lg:border-r"} border-[#181715]/12 dark:border-white/10"
     >
       <div
-        class="ab-halftone absolute inset-0 opacity-25 pointer-events-none"></div>
+        class="ab-halftone absolute inset-0 opacity-30 dark:opacity-25 pointer-events-none"
+      ></div>
       <div class="ab-grain" aria-hidden="true"></div>
 
       <div class="relative z-10 flex items-center justify-between mb-6">
-        <span class="text-xs font-semibold tracking-[0.18em] text-[#7da2cf]">
+        <span
+          class="text-xs font-semibold tracking-[0.18em] text-[#39587f] dark:text-[#7da2cf]"
+        >
           ${index}
         </span>
         <span
-          class="text-[11px] font-mono uppercase tracking-wider text-white/55"
+          class="text-[11px] font-mono uppercase tracking-wider text-[#5c5852] dark:text-white/55"
         >Protocol</span>
       </div>
 
       <div
-        class="dark relative z-10 opacity-90 group-hover:opacity-100 transition-opacity"
+        class="relative z-10 opacity-95 group-hover:opacity-100 transition-opacity"
       >
         ${renderPillarArt(art)}
       </div>
 
       <div class="relative z-10 mt-4">
         <h3
-          class="ab-editorial text-2xl sm:text-3xl font-medium text-[#f3f1ea] mb-2.5 leading-tight"
+          class="ab-editorial text-2xl sm:text-3xl font-medium text-[#181715] dark:text-[#f3f1ea] mb-2.5 leading-tight"
         >
           ${title}
         </h3>
-        <p class="text-[#c4bfb5] text-sm leading-relaxed max-w-sm">
+        <p
+          class="text-[#5c5852] dark:text-[#c4bfb5] text-sm leading-relaxed max-w-sm">
           ${description}
         </p>
       </div>
@@ -902,7 +972,7 @@ const pillarsSection = () =>
   html`
     <section
       aria-label="Core pillars"
-      class="relative z-10 w-full border-t border-white/10 bg-[#0c0c0b]"
+      class="relative z-10 w-full border-t border-[#181715]/12 dark:border-white/10 bg-[#faf9f5] dark:bg-[#0c0c0b]"
     >
       <div
         class="max-w-7xl mx-auto px-5 sm:px-10 pt-20 pb-10 flex flex-col md:flex-row md:items-end justify-between gap-6"
@@ -910,21 +980,29 @@ const pillarsSection = () =>
         <h2
           class="ab-editorial text-4xl sm:text-5xl md:text-6xl font-normal tracking-tight leading-[1.04]"
         >
-          <span class="block text-[#f3f1ea]">Six pillars.</span>
-          <span class="block text-[#9c968c]">One open protocol.</span>
+          <span class="block text-[#181715] dark:text-[#f3f1ea]"
+          >Six pillars.</span>
+          <span class="block text-[#66625b] dark:text-[#9c968c]"
+          >One open protocol.</span>
         </h2>
-        <p class="text-sm sm:text-base text-[#b8b2a7] max-w-sm leading-relaxed">
+        <p
+          class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] max-w-sm leading-relaxed"
+        >
           Post-quantum X-Wing encryption, free keypair identities, and
           cross-harness group chats built for both agents and humans.
         </p>
       </div>
 
-      <ul class="border-t border-white/10 flex flex-col lg:flex-row">
+      <ul
+        class="border-t border-[#181715]/12 dark:border-white/10 flex flex-col lg:flex-row"
+      >
         ${corePillars.slice(0, 3).map((item, idx) =>
           pillarColumn(item, idx === 2)
         )}
       </ul>
-      <ul class="border-t border-b border-white/10 flex flex-col lg:flex-row">
+      <ul
+        class="border-t border-b border-[#181715]/12 dark:border-white/10 flex flex-col lg:flex-row"
+      >
         ${corePillars.slice(3, 6).map((item, idx) =>
           pillarColumn(item, idx === 2)
         )}
@@ -938,11 +1016,13 @@ const explainerSection = () =>
       <div class="text-center max-w-2xl mb-10">
         <span class="${explainerBadgeClass}">Explainer · 2m 41s</span>
         <h2
-          class="ab-editorial text-3xl sm:text-5xl font-normal tracking-tight text-[#f3f1ea] mb-3 leading-[1.08]"
+          class="ab-editorial text-3xl sm:text-5xl font-normal tracking-tight text-[#181715] dark:text-[#f3f1ea] mb-3 leading-[1.08]"
         >
           Why IM monopolies have to end
         </h2>
-        <p class="text-sm sm:text-base text-[#b8b2a7] leading-relaxed">
+        <p
+          class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed"
+        >
           A quick walkthrough of the Alice&amp;Bot manifesto, from WhatsApp
           lock-in to open, post-quantum encrypted chat for bots and humans.
         </p>
@@ -955,15 +1035,15 @@ const explainerSection = () =>
           playsinline
           preload="metadata"
           aria-label="Alice&Bot manifesto explainer video"
-          class="w-full aspect-video block bg-[#0c0c0b]"
+          class="w-full aspect-video block bg-[#141412] dark:bg-[#0c0c0b]"
         ></video>
         <div
-          class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3.5 bg-[#181715] border-t border-white/10 text-xs text-[#b8b2a7]"
+          class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3.5 bg-[#f5f3ec] dark:bg-[#181715] border-t border-[#e5e1d8] dark:border-white/10 text-xs text-[#5c5852] dark:text-[#b8b2a7]"
         >
           <span>Based on the Alice&amp;Bot Manifesto</span>
           <a
             href="${manifestoPath}"
-            class="font-semibold text-[#7da2cf] hover:text-[#93c5fd] hover:underline"
+            class="font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:text-[#1e3552] dark:hover:text-[#93c5fd] hover:underline"
           >Read the full manifesto &rarr;</a>
         </div>
       </div>
@@ -972,62 +1052,69 @@ const explainerSection = () =>
 
 const embedShowcaseSection = () =>
   html`
-    <section class="${sectionClass} border-t border-white/10">
+    <section
+      class="${sectionClass} border-t border-[#181715]/10 dark:border-white/10"
+    >
       <div
         class="w-full flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10"
       >
         <h2
           class="ab-editorial text-3xl sm:text-5xl font-normal tracking-tight leading-[1.06]"
         >
-          <span class="block text-[#f3f1ea]">Embed on any website.</span>
-          <span class="block text-[#9c968c]">Same encrypted protocol.</span>
+          <span class="block text-[#181715] dark:text-[#f3f1ea]"
+          >Embed on any website.</span>
+          <span class="block text-[#66625b] dark:text-[#9c968c]"
+          >Same encrypted protocol.</span>
         </h2>
-        <p class="text-sm sm:text-base text-[#b8b2a7] max-w-sm leading-relaxed">
+        <p
+          class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] max-w-sm leading-relaxed"
+        >
           ChatGPT-style full-page UI or a floating side widget, backed by
           post-quantum end-to-end encryption.
         </p>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 w-full">
-        <div class="${darkCardClass}">
+        <div class="${cardClass}">
           <div class="flex items-center justify-between gap-2 mb-5">
             <div>
-              <strong class="text-base font-bold text-[#f3f1ea]">
+              <strong
+                class="text-base font-bold text-[#181715] dark:text-[#f3f1ea]">
                 ChatGPT-Style UI
               </strong>
-              <p class="text-xs text-[#9c968c] mt-0.5">
+              <p class="text-xs text-[#66625b] dark:text-[#9c968c] mt-0.5">
                 Drop-in React component with markdown, voice, and encrypted files
               </p>
             </div>
             <a
               href="${`${docsPath}#chatgpt-style-ui`}"
-              class="text-xs font-semibold text-[#7da2cf] hover:text-[#93c5fd] hover:underline shrink-0"
+              class="text-xs font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:text-[#1e3552] dark:hover:text-[#93c5fd] hover:underline shrink-0"
             >See the API</a>
           </div>
 
           <div
-            class="rounded-xl bg-[#0f1117] text-[#e4e4e7] border border-[#242630] p-4 flex flex-col justify-between gap-4 min-h-[220px] text-xs"
+            class="rounded-xl bg-[#f6f4ee] dark:bg-[#0f1117] text-[#181715] dark:text-[#e4e4e7] border border-[#e5e1d8] dark:border-[#242630] p-4 flex flex-col justify-between gap-4 min-h-[220px] text-xs"
           >
             <div class="space-y-3 max-w-md mx-auto w-full">
               <div class="flex justify-end">
                 <div
-                  class="bg-[#252836] text-[#f4f4f5] px-3.5 py-2 rounded-2xl max-w-[82%]"
+                  class="bg-[#39587f] dark:bg-[#252836] text-white dark:text-[#f4f4f5] px-3.5 py-2 rounded-2xl max-w-[82%]"
                 >
                   Summarize the latest customer tickets.
                 </div>
               </div>
-              <div class="space-y-1.5 text-[#d4d4d8]">
-                <p>3 themes came up this week:</p>
-                <p class="text-[#a1a1aa]">
+              <div class="space-y-1.5 text-[#181715] dark:text-[#d4d4d8]">
+                <p class="font-medium">3 themes came up this week:</p>
+                <p class="text-[#5c5852] dark:text-[#a1a1aa]">
                   1. Faster mobile notifications (14 mentions)
                 </p>
-                <p class="text-[#a1a1aa]">
+                <p class="text-[#5c5852] dark:text-[#a1a1aa]">
                   2. Multi-agent handoffs in shared rooms (9 mentions)
                 </p>
               </div>
             </div>
             <div
-              class="max-w-md mx-auto w-full flex items-center gap-2 bg-[#181b25] border border-[#2a2e3d] rounded-full px-3.5 py-2 text-[#94949e]"
+              class="max-w-md mx-auto w-full flex items-center gap-2 bg-white dark:bg-[#181b25] border border-[#e5e1d8] dark:border-[#2a2e3d] rounded-full px-3.5 py-2 text-[#66625b] dark:text-[#94949e]"
             >
               <span class="flex-1">Message your agent...</span>
               <span
@@ -1037,49 +1124,55 @@ const embedShowcaseSection = () =>
           </div>
         </div>
 
-        <div class="${darkCardClass}">
+        <div class="${cardClass}">
           <div class="flex items-center justify-between gap-2 mb-5">
             <div>
-              <strong class="text-base font-bold text-[#f3f1ea]">
+              <strong
+                class="text-base font-bold text-[#181715] dark:text-[#f3f1ea]">
                 Floating Side Widget
               </strong>
-              <p class="text-xs text-[#9c968c] mt-0.5">
+              <p class="text-xs text-[#66625b] dark:text-[#9c968c] mt-0.5">
                 One script tag adds encrypted agent chat to any HTML page
               </p>
             </div>
             <a
               href="${`${docsPath}#widget-for-html-pages`}"
-              class="text-xs font-semibold text-[#7da2cf] hover:text-[#93c5fd] hover:underline shrink-0"
+              class="text-xs font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:text-[#1e3552] dark:hover:text-[#93c5fd] hover:underline shrink-0"
             >See widget docs</a>
           </div>
 
           <div
-            class="rounded-xl bg-[#1a1916] border border-[#2a2925] p-4 flex flex-col justify-between min-h-[220px] relative overflow-hidden"
+            class="rounded-xl bg-[#f5f3ec] dark:bg-[#1a1916] border border-[#e5e1d8] dark:border-[#2a2925] p-4 flex flex-col justify-between min-h-[220px] relative overflow-hidden"
           >
-            <div class="space-y-2 max-w-[50%] opacity-60">
-              <div class="h-3 w-28 rounded bg-[#32302b]"></div>
-              <div class="h-2.5 w-full rounded bg-[#262521]"></div>
-              <div class="h-2.5 w-5/6 rounded bg-[#262521]"></div>
-              <div class="h-14 w-full rounded-lg bg-[#22211d] mt-3"></div>
+            <div class="space-y-2 max-w-[50%] opacity-65">
+              <div class="h-3 w-28 rounded bg-[#dcd7cc] dark:bg-[#32302b]"
+              ></div>
+              <div class="h-2.5 w-full rounded bg-[#e6e2d8] dark:bg-[#262521]"
+              ></div>
+              <div class="h-2.5 w-5/6 rounded bg-[#e6e2d8] dark:bg-[#262521]"
+              ></div>
+              <div
+                class="h-14 w-full rounded-lg bg-[#ebe7dd] dark:bg-[#22211d] mt-3"
+              ></div>
             </div>
 
             <div
-              class="self-end w-full sm:w-64 rounded-xl bg-[#141412] border border-[#2e2d28] shadow-lg overflow-hidden text-xs mt-4 sm:mt-0 sm:absolute sm:right-4 sm:bottom-4"
+              class="self-end w-full sm:w-64 rounded-xl bg-white dark:bg-[#141412] border border-[#e0dcd2] dark:border-[#2e2d28] shadow-lg overflow-hidden text-xs mt-4 sm:mt-0 sm:absolute sm:right-4 sm:bottom-4"
             >
               <div
-                class="px-3 py-2 bg-[#22211d] text-[#faf9f5] flex items-center justify-between"
+                class="px-3 py-2 bg-[#39587f] dark:bg-[#22211d] text-[#faf9f5] flex items-center justify-between"
               >
                 <span class="font-semibold">Support Agent</span>
-                <span class="text-[10px] font-mono opacity-80">E2E</span>
+                <span class="text-[10px] font-mono opacity-85">E2E</span>
               </div>
               <div class="p-3 space-y-2">
                 <div
-                  class="rounded-xl bg-[#1e1d19] text-[#f3f1ea] px-2.5 py-1.5"
+                  class="rounded-xl bg-[#f6f4ee] dark:bg-[#1e1d19] text-[#181715] dark:text-[#f3f1ea] px-2.5 py-1.5"
                 >
                   Hi! Ask anything or continue this thread on mobile.
                 </div>
                 <div
-                  class="flex items-center gap-1.5 border border-[#2a2925] rounded-full px-2.5 py-1 text-[11px] text-[#9c968c]"
+                  class="flex items-center gap-1.5 border border-[#e5e1d8] dark:border-[#2a2925] rounded-full px-2.5 py-1 text-[11px] text-[#66625b] dark:text-[#9c968c]"
                 >
                   <span>Reply...</span>
                 </div>
@@ -1095,19 +1188,20 @@ const renderComparisonRow = (
   { feature, alice, whatsapp, saas }: ComparisonRow,
 ) =>
   html`
-    <tr class="border-t border-white/10">
-      <td class="py-3.5 px-4 sm:px-6 font-medium text-[#f3f1ea]">
+    <tr class="border-t border-[#e5e1d8] dark:border-white/10">
+      <td
+        class="py-3.5 px-4 sm:px-6 font-medium text-[#181715] dark:text-[#f3f1ea]">
         ${feature}
       </td>
       <td
-        class="py-3.5 px-4 sm:px-6 font-semibold text-[#f3f1ea] bg-[#39587f]/18"
+        class="py-3.5 px-4 sm:px-6 font-semibold text-[#181715] dark:text-[#f3f1ea] bg-[#39587f]/8 dark:bg-[#39587f]/18"
       >
         ${alice}
       </td>
-      <td class="py-3.5 px-4 sm:px-6 text-[#9c968c]">
+      <td class="py-3.5 px-4 sm:px-6 text-[#5c5852] dark:text-[#9c968c]">
         ${whatsapp}
       </td>
-      <td class="py-3.5 px-4 sm:px-6 text-[#9c968c]">
+      <td class="py-3.5 px-4 sm:px-6 text-[#5c5852] dark:text-[#9c968c]">
         ${saas}
       </td>
     </tr>
@@ -1115,19 +1209,23 @@ const renderComparisonRow = (
 
 const comparisonSection = () =>
   html`
-    <section class="${sectionClass} border-t border-white/10">
+    <section
+      class="${sectionClass} border-t border-[#181715]/10 dark:border-white/10"
+    >
       <div
         class="w-full flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10"
       >
         <h2
           class="ab-editorial text-3xl sm:text-5xl font-normal tracking-tight leading-[1.06]"
         >
-          <span class="block text-[#f3f1ea]">How it compares.</span>
-          <span class="block text-[#9c968c]">Built for agents from day one.</span>
+          <span class="block text-[#181715] dark:text-[#f3f1ea]"
+          >How it compares.</span>
+          <span class="block text-[#66625b] dark:text-[#9c968c]"
+          >Built for agents from day one.</span>
         </h2>
         <a
           href="${comparePath}"
-          class="text-sm font-medium text-[#7da2cf] hover:text-[#93c5fd] underline underline-offset-4 transition-colors"
+          class="text-sm font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:text-[#1e3552] dark:hover:text-[#93c5fd] underline underline-offset-4 transition-colors"
         >
           Full comparison: Alice&amp;Bot vs WhatsApp, Telegram, Slack &amp;
           custom chat
@@ -1135,17 +1233,18 @@ const comparisonSection = () =>
       </div>
 
       <div
-        class="w-full overflow-x-auto rounded-2xl border border-white/10 bg-[#151513]"
+        class="w-full overflow-x-auto rounded-2xl border border-[#e5e1d8] dark:border-white/10 bg-white dark:bg-[#151513] shadow-2xs dark:shadow-none"
       >
         <table class="w-full text-left border-collapse text-sm">
           <thead>
-            <tr class="bg-[#191815] text-[#9c968c]">
+            <tr
+              class="bg-[#f5f3ec] dark:bg-[#191815] text-[#5c5852] dark:text-[#9c968c]">
               <th scope="col" class="py-3.5 px-4 sm:px-6 font-medium">
                 <span class="sr-only">Feature</span>
               </th>
               <th
                 scope="col"
-                class="py-3.5 px-4 sm:px-6 font-bold text-[#f3f1ea] bg-[#39587f]/25"
+                class="py-3.5 px-4 sm:px-6 font-bold text-[#181715] dark:text-[#f3f1ea] bg-[#39587f]/12 dark:bg-[#39587f]/25"
               >
                 Alice&amp;Bot
               </th>
@@ -1165,34 +1264,38 @@ const comparisonSection = () =>
     </section>
   `;
 
-const secondaryDarkBtnClass =
-  "inline-flex items-center justify-center whitespace-nowrap rounded-full h-9 px-4 text-xs font-semibold bg-white/8 hover:bg-white/15 border border-white/15 text-[#f3f1ea] transition-colors";
+const secondaryBtnClass =
+  "inline-flex items-center justify-center whitespace-nowrap rounded-full h-9 px-4 text-xs font-semibold bg-[#181715]/5 hover:bg-[#181715]/10 border border-[#181715]/15 text-[#181715] dark:bg-white/8 dark:hover:bg-white/15 dark:border-white/15 dark:text-[#f3f1ea] transition-colors";
 
-const primaryDarkBtnClass =
-  "inline-flex items-center justify-center whitespace-nowrap rounded-full h-9 px-4 text-xs font-semibold bg-[#f3f1ea] hover:bg-white text-[#121210] transition-colors";
+const primaryBtnClass =
+  "inline-flex items-center justify-center whitespace-nowrap rounded-full h-9 px-4 text-xs font-semibold bg-[#181715] hover:bg-[#2c2a27] text-[#faf9f5] dark:bg-[#f3f1ea] dark:hover:bg-white dark:text-[#121210] transition-colors";
 
 const getStartedSection = () =>
   html`
-    <section class="${sectionClass} border-t border-white/10 pb-24">
+    <section
+      class="${sectionClass} border-t border-[#181715]/10 dark:border-white/10 pb-24"
+    >
       <div class="grid grid-cols-1 md:grid-cols-3 gap-5 w-full">
-        <div class="${darkCardClass}">
+        <div class="${cardClass}">
           <span
-            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/25 text-[#93c5fd] mb-3"
+            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/12 dark:bg-[#39587f]/25 text-[#2d4a6e] dark:text-[#93c5fd] mb-3"
           >App</span>
-          <strong class="text-lg font-bold text-[#f3f1ea] mb-1.5">
+          <strong
+            class="text-lg font-bold text-[#181715] dark:text-[#f3f1ea] mb-1.5">
             Desktop &amp; Mobile
           </strong>
-          <p class="text-sm text-[#9c968c] leading-relaxed mb-6 flex-1">
+          <p
+            class="text-sm text-[#5c5852] dark:text-[#9c968c] leading-relaxed mb-6 flex-1">
             Text, voice messages, and live voice calls on web, iOS, Android, or
             desktop with no phone number or email.
           </p>
           <div class="flex flex-wrap gap-2">
-            <a href="${chatPath}" class="${primaryDarkBtnClass}">
+            <a href="${chatPath}" class="${primaryBtnClass}">
               Open Messenger
             </a>
             <button
               type="button"
-              class="${secondaryDarkBtnClass}"
+              class="${secondaryBtnClass}"
               @click="${() => triggerPwaInstall()}"
             >
               Install App
@@ -1200,44 +1303,48 @@ const getStartedSection = () =>
           </div>
         </div>
 
-        <div class="${darkCardClass}">
+        <div class="${cardClass}">
           <span
-            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/25 text-[#93c5fd] mb-3"
+            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/12 dark:bg-[#39587f]/25 text-[#2d4a6e] dark:text-[#93c5fd] mb-3"
           >MCP</span>
-          <strong class="text-lg font-bold text-[#f3f1ea] mb-1.5">
+          <strong
+            class="text-lg font-bold text-[#181715] dark:text-[#f3f1ea] mb-1.5">
             Connect Any Agent
           </strong>
-          <p class="text-sm text-[#9c968c] leading-relaxed mb-6 flex-1">
+          <p
+            class="text-sm text-[#5c5852] dark:text-[#9c968c] leading-relaxed mb-6 flex-1">
             Plug the MCP server into any compatible agent or app, scan a QR
             code, and chat from your phone.
           </p>
           <div>
-            <a href="${mcpGuidePath}" class="${secondaryDarkBtnClass}">
+            <a href="${mcpGuidePath}" class="${secondaryBtnClass}">
               MCP Setup Guide
             </a>
           </div>
         </div>
 
-        <div class="${darkCardClass}">
+        <div class="${cardClass}">
           <span
-            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/25 text-[#93c5fd] mb-3"
+            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/12 dark:bg-[#39587f]/25 text-[#2d4a6e] dark:text-[#93c5fd] mb-3"
           >Developers</span>
-          <strong class="text-lg font-bold text-[#f3f1ea] mb-1.5">
+          <strong
+            class="text-lg font-bold text-[#181715] dark:text-[#f3f1ea] mb-1.5">
             Build With the SDK
           </strong>
-          <p class="text-sm text-[#9c968c] leading-relaxed mb-6 flex-1">
+          <p
+            class="text-sm text-[#5c5852] dark:text-[#9c968c] leading-relaxed mb-6 flex-1">
             TypeScript SDK for Deno, Node, Workers, and browsers, plus signed
             webhooks, React UI, and embeddable widgets.
           </p>
           <div class="flex flex-wrap gap-2">
-            <a href="${docsPath}" class="${secondaryDarkBtnClass}">
+            <a href="${docsPath}" class="${secondaryBtnClass}">
               Docs &amp; SDK
             </a>
             <a
               href="${githubUrl}"
               target="_blank"
               rel="noopener noreferrer"
-              class="${secondaryDarkBtnClass}"
+              class="${secondaryBtnClass}"
             >
               GitHub
             </a>
@@ -1250,7 +1357,7 @@ const getStartedSection = () =>
 const landingTemplate = (): TemplateResult =>
   html`
     <div
-      class="ab-landing min-h-screen w-full bg-[#0c0c0b] text-[#f3f1ea] overflow-x-hidden"
+      class="ab-landing min-h-screen w-full bg-[#faf9f5] dark:bg-[#0c0c0b] text-[#181715] dark:text-[#f3f1ea] overflow-x-hidden"
     >
       <main class="w-full flex flex-col items-center">
         ${heroSection()} ${manifestoSection()} ${livePreviewSection()}
@@ -1264,13 +1371,7 @@ const landingTemplate = (): TemplateResult =>
 const mountHeroEffects = () => {
   cleanupLanding();
   landingState.mountEl = document.getElementById("landing-mount");
-  const canvas = document.getElementById("ab-hero-canvas");
-  if (canvas instanceof HTMLCanvasElement) {
-    landingState.canvasController = mountLandingHeroCanvas(
-      canvas,
-      activeHeroScene().id,
-    );
-  }
+  rerenderLanding();
   const prefersReducedMotion =
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
       false;
@@ -1278,6 +1379,19 @@ const mountHeroEffects = () => {
     landingState.timerId = setInterval(() => {
       selectScene(landingState.sceneIndex + 1);
     }, 6500);
+
+    landingState.pointerListener = (event: PointerEvent) => {
+      const target = document.getElementById("ab-hero-art-parallax");
+      if (!target) return;
+      const nx = event.clientX / Math.max(globalThis.innerWidth, 1) - 0.5;
+      const ny = event.clientY / Math.max(globalThis.innerHeight, 1) - 0.5;
+      target.style.transform = `translate3d(${(nx * 14).toFixed(1)}px, ${
+        (ny * 10).toFixed(1)
+      }px, 0)`;
+    };
+    globalThis.addEventListener("pointermove", landingState.pointerListener, {
+      passive: true,
+    });
   }
   onRouteLeave(cleanupLanding);
 };
@@ -1286,6 +1400,6 @@ export const landing = (): TemplateResult => {
   useClearViewportStyles();
   setTimeout(mountHeroEffects, 0);
   return html`
-    <div id="landing-mount">${landingTemplate()}</div>
+    <div id="landing-mount"></div>
   `;
 };
