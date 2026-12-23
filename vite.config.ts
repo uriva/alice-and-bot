@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import deno from "@deno/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type RouteMeta, routeMetaByPath } from "./landing/src/route-meta.ts";
@@ -201,10 +201,8 @@ const spaFallback = (): Plugin => ({
     Object.entries(routeMetaByPath)
       .filter(([routePath]) => routePath !== "/")
       .forEach(([routePath, meta]) => {
-        const dir = resolve(distDir, routePath.slice(1));
-        mkdirSync(dir, { recursive: true });
         writeFileSync(
-          resolve(dir, "index.html"),
+          resolve(distDir, `${routePath.slice(1)}.html`),
           withRouteMeta(indexHtml, routePath, meta),
         );
       });

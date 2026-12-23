@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { assertFalse, assertStringIncludes } from "@std/assert";
 import { routeMetaByPath } from "./src/route-meta.ts";
 
@@ -26,14 +27,16 @@ Deno.test("build generates per-route static HTML with route metadata and semanti
   const routes = Object.entries(routeMetaByPath).filter(([p]) => p !== "/");
   await Promise.all(
     routes.map(async ([routePath, meta]) => {
-      const html = await Deno.readTextFile(
-        new URL(`${routePath.slice(1)}/index.html`, dist),
-      );
+      const slug = routePath.slice(1);
+      assertFalse(existsSync(new URL(`${slug}/index.html`, dist)));
+      const html = await Deno.readTextFile(new URL(`${slug}.html`, dist));
       const expectedTitle = meta.title.replaceAll("&", "&amp;");
       assertStringIncludes(html, `<title>${expectedTitle}</title>`);
       assertStringIncludes(
         html,
-        `href="https://aliceandbot.com${meta.canonicalPath ?? routePath}"`,
+        `<link rel="canonical" href="https://aliceandbot.com${
+          meta.canonicalPath ?? routePath
+        }" />`,
       );
       if (routePath === "/chat") {
         assertStringIncludes(html, 'data-testid="app-splash"');
