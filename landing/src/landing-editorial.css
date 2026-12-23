@@ -18,8 +18,9 @@
 
 .ab-display {
   font-family: var(--ab-display);
-  letter-spacing: -0.025em;
-  line-height: 0.9;
+  letter-spacing: -0.015em;
+  word-spacing: 0.14em;
+  line-height: 0.92;
 }
 
 .ab-editorial {
