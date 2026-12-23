@@ -495,7 +495,6 @@ const heroSection = () => {
                 class="ab-glow-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
               >
                 <span>Open Messenger</span>
-                <span class="ml-2" aria-hidden="true">&rarr;</span>
               </a>
               <a
                 href="${mcpGuidePath}"
@@ -528,7 +527,7 @@ const heroSection = () => {
                 rel="noopener noreferrer"
                 class="${heroUtilityLinkStyle}"
               >
-                GitHub &rarr;
+                GitHub
               </a>
               <span aria-hidden="true" class="text-white/35">·</span>
               <a href="${manifestoPath}" class="${heroUtilityLinkStyle}">
@@ -542,7 +541,7 @@ const heroSection = () => {
               <a
                 href="${chatPath}"
                 class="inline-flex items-center px-2 py-1 text-white/85 hover:text-white underline underline-offset-4 decoration-white/35 font-medium transition-colors"
-              >or invite a friend &rarr;</a>
+              >or invite a friend</a>
             </div>
           </div>
 
@@ -932,7 +931,7 @@ const explainerSection = () =>
           <a
             href="${manifestoPath}"
             class="font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:text-[#1e3552] dark:hover:text-[#93c5fd] hover:underline"
-          >Read the full manifesto &rarr;</a>
+          >Read the full manifesto</a>
         </div>
       </div>
     </section>

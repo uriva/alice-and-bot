@@ -67,7 +67,6 @@ export const siteFooter = (): TemplateResult =>
                 class="ab-glow-pill inline-flex items-center justify-center whitespace-nowrap gap-2 px-5 py-2.5 rounded-full text-sm font-semibold"
               >
                 <span>Open Messenger</span>
-                <span aria-hidden="true">&rarr;</span>
               </a>
             </div>
           </div>

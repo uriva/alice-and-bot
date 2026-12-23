@@ -193,66 +193,26 @@
 }
 
 .ab-glow-pill {
-  position: relative;
-  background: #121210;
+  background: #181715;
   color: #f3f1ea;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow:
-    0 12px 32px -8px rgba(8, 10, 14, 0.52),
-    0 0 0 1px rgba(125, 162, 207, 0.22) inset;
-  overflow: hidden;
-  transition:
-    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.25s ease,
-    box-shadow 0.25s ease;
-}
-
-.ab-glow-pill::after {
-  content: "";
-  position: absolute;
-  left: 14%;
-  right: 14%;
-  bottom: -10px;
-  height: 18px;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(147, 197, 253, 0.92) 0%,
-    rgba(77, 114, 161, 0.65) 55%,
-    transparent 80%
-  );
-  filter: blur(8px);
-  opacity: 0.85;
-  pointer-events: none;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .ab-glow-pill:hover {
-  transform: translateY(-1px) scale(1.02);
-  border-color: rgba(147, 197, 253, 0.55);
-  box-shadow:
-    0 16px 38px -8px rgba(8, 10, 14, 0.72),
-    0 0 24px -4px rgba(107, 147, 196, 0.5);
-}
-
-.ab-glow-pill:hover::after {
-  opacity: 1;
-  transform: scaleX(1.12);
+  background: #2b2926;
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .ab-ghost-pill {
-  background: rgba(12, 18, 28, 0.24);
-  backdrop-filter: blur(12px);
+  background: rgba(12, 18, 28, 0.26);
   border: 1px solid rgba(255, 255, 255, 0.34);
   color: #f3f1ea;
-  transition:
-    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.25s ease,
-    border-color 0.25s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .ab-ghost-pill:hover {
-  transform: translateY(-1px) scale(1.02);
-  background: rgba(12, 18, 28, 0.42);
+  background: rgba(12, 18, 28, 0.44);
   border-color: rgba(255, 255, 255, 0.65);
 }
 
