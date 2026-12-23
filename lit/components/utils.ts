@@ -502,16 +502,60 @@ export const estimateSerializedLength = (text: string) =>
 export const charCountThreshold = 500;
 
 export type OversizedTextOffer = {
-  source: "paste" | "input";
   text: string;
+  removedChars: number;
+  truncatedText: string;
+  canSendAsTxt: boolean;
   filename: string;
   byteSize: number;
+  confirmingSend: boolean;
 };
 
 const attachmentMetadataBudget = 300;
 
 export const textByteSize = (text: string) =>
   new TextEncoder().encode(text).byteLength;
+
+export const messageMetadataOverhead = ({
+  attachmentCount = 0,
+  replyToId,
+}: {
+  attachmentCount?: number;
+  replyToId?: string;
+} = {}) =>
+  attachmentCount * attachmentMetadataBudget +
+  (replyToId ? JSON.stringify({ replyTo: replyToId }).length : 0);
+
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+
+const avoidSplitSurrogate = (text: string, index: number) =>
+  index > 0 && isHighSurrogate(text.charCodeAt(index - 1)) ? index - 1 : index;
+
+const findMaxFittingLength = (
+  text: string,
+  budget: number,
+  low: number,
+  high: number,
+): number => {
+  if (low >= high) return avoidSplitSurrogate(text, low);
+  const mid = Math.ceil((low + high) / 2);
+  return estimateSerializedLength(text.slice(0, mid)) <= budget
+    ? findMaxFittingLength(text, budget, mid, high)
+    : findMaxFittingLength(text, budget, low, mid - 1);
+};
+
+export const truncateTextToFit = (
+  text: string,
+  overhead = 0,
+): { text: string; removedChars: number } => {
+  const budget = Math.max(0, maxTextLength - overhead);
+  if (estimateSerializedLength(text) <= budget) {
+    return { text, removedChars: 0 };
+  }
+  const cutIdx = findMaxFittingLength(text, budget, 0, text.length);
+  const trimmed = text.slice(0, cutIdx);
+  return { text: trimmed, removedChars: text.length - trimmed.length };
+};
 
 export const canConvertTextToTxtFile = (text: string) =>
   Boolean(text.trim()) &&
@@ -545,36 +589,39 @@ export const createTxtFileFromText = (
 ) => new File([text], filename, { type: "text/plain" });
 
 export const resolveOversizedTextOffer = ({
-  oversizedPaste,
   input,
   enableAttachments,
   hasAttachmentSender,
   pendingFileNames,
+  confirmingSend,
+  overhead = 0,
 }: {
-  oversizedPaste: string | null;
   input: string;
   enableAttachments: boolean;
   hasAttachmentSender: boolean;
   pendingFileNames: readonly string[];
+  confirmingSend: boolean;
+  overhead?: number;
 }): OversizedTextOffer | null => {
-  if (!enableAttachments || !hasAttachmentSender) return null;
-  if (oversizedPaste && canConvertTextToTxtFile(oversizedPaste)) {
-    return {
-      source: "paste",
-      text: oversizedPaste,
-      filename: nextTextAttachmentName("pasted-text", pendingFileNames),
-      byteSize: textByteSize(oversizedPaste),
-    };
-  }
-  if (canConvertTextToTxtFile(input)) {
-    return {
-      source: "input",
-      text: input,
-      filename: nextTextAttachmentName("message", pendingFileNames),
-      byteSize: textByteSize(input),
-    };
-  }
-  return null;
+  if (!input.trim()) return null;
+  const { text: truncatedText, removedChars } = truncateTextToFit(
+    input,
+    overhead,
+  );
+  if (removedChars === 0) return null;
+  const byteSize = textByteSize(input);
+  const canSendAsTxt = enableAttachments && hasAttachmentSender &&
+    byteSize <= fileSizeLimits.file;
+  if (!canSendAsTxt && !confirmingSend) return null;
+  return {
+    text: input,
+    removedChars,
+    truncatedText,
+    canSendAsTxt,
+    filename: nextTextAttachmentName("message", pendingFileNames),
+    byteSize,
+    confirmingSend,
+  };
 };
 
 export const minTextareaHeight = 44;

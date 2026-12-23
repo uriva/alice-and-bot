@@ -99,8 +99,6 @@ import {
 } from "./optimistic.ts";
 import {
   buildTimeline,
-  canConvertTextToTxtFile,
-  captionFitsWithAttachments,
   charCountThreshold,
   computeIncomingScrollTarget,
   computeTextareaResize,
@@ -124,6 +122,7 @@ import {
   lastMessageIdByTimestamp,
   maxTextareaHeight,
   mergeOptimisticMessages,
+  messageMetadataOverhead,
   minTextareaHeight,
   type OversizedTextOffer,
   type PendingOptimisticMessage,
@@ -138,6 +137,7 @@ import {
   shouldAutoFocusInput,
   shouldShowScrollDownButton,
   showAuthorName,
+  truncateTextToFit,
 } from "./utils.ts";
 
 const indicatorColor = (isDark: boolean, color?: string, stale?: boolean) =>
@@ -570,6 +570,7 @@ const renderOversizedTextOfferBar = ({
   isSending,
   onSendAsTxt,
   onAttachAsTxt,
+  onCutAndSend,
   onDismiss,
 }: {
   offer: OversizedTextOffer;
@@ -578,61 +579,96 @@ const renderOversizedTextOfferBar = ({
   isSending: boolean;
   onSendAsTxt: () => void;
   onAttachAsTxt: () => void;
+  onCutAndSend: () => void;
   onDismiss?: () => void;
 }) => {
   const lightSurface = inputSurfaceIsLight(isDark, custom);
   const activePrimary = custom?.primary ?? defaultPrimary(isDark);
-  const heading = offer.source === "paste"
-    ? "Pasted text exceeds the message limit"
+  const charUnit = offer.removedChars === 1 ? "character" : "characters";
+  const removedLabel = `${offer.removedChars.toLocaleString()} ${charUnit}`;
+  const heading = offer.confirmingSend
+    ? `Message is ${removedLabel} over the limit`
     : "Message exceeds the character limit";
+  const subtitle = offer.confirmingSend
+    ? (offer.canSendAsTxt
+      ? `Send as ${offer.filename} (${
+        formatFileSize(offer.byteSize)
+      }) to keep everything, or cut the last ${removedLabel}.`
+      : `Sending as text will cut the last ${removedLabel}.`)
+    : `Convert to ${offer.filename} (${formatFileSize(offer.byteSize)})`;
   return html`
     <div
       data-testid="oversized-text-offer"
+      data-confirm="${offer.confirmingSend ? "true" : "false"}"
       style="${oversizedOfferBarStyle(isDark, custom)}"
     >
       <div style="${oversizedOfferInnerStyle(custom)}">
         <span
-          style="color:${lightSurface
-            ? "#57534a"
-            : "#b5afa5"};font-size:16px;display:flex;align-items:center;flex-shrink:0"
+          style="color:${offer.confirmingSend
+            ? (lightSurface ? "#b45309" : "#fbbf24")
+            : (lightSurface
+              ? "#57534a"
+              : "#b5afa5")};font-size:16px;display:flex;align-items:center;flex-shrink:0"
         >${faFile}</span>
         <div style="flex:1;min-width:160px;overflow:hidden">
           <div
             style="font-size:13px;font-weight:600;color:${inputTextColor(
               isDark,
               custom,
-            )};white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
+            )};white-space:${offer.confirmingSend
+              ? "normal"
+              : "nowrap"};overflow:hidden;text-overflow:ellipsis"
           >
             ${heading}
           </div>
           <div
             style="font-size:12px;color:${lightSurface
               ? "#6b7280"
-              : "#9ca3af"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
+              : "#9ca3af"};white-space:${offer.confirmingSend
+              ? "normal"
+              : "nowrap"};overflow:hidden;text-overflow:ellipsis"
           >
-            Convert to ${offer.filename} (${formatFileSize(offer.byteSize)})
+            ${subtitle}
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-          <button
-            type="button"
-            data-testid="send-as-txt-button"
-            ?disabled="${isSending}"
-            @click="${onSendAsTxt}"
-            style="${oversizedOfferPrimaryBtnStyle(activePrimary, isDark)}"
-          >
-            Send as .txt
-          </button>
-          <button
-            type="button"
-            data-testid="attach-as-txt-button"
-            title="Attach as .txt file"
-            @click="${onAttachAsTxt}"
-            style="${oversizedOfferSecondaryBtnStyle(isDark, custom)}"
-          >
-            Attach
-          </button>
-          ${onDismiss
+        <div
+          style="display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap">
+          ${offer.canSendAsTxt
+            ? html`
+              <button
+                type="button"
+                data-testid="send-as-txt-button"
+                ?disabled="${isSending}"
+                @click="${onSendAsTxt}"
+                style="${oversizedOfferPrimaryBtnStyle(activePrimary, isDark)}"
+              >
+                Send as .txt
+              </button>
+              <button
+                type="button"
+                data-testid="attach-as-txt-button"
+                title="Attach as .txt file"
+                @click="${onAttachAsTxt}"
+                style="${oversizedOfferSecondaryBtnStyle(isDark, custom)}"
+              >
+                Attach
+              </button>
+            `
+            : nothing} ${offer.confirmingSend
+            ? html`
+              <button
+                type="button"
+                data-testid="cut-and-send-button"
+                ?disabled="${isSending}"
+                @click="${onCutAndSend}"
+                style="${offer.canSendAsTxt
+                  ? oversizedOfferSecondaryBtnStyle(isDark, custom)
+                  : oversizedOfferPrimaryBtnStyle(activePrimary, isDark)}"
+              >
+                Cut &amp; send
+              </button>
+            `
+            : nothing} ${onDismiss
             ? html`
               <button
                 type="button"
@@ -941,7 +977,7 @@ export class ChatBox extends LitElement {
     otherUnreadCount: { type: Number },
     _input: { state: true },
     _pendingFiles: { state: true },
-    _oversizedPaste: { state: true },
+    _confirmOversizedSend: { state: true },
     _showAttachMenu: { state: true },
     _isRecording: { state: true },
     _recordingDuration: { state: true },
@@ -1049,7 +1085,7 @@ export class ChatBox extends LitElement {
 
   declare private _input: string;
   declare private _pendingFiles: File[];
-  declare private _oversizedPaste: string | null;
+  declare private _confirmOversizedSend: boolean;
   declare private _showAttachMenu: boolean;
   declare private _isRecording: boolean;
   declare private _recordingDuration: number;
@@ -1106,7 +1142,7 @@ export class ChatBox extends LitElement {
     this.participants = [];
     this._input = "";
     this._pendingFiles = [];
-    this._oversizedPaste = null;
+    this._confirmOversizedSend = false;
     this._showAttachMenu = false;
     this._isRecording = false;
     this._recordingDuration = 0;
@@ -1447,8 +1483,8 @@ export class ChatBox extends LitElement {
         e.preventDefault();
         return;
       }
-      if (this._oversizedPaste) {
-        this._oversizedPaste = null;
+      if (this._confirmOversizedSend) {
+        this._confirmOversizedSend = false;
         e.preventDefault();
         return;
       }
@@ -2258,18 +2294,22 @@ export class ChatBox extends LitElement {
     }, 0);
   }
 
+  private _currentMessageOverhead(attachmentCount = this._pendingFiles.length) {
+    return messageMetadataOverhead({
+      attachmentCount,
+      replyToId: this._replyingTo?.id,
+    });
+  }
+
   private _handleAttachOversizedAsTxt = (offer: OversizedTextOffer) => {
     const file = createTxtFileFromText(offer.text, offer.filename);
     this._pendingFiles = [...this._pendingFiles, file];
-    if (offer.source === "paste") {
-      this._oversizedPaste = null;
-    } else {
-      this._input = "";
-      this._textareaHeight = minTextareaHeight;
-      this._textareaOverflow = "hidden";
-      if (this._inputEl) {
-        this._inputEl.style.height = `${minTextareaHeight}px`;
-      }
+    this._confirmOversizedSend = false;
+    this._input = "";
+    this._textareaHeight = minTextareaHeight;
+    this._textareaOverflow = "hidden";
+    if (this._inputEl) {
+      this._inputEl.style.height = `${minTextareaHeight}px`;
     }
     this.focusInput();
   };
@@ -2278,75 +2318,25 @@ export class ChatBox extends LitElement {
     if (!this.onSendWithAttachments || this._isSending) return;
     const txtFile = createTxtFileFromText(offer.text, offer.filename);
     const files = [...this._pendingFiles, txtFile];
-    const rawCaption = offer.source === "paste"
-      ? replaceEmojiShortcodes(this._input.trim())
-      : "";
-    const useCaption = offer.source === "paste" &&
-      captionFitsWithAttachments(rawCaption, files.length);
-    const caption = useCaption ? rawCaption : "";
     const replyQuote = this._buildReplyQuote();
-    if (offer.source === "paste") {
-      this._oversizedPaste = null;
-      if (useCaption) {
-        this._input = "";
-        this._textareaHeight = minTextareaHeight;
-        this._textareaOverflow = "hidden";
-      }
-    } else {
-      this._input = "";
-      this._textareaHeight = minTextareaHeight;
-      this._textareaOverflow = "hidden";
-    }
+    this._confirmOversizedSend = false;
+    this._input = "";
+    this._textareaHeight = minTextareaHeight;
+    this._textareaOverflow = "hidden";
     this._pendingFiles = [];
     this._replyingTo = null;
     this._autocompleteState = null;
     this.onInputActivity?.();
     this._stuckToBottom = true;
     this._showScrollDownButton = false;
-    await this._sendOptimisticAttachments(
-      caption,
-      files,
-      undefined,
-      replyQuote,
-    );
+    await this._sendOptimisticAttachments("", files, undefined, replyQuote);
     this._schedulePostSendFocusAndScroll();
   };
 
-  private async _handleSend() {
-    const rawText = this._input.trim();
-    const files = [...this._pendingFiles];
-    if (!rawText && files.length === 0) return;
-
-    if (files.length === 0 && this.onReact) {
-      const reactionCmd = parseReactionCommand(rawText);
-      const target = reactionCmd ? this._reactionTargetMessage() : null;
-      if (reactionCmd && target) {
-        this._input = "";
-        this._textareaHeight = minTextareaHeight;
-        this._textareaOverflow = "hidden";
-        this._replyingTo = null;
-        this._autocompleteState = null;
-        this._handleReact(
-          target.id,
-          reactionCmd.emoji,
-          reactionCmd.remove || undefined,
-        );
-        setTimeout(() => {
-          if (this._inputEl) {
-            this._inputEl.style.height = `${minTextareaHeight}px`;
-            this.focusInput();
-          }
-        }, 0);
-        return;
-      }
-    }
-
-    const text = replaceEmojiShortcodes(rawText);
-    if (estimateSerializedLength(text) > maxTextLength) {
-      return;
-    }
+  private async _sendPreparedMessage(text: string, files: File[]) {
     const replyTo = this._replyingTo?.id;
     const replyQuote = this._buildReplyQuote();
+    this._confirmOversizedSend = false;
     this._input = "";
     this._textareaHeight = minTextareaHeight;
     this._textareaOverflow = "hidden";
@@ -2374,6 +2364,63 @@ export class ChatBox extends LitElement {
     }
 
     this._schedulePostSendFocusAndScroll();
+  }
+
+  private _handleCutAndSend = async () => {
+    if (this._isSending) return;
+    const files = [...this._pendingFiles];
+    const text = replaceEmojiShortcodes(this._input.trim());
+    const { text: cutText } = truncateTextToFit(
+      text,
+      this._currentMessageOverhead(files.length),
+    );
+    if (!cutText && files.length === 0) {
+      this._confirmOversizedSend = false;
+      return;
+    }
+    await this._sendPreparedMessage(cutText, files);
+  };
+
+  private async _handleSend() {
+    const rawText = this._input.trim();
+    const files = [...this._pendingFiles];
+    if (!rawText && files.length === 0) return;
+
+    if (files.length === 0 && this.onReact) {
+      const reactionCmd = parseReactionCommand(rawText);
+      const target = reactionCmd ? this._reactionTargetMessage() : null;
+      if (reactionCmd && target) {
+        this._confirmOversizedSend = false;
+        this._input = "";
+        this._textareaHeight = minTextareaHeight;
+        this._textareaOverflow = "hidden";
+        this._replyingTo = null;
+        this._autocompleteState = null;
+        this._handleReact(
+          target.id,
+          reactionCmd.emoji,
+          reactionCmd.remove || undefined,
+        );
+        setTimeout(() => {
+          if (this._inputEl) {
+            this._inputEl.style.height = `${minTextareaHeight}px`;
+            this.focusInput();
+          }
+        }, 0);
+        return;
+      }
+    }
+
+    const text = replaceEmojiShortcodes(rawText);
+    const { removedChars } = truncateTextToFit(
+      text,
+      this._currentMessageOverhead(files.length),
+    );
+    if (removedChars > 0) {
+      this._confirmOversizedSend = true;
+      return;
+    }
+    await this._sendPreparedMessage(text, files);
   }
 
   private _handleReply = (msgId: string) => {
@@ -2510,6 +2557,7 @@ export class ChatBox extends LitElement {
     } else {
       this._input = textarea.value;
     }
+    this._confirmOversizedSend = false;
     this._selectedMessageId = null;
     this._pendingEditLastOwn = false;
     this._resizeTextarea(textarea);
@@ -2527,13 +2575,7 @@ export class ChatBox extends LitElement {
     if (imageFiles.length > 0) {
       e.preventDefault();
       this._pendingFiles = [...this._pendingFiles, ...imageFiles];
-      return;
     }
-    if (!this.enableAttachments) return;
-    const pastedText = e.clipboardData?.getData("text/plain") ?? "";
-    if (!canConvertTextToTxtFile(pastedText)) return;
-    e.preventDefault();
-    this._oversizedPaste = pastedText;
   };
 
   private _onTextareaKeydown = (e: KeyboardEvent) => {
@@ -2583,10 +2625,10 @@ export class ChatBox extends LitElement {
     }
     if (e.key === "Escape") {
       this._pendingEditLastOwn = false;
-      if (this._oversizedPaste) {
+      if (this._confirmOversizedSend) {
         e.preventDefault();
         e.stopPropagation();
-        this._oversizedPaste = null;
+        this._confirmOversizedSend = false;
         return;
       }
       if (this._replyingTo) {
@@ -2785,7 +2827,7 @@ export class ChatBox extends LitElement {
       this._isEditingTitle = false;
       this._selectedMessageId = null;
       this._pendingEditLastOwn = false;
-      this._oversizedPaste = null;
+      this._confirmOversizedSend = false;
       this._replyingTo = null;
       this._clearOptimisticState();
       this._consumedQuickReplyEntryIds.clear();
@@ -3130,13 +3172,16 @@ export class ChatBox extends LitElement {
       })()
       : null;
 
-    const remaining = maxTextLength - estimateSerializedLength(this._input);
+    const overhead = this._currentMessageOverhead();
+    const remaining = maxTextLength - overhead -
+      estimateSerializedLength(this._input);
     const oversizedOffer = resolveOversizedTextOffer({
-      oversizedPaste: this._oversizedPaste,
       input: this._input,
       enableAttachments: this.enableAttachments,
       hasAttachmentSender: Boolean(this.onSendWithAttachments),
       pendingFileNames: this._pendingFiles.map((f) => f.name),
+      confirmingSend: this._confirmOversizedSend,
+      overhead,
     });
 
     return html`
@@ -3605,9 +3650,10 @@ export class ChatBox extends LitElement {
               onSendAsTxt: () => this._handleSendOversizedAsTxt(oversizedOffer),
               onAttachAsTxt: () =>
                 this._handleAttachOversizedAsTxt(oversizedOffer),
-              onDismiss: oversizedOffer.source === "paste"
+              onCutAndSend: () => this._handleCutAndSend(),
+              onDismiss: oversizedOffer.confirmingSend
                 ? () => {
-                  this._oversizedPaste = null;
+                  this._confirmOversizedSend = false;
                 }
                 : undefined,
             })

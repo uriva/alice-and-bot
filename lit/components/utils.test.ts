@@ -9,6 +9,7 @@ import {
   createPendingOptimisticMessage,
   createTxtFileFromText,
   downloadMedia,
+  estimateSerializedLength,
   extractInlineIdentityDetails,
   filterParticipants,
   findCompletedSpinners,
@@ -25,6 +26,7 @@ import {
   mediaFileName,
   mergeIdentityDetails,
   mergeOptimisticMessages,
+  messageMetadataOverhead,
   minTextareaHeight,
   nextOptimisticTimestamp,
   nextTextAttachmentName,
@@ -36,6 +38,7 @@ import {
   sendingStatusText,
   shareMedia,
   shouldShowScrollDownButton,
+  truncateTextToFit,
 } from "./utils.ts";
 
 Deno.test("preprocessText converts multiline html code blocks to fenced markdown", () => {
@@ -1071,67 +1074,121 @@ Deno.test("oversized text conversion helpers detect over-limit text, generate un
   assertEquals(captionFitsWithAttachments("x".repeat(3_900), 1), false);
 });
 
-Deno.test("resolveOversizedTextOffer prioritizes pasted text over input and requires attachments to be enabled", () => {
-  const longPaste = "p".repeat(4_500);
+Deno.test("truncateTextToFit trims oversized text to the exact serialized budget without splitting surrogate pairs", () => {
+  assertEquals(truncateTextToFit("short"), { text: "short", removedChars: 0 });
+
+  const longAscii = "a".repeat(4_500);
+  const asciiCut = truncateTextToFit(longAscii);
+  assertEquals(asciiCut.removedChars > 0, true);
+  assertEquals(
+    asciiCut.text.length + asciiCut.removedChars,
+    longAscii.length,
+  );
+  assertEquals(estimateSerializedLength(asciiCut.text) <= 4_000, true);
+  assertEquals(
+    estimateSerializedLength(longAscii.slice(0, asciiCut.text.length + 1)) >
+      4_000,
+    true,
+  );
+
+  const escaped = '"\n'.repeat(1_500);
+  const escapedCut = truncateTextToFit(escaped);
+  assertEquals(escapedCut.removedChars > 0, true);
+  assertEquals(estimateSerializedLength(escapedCut.text) <= 4_000, true);
+
+  const emojis = "😀".repeat(2_500);
+  const emojiCut = truncateTextToFit(emojis);
+  assertEquals(emojiCut.removedChars > 0, true);
+  assertEquals(emojiCut.text.length % 2, 0);
+  assertEquals(estimateSerializedLength(emojiCut.text) <= 4_000, true);
+
+  const overhead = messageMetadataOverhead({
+    attachmentCount: 1,
+    replyToId: "msg-123",
+  });
+  const withOverhead = truncateTextToFit("b".repeat(4_000), overhead);
+  assertEquals(withOverhead.removedChars > 0, true);
+  assertEquals(
+    estimateSerializedLength(withOverhead.text) + overhead <= 4_000,
+    true,
+  );
+});
+
+Deno.test("resolveOversizedTextOffer suggests .txt when attachments are enabled and shows cut-on-send confirmation even without attachments", () => {
   const longInput = "i".repeat(4_500);
+  const expectedCut = truncateTextToFit(longInput);
 
   assertEquals(
     resolveOversizedTextOffer({
-      oversizedPaste: longPaste,
-      input: "",
+      input: longInput,
       enableAttachments: false,
       hasAttachmentSender: true,
       pendingFileNames: [],
+      confirmingSend: false,
     }),
     null,
   );
   assertEquals(
     resolveOversizedTextOffer({
-      oversizedPaste: longPaste,
-      input: "",
-      enableAttachments: true,
+      input: longInput,
+      enableAttachments: false,
       hasAttachmentSender: false,
       pendingFileNames: [],
-    }),
-    null,
-  );
-  assertEquals(
-    resolveOversizedTextOffer({
-      oversizedPaste: longPaste,
-      input: longInput,
-      enableAttachments: true,
-      hasAttachmentSender: true,
-      pendingFileNames: ["pasted-text.txt"],
+      confirmingSend: true,
     }),
     {
-      source: "paste",
-      text: longPaste,
-      filename: "pasted-text-2.txt",
+      text: longInput,
+      removedChars: expectedCut.removedChars,
+      truncatedText: expectedCut.text,
+      canSendAsTxt: false,
+      filename: "message.txt",
       byteSize: 4_500,
+      confirmingSend: true,
     },
   );
   assertEquals(
     resolveOversizedTextOffer({
-      oversizedPaste: null,
+      input: longInput,
+      enableAttachments: true,
+      hasAttachmentSender: true,
+      pendingFileNames: ["message.txt"],
+      confirmingSend: true,
+    }),
+    {
+      text: longInput,
+      removedChars: expectedCut.removedChars,
+      truncatedText: expectedCut.text,
+      canSendAsTxt: true,
+      filename: "message-2.txt",
+      byteSize: 4_500,
+      confirmingSend: true,
+    },
+  );
+  assertEquals(
+    resolveOversizedTextOffer({
       input: longInput,
       enableAttachments: true,
       hasAttachmentSender: true,
       pendingFileNames: [],
+      confirmingSend: false,
     }),
     {
-      source: "input",
       text: longInput,
+      removedChars: expectedCut.removedChars,
+      truncatedText: expectedCut.text,
+      canSendAsTxt: true,
       filename: "message.txt",
       byteSize: 4_500,
+      confirmingSend: false,
     },
   );
   assertEquals(
     resolveOversizedTextOffer({
-      oversizedPaste: null,
       input: "short",
       enableAttachments: true,
       hasAttachmentSender: true,
       pendingFileNames: [],
+      confirmingSend: true,
     }),
     null,
   );

@@ -395,17 +395,20 @@ Deno.test(
 );
 
 Deno.test(
-  "chat-box intercepts oversized text pastes and offers converting to a .txt file with light/dark styling",
+  "chat-box keeps pasted oversized text in input and confirms cut-on-send or sending as a .txt file",
   () => {
     const chatBoxCode = Deno.readTextFileSync(
       new URL("./chat-box.ts", import.meta.url).pathname,
     );
-    assertStringIncludes(chatBoxCode, "canConvertTextToTxtFile(");
+    assertEquals(chatBoxCode.includes("_oversizedPaste"), false);
+    assertStringIncludes(chatBoxCode, "_confirmOversizedSend");
+    assertStringIncludes(chatBoxCode, "truncateTextToFit(");
     assertStringIncludes(chatBoxCode, "resolveOversizedTextOffer(");
     assertStringIncludes(chatBoxCode, "createTxtFileFromText(");
     assertStringIncludes(chatBoxCode, 'data-testid="oversized-text-offer"');
     assertStringIncludes(chatBoxCode, 'data-testid="send-as-txt-button"');
     assertStringIncludes(chatBoxCode, 'data-testid="attach-as-txt-button"');
+    assertStringIncludes(chatBoxCode, 'data-testid="cut-and-send-button"');
     assertStringIncludes(chatBoxCode, 'data-testid="dismiss-txt-offer-button"');
   },
 );
