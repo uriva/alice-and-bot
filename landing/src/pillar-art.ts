@@ -1,12 +1,12 @@
 import { html, type TemplateResult } from "lit";
 
 const frameClass =
-  "w-full h-[88px] rounded-xl bg-[#faf9f5] dark:bg-[#1a1916] border border-[#ece8df] dark:border-[#262521] mb-4 flex items-center justify-center overflow-hidden px-3";
+  "w-full h-[144px] sm:h-[164px] my-4 flex items-center justify-center overflow-visible";
 
 const crossHarnessArt = (): TemplateResult =>
   html`
     <div class="${frameClass}" aria-hidden="true">
-      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[260px]" fill="none">
+      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[340px]" fill="none">
         <path
           d="M72 19 C104 19, 108 40, 128 40"
           class="stroke-[#cbc6b9] dark:stroke-[#3a3832]"
@@ -132,7 +132,7 @@ const crossHarnessArt = (): TemplateResult =>
 const e2eEncryptedArt = (): TemplateResult =>
   html`
     <div class="${frameClass}" aria-hidden="true">
-      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[260px]" fill="none">
+      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[340px]" fill="none">
         <line
           x1="64"
           y1="40"
@@ -233,7 +233,7 @@ const e2eEncryptedArt = (): TemplateResult =>
 const freeIdentityArt = (): TemplateResult =>
   html`
     <div class="${frameClass}" aria-hidden="true">
-      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[260px]" fill="none">
+      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[340px]" fill="none">
         <rect
           x="18"
           y="16"
@@ -308,7 +308,7 @@ const freeIdentityArt = (): TemplateResult =>
 const openSourceArt = (): TemplateResult =>
   html`
     <div class="${frameClass}" aria-hidden="true">
-      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[260px]" fill="none">
+      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[340px]" fill="none">
         <rect
           x="16"
           y="20"
@@ -437,7 +437,7 @@ const openSourceArt = (): TemplateResult =>
 const desktopMobileArt = (): TemplateResult =>
   html`
     <div class="${frameClass}" aria-hidden="true">
-      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[260px]" fill="none">
+      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[340px]" fill="none">
         <rect
           x="26"
           y="10"
@@ -538,7 +538,7 @@ const desktopMobileArt = (): TemplateResult =>
 const embedAnywhereArt = (): TemplateResult =>
   html`
     <div class="${frameClass}" aria-hidden="true">
-      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[260px]" fill="none">
+      <svg viewBox="0 0 280 80" class="w-full h-full max-w-[340px]" fill="none">
         <rect
           x="12"
           y="10"

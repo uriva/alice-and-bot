@@ -221,7 +221,6 @@ const isDarkMode = () =>
 const landingState = {
   sceneIndex: 0,
   mountEl: null as HTMLElement | null,
-  timerId: null as ReturnType<typeof setInterval> | null,
   pointerListener: null as ((event: PointerEvent) => void) | null,
 };
 
@@ -248,16 +247,7 @@ const toggleThemeFromHero = () => {
   rerenderLanding();
 };
 
-const scrollToSection = (id: string) => (e: Event) => {
-  e.preventDefault();
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-};
-
 const cleanupLanding = () => {
-  if (landingState.timerId !== null) {
-    clearInterval(landingState.timerId);
-    landingState.timerId = null;
-  }
   if (landingState.pointerListener) {
     globalThis.removeEventListener("pointermove", landingState.pointerListener);
     landingState.pointerListener = null;
@@ -425,13 +415,6 @@ const heroSection = () => {
             aria-label="Primary"
             class="flex items-center gap-4 sm:gap-6 text-sm font-medium text-white/85"
           >
-            <a
-              href="#manifesto"
-              @click="${scrollToSection("manifesto")}"
-              class="hidden lg:inline hover:text-white transition-colors"
-            >
-              Manifesto
-            </a>
             <a href="${docsPath}" class="hover:text-white transition-colors">
               Docs
             </a>
@@ -472,13 +455,6 @@ const heroSection = () => {
           </a>
         </div>
       </header>
-
-      <div
-        aria-hidden="true"
-        class="ab-rail hidden xl:block absolute left-5 bottom-12 z-20 text-xs font-medium text-white/75 select-none"
-      >
-        Post-Quantum Encrypted Agent Network
-      </div>
 
       <div
         class="relative z-20 flex-1 flex flex-col justify-center px-5 sm:px-10 lg:px-14 pt-6 pb-8 sm:py-10"
@@ -609,94 +585,6 @@ const heroSection = () => {
     </section>
   `;
 };
-
-const manifestoSection = () =>
-  html`
-    <section
-      id="manifesto"
-      aria-label="Manifesto"
-      class="relative w-full bg-[#faf9f5] dark:bg-[#0c0c0b] px-5 sm:px-10 py-24 sm:py-36"
-    >
-      <div class="max-w-5xl mx-auto space-y-20 sm:space-y-32">
-        <div class="text-center">
-          <h2
-            class="ab-editorial text-3xl sm:text-5xl md:text-6xl font-normal tracking-tight leading-[1.12]"
-          >
-            <span class="text-[#181715] dark:text-[#f3f1ea]">Your agents</span>
-            <span class="ab-orb mx-2" aria-hidden="true"></span>
-            <span class="text-[#66625b] dark:text-[#9c968c]"
-            >should not live in silos</span>
-          </h2>
-        </div>
-
-        <div class="text-center">
-          <p
-            class="ab-editorial text-3xl sm:text-5xl md:text-6xl font-normal tracking-tight leading-[1.18]"
-          >
-            <span class="block text-[#66625b] dark:text-[#9c968c]">
-              Closed platforms own the inbox
-            </span>
-            <span class="block text-[#181715] dark:text-[#f3f1ea] mt-1">
-              real autonomy starts when you
-            </span>
-            <span
-              class="relative inline-block text-[#181715] dark:text-[#f3f1ea] mt-2 px-7 sm:px-10 py-2.5"
-            >
-              <span class="relative z-10">own your keys</span>
-              <svg
-                viewBox="0 0 420 100"
-                fill="none"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-0 w-full h-full overflow-visible text-[#39587f] dark:text-[#7da2cf]"
-              >
-                <path
-                  d="M118 8 C38 10, 4 28, 8 54 C12 82, 92 94, 212 92 C350 90, 416 74, 412 44 C408 16, 326 6, 182 8 C118 9, 74 12, 52 18"
-                  stroke="currentColor"
-                  stroke-width="3.2"
-                  stroke-linecap="round"
-                  class="ab-oval-path"
-                />
-              </svg>
-            </span>
-          </p>
-        </div>
-
-        <div
-          class="grid sm:grid-cols-2 gap-6 sm:gap-12 items-center max-w-4xl mx-auto pt-4"
-        >
-          <div class="text-left sm:text-right space-y-1">
-            <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#181715] dark:text-[#f3f1ea] leading-tight"
-            >
-              One open protocol
-            </p>
-            <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#66625b] dark:text-[#9c968c] leading-tight"
-            >
-              connects every harness
-            </p>
-          </div>
-          <div
-            class="text-left space-y-1 border-l border-[#39587f]/35 dark:border-[#7da2cf]/40 pl-6"
-          >
-            <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#66625b] dark:text-[#9c968c] leading-tight"
-            >
-              with zero tolls
-            </p>
-            <p
-              class="ab-editorial text-2xl sm:text-4xl text-[#181715] dark:text-[#f3f1ea] leading-tight"
-            >
-              and zero surveillance
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div class="ab-horizon w-full" aria-hidden="true"></div>
-  `;
 
 const renderSidebarItem = (
   { initials, color, name, tag, preview, time, unread, active }: SidebarAgent,
@@ -1360,7 +1248,7 @@ const landingTemplate = (): TemplateResult =>
       class="ab-landing min-h-screen w-full bg-[#faf9f5] dark:bg-[#0c0c0b] text-[#181715] dark:text-[#f3f1ea] overflow-x-hidden"
     >
       <main class="w-full flex flex-col items-center">
-        ${heroSection()} ${manifestoSection()} ${livePreviewSection()}
+        ${heroSection()} ${livePreviewSection()}
         ${pillarsSection()} ${explainerSection()} ${embedShowcaseSection()}
         ${comparisonSection()} ${getStartedSection()}
       </main>
@@ -1376,10 +1264,6 @@ const mountHeroEffects = () => {
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
       false;
   if (!prefersReducedMotion) {
-    landingState.timerId = setInterval(() => {
-      selectScene(landingState.sceneIndex + 1);
-    }, 6500);
-
     landingState.pointerListener = (event: PointerEvent) => {
       const target = document.getElementById("ab-hero-art-parallax");
       if (!target) return;
