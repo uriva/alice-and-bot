@@ -25,7 +25,7 @@ classical elliptic-curve construction and the post-quantum lattice construction.
 In Alice&Bot, the entire X-Wing wrapper lives in roughly 124 lines in
 [`protocol/src/pqCrypto.ts`](https://github.com/uriva/alice-and-bot/blob/main/protocol/src/pqCrypto.ts),
 built on `@noble/post-quantum/hybrid.js` and Web Crypto (`crypto.subtle`) so the
-same code runs in browsers, Cloudflare Workers, Deno, Node.js, and Bun.
+same code runs in browsers, Node.js, Bun, and Cloudflare Workers.
 
 ## How Conversation Encryption Works
 

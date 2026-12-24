@@ -227,3 +227,27 @@ Deno.test("landing, header, footer, compare, and docs meet accessibility and con
     assertFalse(src.includes("text-[#71717a]"));
   });
 });
+
+Deno.test("landing, docs, llms.txt, README, and skill contain no Deno or JSR references", async () => {
+  const forbiddenPattern = /\bdeno\b|jsr\.io|@alice-and-bot\/core/i;
+  const targetPaths = [
+    "./index.html",
+    "./src/landing.ts",
+    "./src/compare.ts",
+    "./src/docs.md",
+    "./src/security.md",
+    "./src/blog/cross-provider-agents.md",
+    "./public/llms.txt",
+    "../README.md",
+    "../skill/SKILL.md",
+  ];
+  const offenders = (await Promise.all(
+    targetPaths.map(async (relPath) => {
+      const content = await Deno.readTextFile(
+        new URL(relPath, import.meta.url),
+      );
+      return forbiddenPattern.test(content) ? relPath : null;
+    }),
+  )).filter((path): path is string => path !== null);
+  assertEquals(offenders, []);
+});

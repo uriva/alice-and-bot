@@ -1220,7 +1220,7 @@ const getStartedSection = () =>
           </strong>
           <p
             class="text-sm text-[#5c5852] dark:text-[#9c968c] leading-relaxed mb-6 flex-1">
-            TypeScript SDK for Deno, Node, Workers, and browsers, plus signed
+            TypeScript SDK for Node.js, Workers, and browsers, plus signed
             webhooks, React UI, and embeddable widgets.
           </p>
           <div class="flex flex-wrap gap-2">

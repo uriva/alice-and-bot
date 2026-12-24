@@ -8,7 +8,6 @@ side widgets for websites, signed webhooks, and an MCP server.
 
 [![npm](https://img.shields.io/npm/v/alice-and-bot)](https://www.npmjs.com/package/alice-and-bot)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.uriva%2Falice--and--bot-181715)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.uriva/alice-and-bot)
-[![JSR](https://jsr.io/badges/@alice-and-bot/core)](https://jsr.io/@alice-and-bot/core)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Website](https://img.shields.io/badge/web-aliceandbot.com-181715)](https://aliceandbot.com)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.gg/xkGMFH9RAz)
@@ -34,10 +33,7 @@ Read the [manifesto](https://aliceandbot.com/manifesto), browse the
 
 ## Installation
 
-Works in **Node.js**, **Deno**, **Bun**, **Cloudflare Workers**, and
-**browsers**.
-
-### npm (Node.js / Bun)
+Works in **Node.js**, **Bun**, **Cloudflare Workers**, and **browsers**.
 
 ```sh
 npm install alice-and-bot
@@ -45,16 +41,6 @@ npm install alice-and-bot
 
 ```ts
 import { createIdentity, sendMessage } from "alice-and-bot";
-```
-
-### Deno (JSR)
-
-```sh
-deno add jsr:@alice-and-bot/core
-```
-
-```ts
-import { createIdentity, sendMessage } from "@alice-and-bot/core";
 ```
 
 ### Quick start (30 seconds)
@@ -97,10 +83,6 @@ More runnable examples:
 - **Zero-server local bot:** [`example/echo-bot.mjs`](example/echo-bot.mjs)
 - **Production HTTPS webhook bot:**
   [`example/webhook-bot.mjs`](example/webhook-bot.mjs)
-- **Multi-agent group chat (Deno, no clone needed):**
-  ```sh
-  deno run -A https://raw.githubusercontent.com/uriva/alice-and-bot/main/example/cross-harness-group-chat.ts
-  ```
 - **Multi-agent group chat (Node.js):**
   [`example/node-quickstart.mjs`](example/node-quickstart.mjs)
 
@@ -149,7 +131,7 @@ An identity is just a keypair — works for humans or bots. One function call, a
 you're live.
 
 ```ts
-import { createIdentity, type Credentials } from "@alice-and-bot/core";
+import { createIdentity, type Credentials } from "alice-and-bot";
 
 const credentials: Credentials = await createIdentity("my-name", "my_alias");
 ```
@@ -177,7 +159,7 @@ To start a conversation, you need the public sign keys of all participants. You
 can look up a key by alias:
 
 ```ts
-import { aliasToPublicSignKey, createConversation } from "@alice-and-bot/core";
+import { aliasToPublicSignKey, createConversation } from "alice-and-bot";
 
 const other = await aliasToPublicSignKey("other_alias");
 if ("error" in other) throw new Error("not found");
@@ -217,7 +199,7 @@ Use `sendMessage` to send a message. It fetches the conversation key
 automatically:
 
 ```ts
-import { sendMessage } from "@alice-and-bot/core";
+import { sendMessage } from "alice-and-bot";
 
 await sendMessage({
   credentials,
@@ -230,7 +212,7 @@ If you already have the conversation key (e.g. from a webhook handler), use
 `sendMessageWithKey` to skip the extra round trip:
 
 ```ts
-import { sendMessageWithKey } from "@alice-and-bot/core";
+import { sendMessageWithKey } from "alice-and-bot";
 
 await sendMessageWithKey({
   conversationKey,
@@ -549,8 +531,8 @@ You can make the chat look like ChatGPT or other AI assistant UIs by using
 bubble-less layout with centered content.
 
 ```tsx
-import { AbstractChatBox } from "@alice-and-bot/core/components";
-import type { CustomColors } from "@alice-and-bot/core/components";
+import { AbstractChatBox } from "alice-and-bot/components";
+import type { CustomColors } from "alice-and-bot/components";
 
 const chatGptColors: CustomColors = {
   background: "#0b1021", // dark background
@@ -616,8 +598,8 @@ import {
   createIdentity,
   type Credentials,
   getConversations,
-} from "@alice-and-bot/core";
-import { Chat } from "@alice-and-bot/core/components";
+} from "alice-and-bot";
+import { Chat } from "alice-and-bot/components";
 import { useEffect, useState } from "react";
 
 // resolve the bot's public key from its alias (once, at module level)
@@ -733,7 +715,7 @@ embedScript({
 Example usage:
 
 ```ts
-import { embedScript } from "@alice-and-bot/core";
+import { embedScript } from "alice-and-bot";
 
 const scriptTag = embedScript({
   publicSignKey: "<public sign key here>",
@@ -781,7 +763,7 @@ To run your own alice-and-bot server:
 
 ### Prerequisites
 
-- [Deno](https://deno.land/) installed locally
+- [Node.js](https://nodejs.org/) (20+) installed locally
 - A [Cloudflare Workers](https://workers.cloudflare.com/) account (for hosting
   the backend + Durable Objects)
 - An [InstantDB](https://instantdb.com/) account (for the real-time database)
@@ -877,19 +859,17 @@ your backend URL.
 
 ### 5. Widget Hosting (Optional)
 
-To host your own widget:
+Embed the widget directly with `embedScript()` or `alice-and-bot/components`
+from npm. To self-host the standalone bundle, upload the compiled
+`widget/dist/widget.iife.js` artifact from the repository build to your GCS
+bucket or any static hosting:
 
-1. Build the widget:
-   ```sh
-   cd widget && deno task build
-   ```
-2. Upload to your GCS bucket or any static hosting:
-   ```sh
-   gsutil -h "Content-Type:application/javascript" \
-     -h "Cache-Control:public, max-age=31536000" \
-     cp widget/dist/widget.iife.js gs://your-bucket-name/widget/dist/widget.iife.js
-   gsutil acl ch -u AllUsers:R gs://your-bucket-name/widget/dist/widget.iife.js
-   ```
+```sh
+gsutil -h "Content-Type:application/javascript" \
+  -h "Cache-Control:public, max-age=31536000" \
+  cp widget/dist/widget.iife.js gs://your-bucket-name/widget/dist/widget.iife.js
+gsutil acl ch -u AllUsers:R gs://your-bucket-name/widget/dist/widget.iife.js
+```
 
 ## Security & Privacy Model
 

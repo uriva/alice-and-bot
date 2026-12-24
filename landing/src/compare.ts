@@ -143,9 +143,6 @@ const whenPickOther: TradeoffCard[] = [
 const installSnippet = `# npm (Node.js / Bun)
 npm install alice-and-bot
 
-# Deno (JSR)
-deno add jsr:@alice-and-bot/core
-
 # MCP server (any MCP client)
 npx -y alice-and-bot-mcp`;
 
@@ -298,7 +295,7 @@ export const compare = (): TemplateResult => {
             Try it in 60 seconds
           </h2>
           <p class="text-sm text-[#57534e] dark:text-[#a8a298] mb-3">
-            MIT open source. Same TypeScript SDK runs in Deno, Node.js,
+            MIT open source. Same TypeScript SDK runs in Node.js,
             Cloudflare Workers, and browsers.
           </p>
           ${shellCode(installSnippet)}

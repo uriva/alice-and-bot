@@ -9,17 +9,12 @@ Alice&Bot is a developer-first, end-to-end encrypted chat platform. Bots are
 first-class citizens — create identities, send/receive messages, show typing
 indicators and progress bars, all via a TypeScript API.
 
-Packages: `alice-and-bot` on [npm](https://www.npmjs.com/package/alice-and-bot)
-and `@alice-and-bot/core` on [JSR](https://jsr.io/@alice-and-bot/core)
+Package: `alice-and-bot` on [npm](https://www.npmjs.com/package/alice-and-bot)
 
 ## Install
 
 ```bash
-# npm (Node.js / Bun)
 npm install alice-and-bot
-
-# Deno (JSR)
-deno add jsr:@alice-and-bot/core
 ```
 
 ## Quick start — live echo bot (no public server required)
@@ -45,7 +40,7 @@ console.log(await chatWithMeLink(credentials.publicSignKey));
 
 Users can chat with the bot via the printed `chatWithMeLink` or by searching for
 its alias in the app. When deploying a public HTTPS server, swap `listen()` for
-`setWebhook` + `verifyWebhookOrigin` + `handleWebhookUpdate` (see the Deno
+`setWebhook` + `verifyWebhookOrigin` + `handleWebhookUpdate` (see the Node.js
 webhook server pattern below).
 
 ## Core concepts
@@ -187,7 +182,7 @@ Maximum text length: 10,000 characters.
 Create a conversation between participants.
 
 ```typescript
-import { createConversation } from "@alice-and-bot/core";
+import { createConversation } from "alice-and-bot";
 const result = await createConversation(
   [botCredentials.publicSignKey, userPublicSignKey],
   "Support Chat",
@@ -201,7 +196,7 @@ const result = await createConversation(
 Find conversations involving these participants.
 
 ```typescript
-import { getConversations } from "@alice-and-bot/core";
+import { getConversations } from "alice-and-bot";
 const conversations = await getConversations(
   [credentials.publicSignKey],
   credentials,
@@ -214,7 +209,7 @@ const conversations = await getConversations(
 Get conversation metadata and participant profiles.
 
 ```typescript
-import { getConversationInfo } from "@alice-and-bot/core";
+import { getConversationInfo } from "alice-and-bot";
 const info = await getConversationInfo(conversationId, credentials);
 // { conversationInfo: { participants: [{ publicSignKey, name?, avatar?, alias? }], isPartial } }
 ```
@@ -225,7 +220,7 @@ Fetch and auto-decrypt messages from a conversation. Convenience wrapper that
 fetches the conversation key and decrypts all messages automatically.
 
 ```typescript
-import { getDecryptedMessages } from "@alice-and-bot/core";
+import { getDecryptedMessages } from "alice-and-bot";
 const result = await getDecryptedMessages({ conversationId, credentials });
 // { messages: DecipheredMessage[], hasMore: boolean }
 // or { error: "not-participant" | "invalid-auth" }
@@ -239,7 +234,7 @@ Supports pagination via `before` (timestamp cursor) and `limit` (default 50, max
 Lower-level version that returns raw encrypted payloads.
 
 ```typescript
-import { getMessages } from "@alice-and-bot/core";
+import { getMessages } from "alice-and-bot";
 const result = await getMessages({ conversationId, credentials });
 // { messages: [{ id, payload, timestamp }], hasMore: boolean }
 ```
@@ -251,7 +246,7 @@ const result = await getMessages({ conversationId, credentials });
 Look up a user's profile.
 
 ```typescript
-import { getProfile } from "@alice-and-bot/core";
+import { getProfile } from "alice-and-bot";
 const profile = await getProfile(publicSignKey);
 // { name?, avatar?, alias? } or null
 ```
@@ -261,7 +256,7 @@ const profile = await getProfile(publicSignKey);
 Resolve an alias to a public sign key.
 
 ```typescript
-import { aliasToPublicSignKey } from "@alice-and-bot/core";
+import { aliasToPublicSignKey } from "alice-and-bot";
 const result = await aliasToPublicSignKey("some_user");
 // { publicSignKey: "..." } or { error: "no-such-alias" }
 ```
@@ -271,7 +266,7 @@ const result = await aliasToPublicSignKey("some_user");
 Reverse lookup — key to alias.
 
 ```typescript
-import { publicSignKeyToAlias } from "@alice-and-bot/core";
+import { publicSignKeyToAlias } from "alice-and-bot";
 const result = await publicSignKeyToAlias(key);
 // { alias: "..." } or { error: "no-such-identity" | "no-alias" }
 ```
@@ -283,7 +278,7 @@ const result = await publicSignKeyToAlias(key);
 Show/hide the typing indicator.
 
 ```typescript
-import { sendTyping } from "@alice-and-bot/core";
+import { sendTyping } from "alice-and-bot";
 await sendTyping({
   conversation: conversationId,
   isTyping: true,
@@ -299,7 +294,7 @@ await sendTyping({
 Encrypt and upload a file. Returns an `Attachment` to include in a message.
 
 ```typescript
-import { uploadAttachment } from "@alice-and-bot/core";
+import { uploadAttachment } from "alice-and-bot";
 const attachment = await uploadAttachment({
   credentials,
   conversationId,
@@ -325,7 +320,7 @@ Messages and file attachments on the hosted service auto-delete after 30 days
 Decrypt and download an attachment.
 
 ```typescript
-import { downloadAttachment } from "@alice-and-bot/core";
+import { downloadAttachment } from "alice-and-bot";
 const arrayBuffer = await downloadAttachment({
   url: attachment.url,
   conversationKey,
@@ -338,7 +333,7 @@ Bots can show spinners and progress bars in the chat without sending actual
 messages, via the UI update endpoint.
 
 ```typescript
-import { buildUiUpdateUrl } from "@alice-and-bot/core";
+import { buildUiUpdateUrl } from "alice-and-bot";
 
 const elementId = crypto.randomUUID();
 const url = buildUiUpdateUrl(elementId);
@@ -380,7 +375,7 @@ await fetch(url, {
 Generate a link that opens a chat with this identity.
 
 ```typescript
-import { chatWithMeLink } from "@alice-and-bot/core";
+import { chatWithMeLink } from "alice-and-bot";
 const link = await chatWithMeLink(credentials.publicSignKey);
 // "https://aliceandbot.com/chat?chatWith=..."
 ```
@@ -393,43 +388,64 @@ Credentials ARE the identity. If you lose them, the identity is gone. Store them
 securely (env vars, secret manager, encrypted file).
 
 ```typescript
-import { createIdentity } from "@alice-and-bot/core";
+import { readFile, writeFile } from "node:fs/promises";
+import { createIdentity } from "alice-and-bot";
 
 // First run — create and persist
 const credentials = await createIdentity("My Bot");
-await Deno.writeTextFile("credentials.json", JSON.stringify(credentials));
+await writeFile("credentials.json", JSON.stringify(credentials));
 
 // Subsequent runs — load from file
-const credentials = JSON.parse(await Deno.readTextFile("credentials.json"));
+const saved = JSON.parse(await readFile("credentials.json", "utf8"));
 ```
 
-### Bot with webhook (Deno server)
+### Bot with webhook (Node.js server)
 
 ```typescript
+import { createServer, type IncomingMessage } from "node:http";
 import {
   type Credentials,
   handleWebhookUpdate,
   sendMessageWithKey,
   setWebhook,
+  verifyWebhookOrigin,
   type WebhookUpdate,
-} from "@alice-and-bot/core";
+} from "alice-and-bot";
 
-const credentials: Credentials = JSON.parse(
-  Deno.env.get("BOT_CREDENTIALS")!,
-);
+const credentials: Credentials = JSON.parse(process.env.BOT_CREDENTIALS!);
 
-await setWebhook({ url: "https://my-bot.deno.dev/webhook", credentials });
+await setWebhook({ url: "https://my-bot.example.com/webhook", credentials });
 
-Deno.serve(async (req) => {
-  if (new URL(req.url).pathname !== "/webhook") {
-    return new Response("Not found", { status: 404 });
+const readJsonBody = (req: IncomingMessage) =>
+  new Promise<WebhookUpdate>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+
+createServer(async (req, res) => {
+  if (req.method !== "POST" || req.url !== "/webhook") {
+    res.writeHead(404).end("Not found");
+    return;
   }
-  const body: WebhookUpdate = await req.json();
+  const body = await readJsonBody(req);
+  if (!(await verifyWebhookOrigin(body))) {
+    res.writeHead(401).end("Invalid webhook signature");
+    return;
+  }
   const event = await handleWebhookUpdate(body, credentials, {
     requireServerSignature: true,
   });
   if (!event || event.message.publicSignKey === credentials.publicSignKey) {
-    return new Response("ok");
+    res.writeHead(200).end("ok");
+    return;
   }
   const { conversationId, message, conversationKey } = event;
 
@@ -441,8 +457,8 @@ Deno.serve(async (req) => {
       message: { type: "text", text: `Echo: ${message.text}` },
     });
   }
-  return new Response("ok");
-});
+  res.writeHead(200).end("ok");
+}).listen(Number(process.env.PORT ?? 8787));
 ```
 
 ### Show thinking indicator while processing
@@ -452,7 +468,7 @@ import {
   buildUiUpdateUrl,
   handleWebhookUpdate,
   sendMessageWithKey,
-} from "@alice-and-bot/core";
+} from "alice-and-bot";
 
 const handleMessage = async (webhookBody, credentials) => {
   const { conversationId, message, conversationKey } =
@@ -497,6 +513,6 @@ const handleMessage = async (webhookBody, credentials) => {
 ## Links
 
 - [GitHub](https://github.com/uriva/alice-and-bot)
-- [JSR Package](https://jsr.io/@alice-and-bot/core)
+- [npm Package](https://www.npmjs.com/package/alice-and-bot)
 - [Web App](https://aliceandbot.com/chat)
 - [Discord](https://discord.gg/xkGMFH9RAz)
