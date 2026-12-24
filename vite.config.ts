@@ -1,8 +1,8 @@
 import { defineConfig, type Plugin } from "vite";
 import deno from "@deno/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type RouteMeta, routeMetaByPath } from "./landing/src/route-meta.ts";
 
@@ -58,6 +58,7 @@ const routeShellMarkup = (meta: RouteMeta) =>
               <a href="/docs">Docs</a>
               <a href="/mcp">MCP</a>
               <a href="/compare">Compare</a>
+              <a href="/blog">Blog</a>
               <a href="/security">Security</a>
               <a href="/manifesto">Manifesto</a>
               <a href="/chat">Messenger</a>
@@ -201,10 +202,9 @@ const spaFallback = (): Plugin => ({
     Object.entries(routeMetaByPath)
       .filter(([routePath]) => routePath !== "/")
       .forEach(([routePath, meta]) => {
-        writeFileSync(
-          resolve(distDir, `${routePath.slice(1)}.html`),
-          withRouteMeta(indexHtml, routePath, meta),
-        );
+        const outputPath = resolve(distDir, `${routePath.slice(1)}.html`);
+        mkdirSync(dirname(outputPath), { recursive: true });
+        writeFileSync(outputPath, withRouteMeta(indexHtml, routePath, meta));
       });
   },
 });

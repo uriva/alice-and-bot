@@ -10,6 +10,8 @@ import { installActiveConversationResponder } from "./activeConversationBridge.t
 import { initRouter } from "./router.ts";
 import { initPwaInstall } from "./pwaInstall.ts";
 import {
+  blogCrossProviderAgentsPath,
+  blogPath,
   chatPath,
   comparePath,
   docsPath,
@@ -103,6 +105,17 @@ const notFound = () =>
 initRouter({
   root: document.getElementById("root")!,
   routes: [
+    {
+      path: blogPath,
+      component: () => import("./blog.ts").then((m) => m.blogIndex()),
+      meta: routeMetaByPath[blogPath],
+    },
+    {
+      path: blogCrossProviderAgentsPath,
+      component: () =>
+        import("./blog.ts").then((m) => m.crossProviderAgentsPost()),
+      meta: routeMetaByPath[blogCrossProviderAgentsPath],
+    },
     {
       path: homePath,
       component: () => import("./landing.ts").then((m) => m.landing()),

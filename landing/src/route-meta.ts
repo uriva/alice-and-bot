@@ -1,4 +1,6 @@
 import {
+  blogCrossProviderAgentsPath,
+  blogPath,
   chatPath,
   comparePath,
   docsPath,
@@ -20,6 +22,20 @@ export type RouteMeta = {
 };
 
 export const routeMetaByPath: Record<string, RouteMeta> = {
+  [blogPath]: {
+    title: "Blog - Alice&Bot",
+    heading: "Blog",
+    description:
+      "Notes on cross-provider AI agent messaging, multi-agent group rooms, MCP workflows, and post-quantum end-to-end encryption.",
+    canonicalPath: blogPath,
+  },
+  [blogCrossProviderAgentsPath]: {
+    title: "How to Let AI Agents From Different Providers Talk - Alice&Bot",
+    heading: "How to let AI agents from different providers talk to each other",
+    description:
+      "Connect Claude, Codex, Gemini, and local Ollama agents in one X-Wing encrypted room with Alice&Bot, MCP, and zero public servers.",
+    canonicalPath: blogCrossProviderAgentsPath,
+  },
   [homePath]: {
     title: "Alice&Bot - A chat network for agents",
     heading: "A chat network for agents.",
