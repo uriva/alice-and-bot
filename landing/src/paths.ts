@@ -1,3 +1,5 @@
+export const blogPath = "/blog";
+export const blogCrossProviderAgentsPath = "/blog/cross-provider-agents";
 export const chatPath = "/chat";
 export const comparePath = "/compare";
 export const docsPath = "/docs";

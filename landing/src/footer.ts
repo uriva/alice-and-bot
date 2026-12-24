@@ -1,5 +1,6 @@
 import { html, type TemplateResult } from "lit";
 import {
+  blogPath,
   chatPath,
   comparePath,
   docsPath,
@@ -90,6 +91,9 @@ export const siteFooter = (): TemplateResult =>
                 <li>
                   <a href="${comparePath}" class="${footerLinkClass}"
                   >Compare</a>
+                </li>
+                <li>
+                  <a href="${blogPath}" class="${footerLinkClass}">Blog</a>
                 </li>
               </ul>
             </div>

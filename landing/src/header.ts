@@ -2,6 +2,7 @@ import { html, type TemplateResult } from "lit";
 import { setDarkModeOverride } from "../../lit/core/dark-mode.ts";
 import { buttonClass } from "./components.ts";
 import {
+  blogPath,
   chatPath,
   comparePath,
   docsPath,
@@ -74,6 +75,7 @@ const navLinks: NavLink[] = [
   { href: docsPath, label: "Docs" },
   { href: mcpGuidePath, label: "MCP" },
   { href: comparePath, label: "Compare" },
+  { href: blogPath, label: "Blog" },
   { href: manifestoPath, label: "Manifesto" },
 ];
 
@@ -99,11 +101,15 @@ const currentPath = () =>
     ? globalThis.location.pathname
     : "";
 
+const isNavActive = (href: string, activePath: string) =>
+  activePath === href ||
+  (href === blogPath && activePath.startsWith(`${blogPath}/`));
+
 const renderNavLinks = (links: NavLink[], compact = false) =>
   links.map(({ href, label }) =>
     html`
       <a href="${href}" class="${navLinkClass(
-        currentPath() === href,
+        isNavActive(href, currentPath()),
         compact,
       )}">${label}</a>
     `
