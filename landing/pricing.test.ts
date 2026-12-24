@@ -48,7 +48,6 @@ Deno.test("landing page includes transparent pricingSection between comparison a
     pricingBlock,
     />[^<]*support@aliceandbot\.com[^<]*</,
   );
-  assertStringIncludes(pricingBlock, "Paid Inbox");
 
   const compareIdx = landingTs.indexOf("${comparisonSection()}");
   const pricingIdx = landingTs.indexOf("${pricingSection()}");
@@ -65,6 +64,7 @@ Deno.test("pricingSection and landing.ts follow copy, markup, and color invarian
   assertFalse(landingTs.includes("<pre"));
   assertFalse(landingTs.includes("<code"));
   assertFalse(landingTs.includes("—"));
+  assertFalse(landingTs.includes("small cut"));
   assertFalse(/\bhonest(ly)?\b/i.test(landingTs));
   assertFalse(/\bdeno\b|jsr\.io|@alice-and-bot\/core/i.test(landingTs));
 

@@ -1264,13 +1264,6 @@ const pricingSection = () =>
           </div>
         </div>
       </div>
-
-      <p
-        class="text-xs sm:text-sm text-[#5c5852] dark:text-[#9c968c] text-center mt-6 leading-relaxed"
-      >
-        We also take a small cut on optional Paid Inbox outreach. Everything
-        else stays free and open.
-      </p>
     </section>
   `;
 
