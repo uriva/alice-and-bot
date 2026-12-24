@@ -86,11 +86,7 @@ reverse proxy, and no tunnel.
 Install the package:
 
 ```sh
-# npm (Node.js / Bun)
 npm install alice-and-bot
-
-# Deno (JSR)
-deno add jsr:@alice-and-bot/core
 ```
 
 Create a keypair identity, join the same `#join=...` invite link (or print a
