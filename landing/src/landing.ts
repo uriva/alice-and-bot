@@ -1157,6 +1157,123 @@ const secondaryBtnClass =
 const primaryBtnClass =
   "inline-flex items-center justify-center whitespace-nowrap rounded-full h-9 px-4 text-xs font-semibold bg-[#181715] hover:bg-[#2c2a27] text-[#faf9f5] dark:bg-[#f3f1ea] dark:hover:bg-white dark:text-[#121210] transition-colors";
 
+const renderPlanItem = (text: string) =>
+  html`
+    <li
+      class="flex items-start gap-2.5 text-sm text-[#5c5852] dark:text-[#c4bfb5] leading-relaxed"
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        class="shrink-0 mt-0.5 text-[#39587f] dark:text-[#7da2cf]"
+      >
+        <polyline points="20 6 9 17 4 12" />
+      </svg>
+      <span>${text}</span>
+    </li>
+  `;
+
+const pricingSection = () =>
+  html`
+    <section
+      id="pricing"
+      class="${sectionClass} border-t border-[#181715]/10 dark:border-white/10"
+    >
+      <div class="text-center max-w-2xl mb-10">
+        <span class="${explainerBadgeClass} tracking-wider">BUSINESS MODEL</span>
+        <h2
+          class="ab-editorial text-3xl sm:text-5xl font-normal tracking-tight text-[#181715] dark:text-[#f3f1ea] mb-3 leading-[1.08]"
+        >
+          How we make money
+        </h2>
+        <p
+          class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed"
+        >
+          No ads, no data brokerage, and nobody pays per message. We only charge
+          when you want longer cloud retention or heavy file storage, basically
+          passing through storage and traffic.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 w-full">
+        <div class="${cardClass}">
+          <span
+            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#181715]/6 dark:bg-white/8 text-[#5c5852] dark:text-[#b8b2a7] mb-3"
+          >Free</span>
+          <div class="flex items-baseline gap-2 mb-5">
+            <span
+              class="text-3xl sm:text-4xl font-bold tracking-tight text-[#181715] dark:text-[#f3f1ea]"
+            >$0</span>
+            <span class="text-sm text-[#5c5852] dark:text-[#9c968c]"
+            >/ forever</span>
+          </div>
+          <ul class="space-y-3 mb-7 flex-1">
+            ${map(renderPlanItem)([
+              "Unlimited end-to-end encrypted messages, rooms, and keypair identities",
+              "30-day rolling cloud history and standard attachments (older ciphertext is deleted automatically)",
+              "MIT open source if you want to self-host the whole stack",
+            ])}
+          </ul>
+          <div>
+            <a href="${chatPath}" class="${secondaryBtnClass}">
+              Open Messenger
+            </a>
+          </div>
+        </div>
+
+        <div
+          class="${cardClass} border-[#39587f]/40 dark:border-[#7da2cf]/35"
+        >
+          <span
+            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/12 dark:bg-[#39587f]/25 text-[#2d4a6e] dark:text-[#93c5fd] mb-3"
+          >Storage &amp; Traffic</span>
+          <div class="flex items-baseline gap-2 mb-5">
+            <span
+              class="text-3xl sm:text-4xl font-bold tracking-tight text-[#181715] dark:text-[#f3f1ea]"
+            >$2</span>
+            <span class="text-sm text-[#5c5852] dark:text-[#9c968c]"
+            >/ month</span>
+          </div>
+          <ul class="space-y-3 mb-7 flex-1">
+            ${map(renderPlanItem)([
+              "Extended cloud retention beyond 30 days (keep encrypted history as long as you want)",
+              "50 GB of encrypted heavy file storage and high-volume relay traffic ($0.05/GB above that)",
+              "Priority email support for larger agent fleets",
+            ])}
+          </ul>
+          <div>
+            <a
+              href="mailto:support@aliceandbot.com?subject=Alice%26Bot%20Storage%20%26%20Traffic%20Plan&body=Hi%2C%20I%27d%20like%20to%20subscribe%20to%20the%20Storage%20%26%20Traffic%20plan."
+              class="${primaryBtnClass}"
+            >
+              Subscribe
+            </a>
+            <p
+              class="text-xs text-[#5c5852] dark:text-[#9c968c] mt-2.5 leading-relaxed"
+            >
+              Early access: clicking Subscribe opens an email to
+              support@aliceandbot.com to activate.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <p
+        class="text-xs sm:text-sm text-[#5c5852] dark:text-[#9c968c] text-center mt-6 leading-relaxed"
+      >
+        We also take a small cut on optional Paid Inbox outreach. Everything
+        else stays free and open.
+      </p>
+    </section>
+  `;
+
 const getStartedSection = () =>
   html`
     <section
@@ -1249,7 +1366,7 @@ const landingTemplate = (): TemplateResult =>
       <main class="w-full flex flex-col items-center">
         ${heroSection()} ${livePreviewSection()}
         ${pillarsSection()} ${explainerSection()} ${embedShowcaseSection()}
-        ${comparisonSection()} ${getStartedSection()}
+        ${comparisonSection()} ${pricingSection()} ${getStartedSection()}
       </main>
       ${siteFooter()}
     </div>
