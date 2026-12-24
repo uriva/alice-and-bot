@@ -881,6 +881,25 @@ export const setAvatar = async ({
     }),
   });
 
+export const setIncomingConversationsDisabled = async ({
+  disabled,
+  credentials,
+}: { disabled: boolean; credentials: Credentials }): Promise<
+  | { success: true }
+  | {
+    success: false;
+    error: "not-found" | "invalid-auth";
+  }
+> =>
+  apiClient({
+    endpoint: "setIncomingConversationsDisabled",
+    payload: await buildSignedRequest(
+      credentials,
+      "setIncomingConversationsDisabled",
+      { disabled },
+    ),
+  });
+
 export const setPqEncryptKey = async ({
   publicPqEncryptKey,
   credentials,
@@ -1217,5 +1236,6 @@ export {
   getBalanceAndTransactionsSigned,
   getProfile,
   prepareCryptoPaymentSigned,
+  setIncomingConversationsDisabledSigned,
   setPriceTagSigned,
 } from "../../backend/src/api.ts";

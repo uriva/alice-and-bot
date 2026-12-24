@@ -105,6 +105,7 @@ export type CachedIdentity = {
   alias?: string;
   shortId?: string;
   priceTag?: number;
+  incomingConversationsDisabled?: boolean;
   webhook?: string;
   instantEmail?: string;
 };
@@ -186,6 +187,7 @@ const toCachedIdentity = (raw: {
   alias?: string;
   shortId?: string;
   priceTag?: number;
+  incomingConversationsDisabled?: boolean;
   webhook?: string;
   instantEmail?: string;
 }): CachedIdentity => ({
@@ -196,6 +198,9 @@ const toCachedIdentity = (raw: {
   ...(raw.alias !== undefined ? { alias: raw.alias } : {}),
   ...(raw.shortId !== undefined ? { shortId: raw.shortId } : {}),
   ...(raw.priceTag !== undefined ? { priceTag: raw.priceTag } : {}),
+  ...(raw.incomingConversationsDisabled !== undefined
+    ? { incomingConversationsDisabled: raw.incomingConversationsDisabled }
+    : {}),
   ...(raw.webhook !== undefined ? { webhook: raw.webhook } : {}),
   ...(raw.instantEmail !== undefined ? { instantEmail: raw.instantEmail } : {}),
 });

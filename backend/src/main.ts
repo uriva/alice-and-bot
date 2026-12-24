@@ -637,8 +637,17 @@ export const endpoints: BackendApiImpl = {
     getProfile: async ({ publicSignKey }) => {
       const identity = await getCachedIdentityByPublicSignKey(publicSignKey);
       if (!identity) return { profile: null };
-      const { name, avatar, alias, priceTag } = identity;
-      return { profile: { name, avatar, alias, priceTag } };
+      const { name, avatar, alias, priceTag, incomingConversationsDisabled } =
+        identity;
+      return {
+        profile: {
+          name,
+          avatar,
+          alias,
+          priceTag,
+          incomingConversationsDisabled,
+        },
+      };
     },
     getConversations: async ({ publicSignKeys, auth }) => {
       if (auth === undefined) return { conversations: [] };
@@ -1013,6 +1022,29 @@ export const endpoints: BackendApiImpl = {
       }
       await transact(
         tx.identities[identity.id].update({ priceTag }),
+      );
+      invalidateIdentity(publicSignKey);
+      return { success: true };
+    },
+    setIncomingConversationsDisabled: async (
+      { payload, publicSignKey, nonce, authToken },
+    ) => {
+      const authOk = await verifyAuthToken({
+        action: "setIncomingConversationsDisabled",
+        payload,
+        publicSignKey,
+        nonce,
+        authToken,
+      });
+      if (!authOk) return { success: false, error: "invalid-auth" };
+      const identity = await getCachedIdentityByPublicSignKey(publicSignKey);
+      if (!identity) {
+        return { success: false, error: "not-found" };
+      }
+      await transact(
+        tx.identities[identity.id].update({
+          incomingConversationsDisabled: payload.disabled,
+        }),
       );
       invalidateIdentity(publicSignKey);
       return { success: true };

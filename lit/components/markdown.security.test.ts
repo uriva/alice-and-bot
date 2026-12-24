@@ -232,6 +232,19 @@ Deno.test("[HIGH-07] confirmPaidOutreach prompts user when priceTag > 0 and abor
     },
   );
   assertEquals(freeOk, true);
+
+  const disabled = await confirmPaidOutreach(
+    "pk-closed-bot",
+    "pk-me",
+    () =>
+      Promise.resolve({
+        profile: { priceTag: 250, incomingConversationsDisabled: true },
+      }),
+    () => {
+      throw new Error("Should not prompt when incoming conversations disabled");
+    },
+  );
+  assertEquals(disabled, false);
 });
 
 Deno.test("[HIGH-03] processChatState drops messages signed by non-participants when allowedParticipantKeys is provided", () => {

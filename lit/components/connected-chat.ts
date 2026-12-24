@@ -184,13 +184,19 @@ export const confirmPaidOutreach = async (
   myPublicSignKey: string,
   fetchProfile: (
     publicSignKey: string,
-  ) => Promise<{ profile: { priceTag?: number } | null }> = getProfile,
+  ) => Promise<{
+    profile: {
+      priceTag?: number;
+      incomingConversationsDisabled?: boolean;
+    } | null;
+  }> = getProfile,
   confirmFn: (message: string) => boolean = (msg) => globalThis.confirm(msg),
 ): Promise<boolean> => {
   if (!targetPublicSignKey || targetPublicSignKey === myPublicSignKey) {
     return true;
   }
   const { profile } = await fetchProfile(targetPublicSignKey);
+  if (profile?.incomingConversationsDisabled) return false;
   const priceTag = profile?.priceTag ?? 0;
   if (priceTag <= 0) return true;
   const costInDollars = (priceTag / 100).toFixed(2);

@@ -26,6 +26,7 @@ import {
   resolveHandle,
   sendMessage,
   setAlias,
+  setIncomingConversationsDisabled,
   setName,
   setPriceTagSigned,
 } from "../../protocol/src/clientApi.ts";
@@ -1465,6 +1466,7 @@ let yourKeyProfile: {
   avatar?: string;
   alias?: string;
   priceTag?: number;
+  incomingConversationsDisabled?: boolean;
 } | null = null;
 let yourKeyProfileUnsub: (() => void) | null = null;
 let yourKeyNameInput = "";
@@ -1476,6 +1478,10 @@ let yourKeyAliasStatus: { type: "success" | "error"; message: string } | null =
 let yourKeyPriceTagInput = "0";
 let yourKeyPriceStatus: { type: "success" | "error"; message: string } | null =
   null;
+let yourKeyIncomingSaving = false;
+let yourKeyIncomingStatus:
+  | { type: "success" | "error"; message: string }
+  | null = null;
 let yourKeyBalanceData: {
   balance: number;
   transactions: unknown[];
@@ -1757,6 +1763,15 @@ const startConversation = async (
   for (const key of participantKeys) {
     if (key === creds.publicSignKey) continue;
     const { profile } = await getProfile(key);
+    if (profile?.incomingConversationsDisabled) {
+      showToast(
+        participantKeys.length > 2
+          ? "One or more recipients have disabled incoming conversations"
+          : "This account has disabled incoming conversations",
+        "error",
+      );
+      return null;
+    }
     if (profile?.priceTag) totalCost += profile.priceTag;
   }
   if (totalCost > 0) {
@@ -1780,8 +1795,12 @@ const startConversation = async (
     {
       loading: "Creating conversation\u2026",
       success: "Conversation created",
-      error: (e) =>
-        `Failed to create conversation: ${(e as Error)?.message ?? "error"}`,
+      error: (e) => {
+        const msg = (e as Error)?.message;
+        return msg === "incoming-conversations-disabled"
+          ? "This account has disabled incoming conversations"
+          : `Failed to create conversation: ${msg ?? "error"}`;
+      },
     },
   );
   setSelectedConversation(response.conversationId);
@@ -6534,6 +6553,57 @@ const yourKey = () => {
       });
   };
 
+  const onToggleIncomingConversations = () => {
+    const creds = credentials;
+    if (!creds || yourKeyIncomingSaving) return;
+    const nextDisabled = !yourKeyProfile?.incomingConversationsDisabled;
+    const prevProfile = yourKeyProfile;
+    yourKeyIncomingSaving = true;
+    yourKeyProfile = yourKeyProfile
+      ? { ...yourKeyProfile, incomingConversationsDisabled: nextDisabled }
+      : { incomingConversationsDisabled: nextDisabled };
+    yourKeyIncomingStatus = null;
+    rerenderChat();
+    setIncomingConversationsDisabled({
+      disabled: nextDisabled,
+      credentials: creds,
+    })
+      .then((res) => {
+        yourKeyIncomingSaving = false;
+        if (res.success) {
+          yourKeyIncomingStatus = {
+            type: "success",
+            message: nextDisabled
+              ? "Incoming conversations disabled"
+              : "Incoming conversations enabled",
+          };
+          rerenderChat();
+          setTimeout(() => {
+            if (yourKeyIncomingStatus?.type === "success") {
+              yourKeyIncomingStatus = null;
+              rerenderChat();
+            }
+          }, 2000);
+          return;
+        }
+        yourKeyProfile = prevProfile;
+        yourKeyIncomingStatus = {
+          type: "error",
+          message: "Failed to update setting",
+        };
+        rerenderChat();
+      })
+      .catch(() => {
+        yourKeyIncomingSaving = false;
+        yourKeyProfile = prevProfile;
+        yourKeyIncomingStatus = {
+          type: "error",
+          message: "Failed to update setting",
+        };
+        rerenderChat();
+      });
+  };
+
   const onSavePrice = () => {
     const creds = credentials;
     if (!creds) return;
@@ -6745,6 +6815,31 @@ const yourKey = () => {
 
       <!-- Notifications & Sounds -->
       ${notificationsSettingsCard()}
+
+      <!-- Privacy -->
+      <div
+        data-testid="privacy-settings-card"
+        class="bg-white dark:bg-[#151513] border border-[#e7e4dc] dark:border-[#252420] rounded-2xl px-5 py-4"
+      >
+        <div class="${settingsRowClass}">
+          <div class="min-w-0">
+            <div class="text-sm font-medium">Allow incoming conversations</div>
+            <div class="text-xs text-[#78736a] dark:text-[#8c867c]">
+              ${yourKeyProfile?.incomingConversationsDisabled
+                ? "Disabled \u2014 no one can start a new chat with you. Existing conversations work normally."
+                : "Anyone with your handle or link can start a new chat with you"}
+            </div>
+          </div>
+          ${settingsSwitch({
+            checked: !yourKeyProfile?.incomingConversationsDisabled,
+            disabled: yourKeyIncomingSaving,
+            label: "Allow incoming conversations",
+            testId: "toggle-incoming-conversations",
+            onToggle: onToggleIncomingConversations,
+          })}
+        </div>
+        ${statusBadge(yourKeyIncomingStatus)}
+      </div>
 
       <!-- Devices -->
       <div
@@ -8849,6 +8944,8 @@ export const chat = (): TemplateResult => {
   yourKeyBalanceData = null;
   yourKeyDepositData = null;
   yourKeyPriceTagInput = "0";
+  yourKeyIncomingSaving = false;
+  yourKeyIncomingStatus = null;
   transferImportInFlight = false;
   pendingMcpPair.code = null;
   pendingMcpPair.conversationId = null;

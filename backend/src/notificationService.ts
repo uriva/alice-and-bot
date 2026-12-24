@@ -489,6 +489,12 @@ const fetchPushSubscriptionsForDismiss = async ({
     ...(rawIdentity.priceTag !== undefined
       ? { priceTag: rawIdentity.priceTag }
       : {}),
+    ...(rawIdentity.incomingConversationsDisabled !== undefined
+      ? {
+        incomingConversationsDisabled:
+          rawIdentity.incomingConversationsDisabled,
+      }
+      : {}),
     ...(rawIdentity.webhook !== undefined
       ? { webhook: rawIdentity.webhook }
       : {}),

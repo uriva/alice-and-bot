@@ -83,6 +83,7 @@ const buildAttrs = () => [
   blobAttr("identities", "instantEmail", { "unique?": true, "index?": true }),
   blobAttr("identities", "lastActiveAt"),
   blobAttr("identities", "priceTag"),
+  blobAttr("identities", "incomingConversationsDisabled"),
   blobAttr("identities", "webhook"),
 
   idAttr("conversations"),

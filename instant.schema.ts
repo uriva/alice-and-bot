@@ -45,6 +45,7 @@ const _schema = i.schema({
       alias: i.string().unique().indexed().optional(),
       lastActiveAt: i.number().optional(),
       priceTag: i.number().optional(),
+      incomingConversationsDisabled: i.boolean().optional(),
     }),
     wallets: i.entity({
       balance: i.number().optional(),

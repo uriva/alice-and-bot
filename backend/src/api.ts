@@ -176,6 +176,16 @@ export const backendApiSchema = {
       }),
     ]),
   ),
+  setIncomingConversationsDisabled: authenticatedEndpoint(
+    z.object({ disabled: z.boolean() }),
+    z.union([
+      z.object({ success: z.literal(true) }),
+      z.object({
+        success: z.literal(false),
+        error: z.enum(["not-found", "invalid-auth"]),
+      }),
+    ]),
+  ),
   getBalanceAndTransactions: authenticatedEndpoint(
     z.object({}),
     z.union([
@@ -261,6 +271,7 @@ export const backendApiSchema = {
           "must-own-an-identity",
           "insufficient-balance",
           "price-changed",
+          "incoming-conversations-disabled",
           "invalid-auth",
         ]),
       }),
@@ -352,6 +363,7 @@ export const backendApiSchema = {
             avatar: z.string().optional(),
             alias: z.string().optional(),
             priceTag: z.number().optional(),
+            incomingConversationsDisabled: z.boolean().optional(),
           }),
           z.null(),
         ]),
@@ -791,6 +803,21 @@ export const setPriceTagSigned = async (
     ),
   });
 
+export const setIncomingConversationsDisabledSigned = async (
+  params: { disabled: boolean; credentials: Credentials },
+): Promise<
+  | { success: true }
+  | { success: false; error: "not-found" | "invalid-auth" }
+> =>
+  apiClient({
+    endpoint: "setIncomingConversationsDisabled",
+    payload: await buildSignedRequest(
+      params.credentials,
+      "setIncomingConversationsDisabled",
+      { disabled: params.disabled },
+    ),
+  });
+
 export const getBalanceAndTransactionsSigned = async (
   credentials: Credentials,
 ): Promise<
@@ -885,6 +912,7 @@ export const getProfile = (
       avatar?: string;
       alias?: string;
       priceTag?: number;
+      incomingConversationsDisabled?: boolean;
     } | null;
   }
 > => apiClient({ endpoint: "getProfile", payload: { publicSignKey } });

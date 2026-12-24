@@ -1132,6 +1132,7 @@ export const subscribeIdentityProfile = (
       avatar?: string;
       alias?: string;
       priceTag?: number;
+      incomingConversationsDisabled?: boolean;
     } | null,
   ) => void,
 ): () => void =>
@@ -1141,8 +1142,22 @@ export const subscribeIdentityProfile = (
       if (error) console.error("Error fetching identity profile", error);
       const identity = data?.identities?.[0];
       if (!identity) return onChange(null);
-      const { id, name, avatar, alias, priceTag } = identity;
-      onChange({ id, name, avatar, alias, priceTag });
+      const {
+        id,
+        name,
+        avatar,
+        alias,
+        priceTag,
+        incomingConversationsDisabled,
+      } = identity;
+      onChange({
+        id,
+        name,
+        avatar,
+        alias,
+        priceTag,
+        incomingConversationsDisabled,
+      });
     },
   );
 

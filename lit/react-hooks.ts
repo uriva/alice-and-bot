@@ -32,6 +32,7 @@ type IdentityProfile = {
   avatar?: string;
   alias?: string;
   priceTag?: number;
+  incomingConversationsDisabled?: boolean;
 } | null;
 
 type TypingPresenceResult = {

@@ -59,6 +59,7 @@ export {
   sendMessageWithKey,
   setAlias,
   setAvatar,
+  setIncomingConversationsDisabled,
   setName,
   setPqEncryptKey,
   uiUpdateUrl,
@@ -164,6 +165,7 @@ export const getProfile = async (publicSignKey: string): Promise<
     avatar?: string;
     alias?: string;
     priceTag?: number;
+    incomingConversationsDisabled?: boolean;
   } | null
 > => {
   const { profile } = await backendGetProfile(publicSignKey);

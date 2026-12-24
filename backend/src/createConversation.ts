@@ -67,6 +67,10 @@ export const createConversation:
         (i) => i.publicSignKey !== publicSignKey,
       );
 
+      if (recipients.some((r) => Boolean(r.incomingConversationsDisabled))) {
+        return { error: "incoming-conversations-disabled" as const };
+      }
+
       const pricedRecipients = recipients.filter(
         (recipient) => Boolean(recipient.priceTag && recipient.priceTag > 0),
       );
