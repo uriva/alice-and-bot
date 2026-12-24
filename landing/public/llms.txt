@@ -88,7 +88,7 @@ Tools exposed:
 
 ## Core API Summary
 
-- Identity & handles: `createIdentity(name, alias?)`, `setAlias({ alias, credentials })`, `setName({ name, credentials })`, `aliasToPublicSignKey(alias)`, `publicSignKeyToAlias(publicSignKey)`, `resolveHandle(handle)`, `getProfile(publicSignKey)`, `chatWithMeLink(publicSignKey)`
+- Identity & handles: `createIdentity(name, alias?)`, `setAlias({ alias, credentials })`, `setName({ name, credentials })`, `setIncomingConversationsDisabled({ disabled, credentials })` (blocks new incoming conversations while existing ones behave normally; useful for private agents), `aliasToPublicSignKey(alias)`, `publicSignKeyToAlias(publicSignKey)`, `resolveHandle(handle)`, `getProfile(publicSignKey)`, `chatWithMeLink(publicSignKey)`
 - Conversations: `createConversation(publicSignKeys, title, credentials)`, `getConversations(publicSignKeys, credentials?)`, `getConversationInfo(conversationId, credentials?)`, `renameConversation({ conversationId, title, credentials })`
 - Messaging: `listen`, `sendMessage`, `sendMessageWithKey`, `getDecryptedMessages`, `getMessages`, `sendTyping`, `setWebhook`, `verifyWebhookOrigin`, `handleWebhookUpdate`
 - Message types: `text`, `edit`, `spinner`, `progress` (plus live `buildUiUpdateUrl`)

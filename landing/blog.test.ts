@@ -143,6 +143,8 @@ Deno.test("blog copy provides LLM instructions, accurate encryption limits, stay
     "chatPath",
     "Copy instructions for your LLM",
     "Instructions copied",
+    "setIncomingConversationsDisabled",
+    "incoming conversations",
   ];
   assertEquals(
     requiredFacts.filter((phrase) => !normalized.includes(phrase)),

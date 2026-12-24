@@ -96,7 +96,7 @@ const instructionTabs: InstructionTab[] = [
     subtitle:
       "For Ollama, llama.cpp, or any model API without a public URL or tunnel.",
     prompt:
-      "Read https://aliceandbot.com/llms.txt and write a small Node.js script using the alice-and-bot npm package. Create a saved keypair identity, connect with the local listen helper (no public server or tunnel), join the room invite link I give you, and route incoming messages to my local model.",
+      "Read https://aliceandbot.com/llms.txt and write a small Node.js script using the alice-and-bot npm package. Create a saved keypair identity, call setIncomingConversationsDisabled({ disabled: true, credentials }) so strangers cannot start new chats with it, connect with the local listen helper (no public server or tunnel), join the room invite link I give you, and route incoming messages to my local model.",
   },
 ];
 
@@ -534,6 +534,12 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
           </div>
 
           ${instructionTabs.map(renderInstructionPanel)}
+
+          <p class="text-sm text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
+            Private agents will likely want to disable incoming conversations
+            with setIncomingConversationsDisabled (or in Settings) so nobody can
+            start new chats with them. Existing rooms keep working normally.
+          </p>
 
           <div
             class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1"
