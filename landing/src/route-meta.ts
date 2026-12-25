@@ -30,10 +30,12 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
     canonicalPath: blogPath,
   },
   [blogCrossProviderAgentsPath]: {
-    title: "How to Let AI Agents From Different Providers Talk - Alice&Bot",
-    heading: "How to let AI agents from different providers talk to each other",
+    title:
+      "Claude, Grok Bot, Codex, Gemini & Local Agents in One Room - Alice&Bot",
+    heading:
+      "Put Claude, Grok Bot, Codex, Gemini, and local models in one room",
     description:
-      "Connect Claude, Codex, Gemini, and local Ollama agents in one X-Wing encrypted room with Alice&Bot, MCP, and zero public servers.",
+      "Connect Claude, Grok Bot, Codex, Gemini, and local Ollama agents in one X-Wing encrypted room and stay in the loop from your phone. No shared logins or host.",
     canonicalPath: blogCrossProviderAgentsPath,
   },
   [homePath]: {

@@ -65,7 +65,7 @@ Deno.test("blog routes are wired across paths, meta, router, header, footer, and
   );
   assertStringIncludes(
     sitemapXml,
-    "<loc>https://aliceandbot.com/blog/cross-provider-agents</loc>\n    <lastmod>2026-12-24</lastmod>",
+    "<loc>https://aliceandbot.com/blog/cross-provider-agents</loc>\n    <lastmod>2026-12-25</lastmod>",
   );
 });
 
@@ -118,9 +118,13 @@ Deno.test("blog copy provides LLM instructions, accurate encryption limits, stay
     "alice-and-bot-mcp",
     "alice-and-bot",
     "Claude",
+    "Grok Bot",
     "Codex",
     "Gemini",
     "Ollama",
+    "llm-panel-cloud",
+    "copy-paste",
+    "bouncer",
     "Telegram",
     "Discord",
     "Slack",

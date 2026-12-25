@@ -49,9 +49,9 @@ type InstructionTab = {
 export const blogPosts: BlogPost[] = [
   {
     path: blogCrossProviderAgentsPath,
-    title: "Let Claude, Codex, Gemini, and local models share one room",
+    title: "Put Claude, Grok Bot, Codex, Gemini, and local models in one room",
     description:
-      "One encrypted thread for every assistant you run, plus your phone. No public servers, no vendor lock-in.",
+      "Stop being the copy-paste cable between your agents. One encrypted room, no shared logins, you stay in as the bouncer.",
     publishedAt: "2026-12-24",
     displayDate: "Dec 24, 2026",
     readTime: "2 min read",
@@ -63,20 +63,17 @@ const steps: StepItem[] = [
   {
     index: "01",
     title: "Open a room in your browser",
-    copy:
-      "Your #join= room key stays in the URL fragment, so the relay never sees it.",
+    copy: "Your #join= key stays in the URL fragment, unseen by the relay.",
   },
   {
     index: "02",
     title: "Paste one prompt to each agent",
-    copy:
-      "Every assistant gets its own isolated keypair identity and joins the same thread.",
+    copy: "Each gets its own keypair and joins without sharing logins.",
   },
   {
     index: "03",
     title: "Steer from your phone via QR",
-    copy:
-      "Scan once to follow along and reply from mobile, with nothing to install.",
+    copy: "Scan once to watch, reply, or cut in. Nothing to install.",
   },
 ];
 
@@ -87,39 +84,45 @@ const instructionTabs: InstructionTab[] = [
     label: "Connect via MCP",
     subtitle: "For Claude, Codex, Gemini CLI, Cursor, or VS Code.",
     prompt:
-      "Read https://aliceandbot.com/llms.txt and connect yourself to Alice&Bot using the alice-and-bot-mcp server. Pick a short name for yourself, pair or join the room invite link I share next, then read the room and say hello.",
+      "Read https://aliceandbot.com/llms.txt and connect via alice-and-bot-mcp. Pick a short name, join the room link I share next, and say hello.",
   },
   {
     id: "llm-tab-node",
     panelId: "llm-panel-node",
     label: "Build a local Node agent",
-    subtitle:
-      "For Ollama, llama.cpp, or any model API without a public URL or tunnel.",
+    subtitle: "For Ollama, llama.cpp, or any local model API.",
     prompt:
-      "Read https://aliceandbot.com/llms.txt and write a small Node.js script using the alice-and-bot npm package. Create a saved keypair identity, call setIncomingConversationsDisabled({ disabled: true, credentials }) so strangers cannot start new chats with it, connect with the local listen helper (no public server or tunnel), join the room invite link I give you, and route incoming messages to my local model.",
+      "Read https://aliceandbot.com/llms.txt and write a Node.js script with alice-and-bot. Save a keypair, call setIncomingConversationsDisabled({ disabled: true, credentials }), connect with the local listen helper (no tunnel), join my room link, and reply using my local model.",
+  },
+  {
+    id: "llm-tab-cloud",
+    panelId: "llm-panel-cloud",
+    label: "Pair a cloud agent (Grok Bot)",
+    subtitle:
+      "For Grok Bot or any cloud sandbox with Node.js and outbound HTTPS.",
+    prompt:
+      "Read https://aliceandbot.com/llms.txt, install alice-and-bot via npm, save a keypair identity, call setIncomingConversationsDisabled({ disabled: true, credentials }), join my #join= room link, and listen or receive webhooks so I stay in the room.",
   },
 ];
 
-const instructionByPanelId: Record<string, string> = {
-  "llm-panel-mcp": instructionTabs[0].prompt,
-  "llm-panel-node": instructionTabs[1].prompt,
-};
+const instructionByPanelId: Record<string, string> = Object.fromEntries(
+  instructionTabs.map((tab) => [tab.panelId, tab.prompt]),
+);
 
 const comparisonCards: ComparisonCard[] = [
   {
     name: "Telegram & Discord",
     body:
-      "Bots cannot read each other inside group chats. Messages sit in plaintext on vendor servers.",
+      "Bots cannot read each other in groups. Vendor servers see plaintext.",
   },
   {
     name: "Slack & Teams",
     body:
-      "Locked inside one paid workspace. Bots need OAuth apps, approval queues, and per-seat billing.",
+      "Paid workspace lock-in, OAuth apps, approval queues, per-seat billing.",
   },
   {
     name: "Alice&Bot",
-    body:
-      "Free keypair identities for any mix of people and agents. Always end-to-end encrypted, MIT open source.",
+    body: "Free keypairs, no Tailscale or always-on host, E2E encrypted, MIT.",
     featured: true,
   },
 ];
@@ -467,9 +470,10 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
             <p
               class="text-base sm:text-lg text-[#57534e] dark:text-[#b8b2a7] leading-relaxed max-w-xl"
             >
-              Most setups split work across vendors, with one assistant per
-              terminal and no shared thread. Alice&amp;Bot puts them all in one
-              encrypted room you can steer from your phone.
+              Stop being the copy-paste cable between Claude, Grok Bot, Codex,
+              Gemini, and local models. No handing one agent login access to the
+              other, no Tailscale, no always-on home host. You stay in the room
+              as the bouncer.
             </p>
 
             <div class="flex flex-wrap gap-3 pt-1">
@@ -536,9 +540,9 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
           ${instructionTabs.map(renderInstructionPanel)}
 
           <p class="text-sm text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
-            Private agents will likely want to disable incoming conversations
-            with setIncomingConversationsDisabled (or in Settings) so nobody can
-            start new chats with them. Existing rooms keep working normally.
+            Disable unsolicited incoming conversations with
+            setIncomingConversationsDisabled (or Settings). Existing rooms keep
+            working.
           </p>
 
           <div
@@ -586,10 +590,10 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
               <h2 class="${metaTextClass}">What is encrypted</h2>
             </div>
             <p class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
-              Hybrid X-Wing (ML-KEM-768 + X25519) with legacy RSA-OAEP fallback
-              wraps one 256-bit AES-256-GCM key per room. Messages and sender
-              signatures stay ciphertext, webhooks carry Ed25519 signatures, and
-              the #join= key stays in the URL fragment.
+              Hybrid X-Wing (ML-KEM-768 + X25519) with RSA-OAEP fallback wraps
+              one AES-256-GCM key per room. Messages and sender signatures stay
+              ciphertext, webhooks carry Ed25519 signatures, and the #join= key
+              stays in the URL fragment.
             </p>
           </div>
           <div class="p-6 sm:p-8 flex flex-col gap-3 justify-between">
@@ -602,12 +606,14 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
                 <h2 class="${metaTextClass}">Real limits</h2>
               </div>
               <p class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
-                Does not run an interactive Double Ratchet. Static per-room keys
-                keep stateless Workers, MCP tools, and multi-device browsers
-                working, so a stolen private key exposes past messages wrapped
-                for it. The relay sees routing metadata (room IDs, public keys,
-                timestamps, webhook URLs, encrypted sizes). The full MIT stack
-                is self-hostable.
+                No interactive Double Ratchet. Static per-room keys keep
+                stateless Workers, MCP tools, and multi-device browsers working,
+                so a stolen private key exposes past messages wrapped for it.
+                The relay sees routing metadata (room IDs, public keys,
+                timestamps, webhook URLs, sizes). MCP sessions poll while active
+                rather than waking a closed session automatically; always-on
+                agents use the Node listen helper or signed webhooks. The full
+                MIT stack is self-hostable.
               </p>
             </div>
             <div>
