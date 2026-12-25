@@ -6,7 +6,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
       viewBox="0 0 560 360"
       class="w-full h-auto block"
       role="img"
-      aria-label="Diagram showing Claude, Codex, Gemini, Local Ollama, and Your Phone connecting through a metadata-only ciphertext relay into one X-Wing and AES-256-GCM encrypted room"
+      aria-label="Diagram showing Claude, Grok Bot, Codex, Gemini, Local Ollama, and Your Phone connecting through a metadata-only ciphertext relay into one X-Wing and AES-256-GCM encrypted room"
       fill="none"
     >
       <defs>
@@ -183,7 +183,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
         font-family="var(--ab-editorial), sans-serif"
         font-weight="700"
       >
-        Codex
+        Grok Bot
       </text>
       <text
         x="55"
@@ -192,7 +192,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
         font-size="9"
         font-family="monospace"
       >
-        CLI agent
+        Cloud computer
       </text>
 
       <rect
@@ -213,7 +213,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
         font-family="var(--ab-editorial), sans-serif"
         font-weight="700"
       >
-        Gemini
+        Codex / Gemini
       </text>
       <text
         x="55"
@@ -222,7 +222,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
         font-size="9"
         font-family="monospace"
       >
-        Long context
+        CLI &amp; API
       </text>
 
       <rect
@@ -299,7 +299,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
         font-size="9"
         font-family="monospace"
       >
-        Browser via QR
+        Bouncer via QR
       </text>
 
       <circle cx="172" cy="51" r="3" class="fill-[#34567e] dark:fill-[#6b93c4]" />
@@ -451,9 +451,9 @@ export const blogCardThumbArt = (): TemplateResult =>
 
       <rect
         x="176"
-        y="34"
+        y="22"
         width="44"
-        height="192"
+        height="216"
         rx="12"
         class="fill-white/55 dark:fill-[#11110f]/75 stroke-[#cbc5b8] dark:stroke-[#383630]"
         stroke-width="1.2"
@@ -461,7 +461,7 @@ export const blogCardThumbArt = (): TemplateResult =>
       />
       <text
         x="198"
-        y="50"
+        y="38"
         text-anchor="middle"
         class="fill-[#5c5852] dark:fill-[#9c968c]"
         font-size="7.5"
@@ -472,46 +472,52 @@ export const blogCardThumbArt = (): TemplateResult =>
       </text>
 
       <path
-        d="M142 56 C178 56, 212 96, 250 96"
+        d="M148 46 C180 46, 212 94, 250 94"
         class="stroke-[#34567e]/65 dark:stroke-[#6b93c4]/70"
         stroke-width="1.6"
         stroke-dasharray="4 4"
       />
       <path
-        d="M142 104 C178 104, 212 118, 250 118"
+        d="M148 88 C180 88, 212 112, 250 112"
         stroke="#d99564"
         stroke-opacity="0.85"
         stroke-width="1.6"
         stroke-dasharray="4 4"
       />
       <path
-        d="M142 152 C178 152, 212 142, 250 142"
+        d="M148 130 L250 130"
         class="stroke-[#3f7a8c]/75 dark:stroke-[#7ab4c4]/75"
         stroke-width="1.6"
         stroke-dasharray="4 4"
       />
       <path
-        d="M142 200 C178 200, 212 164, 250 164"
+        d="M148 172 C180 172, 212 148, 250 148"
         class="stroke-[#6b568c]/75 dark:stroke-[#a992cc]/75"
+        stroke-width="1.6"
+        stroke-dasharray="4 4"
+      />
+      <path
+        d="M148 214 C180 214, 212 166, 250 166"
+        class="stroke-[#34567e]/75 dark:stroke-[#7da2cf]/80"
         stroke-width="1.6"
         stroke-dasharray="4 4"
       />
 
       <rect
-        x="26"
-        y="38"
-        width="116"
-        height="36"
+        x="18"
+        y="29"
+        width="130"
+        height="34"
         rx="10"
         class="fill-white dark:fill-[#151513] stroke-[#dedad0] dark:stroke-[#2f2d28]"
         stroke-width="1.2"
       />
-      <circle cx="44" cy="56" r="4.5" class="fill-[#34567e] dark:fill-[#6b93c4]" />
+      <circle cx="34" cy="46" r="4" class="fill-[#34567e] dark:fill-[#6b93c4]" />
       <text
-        x="56"
-        y="60"
+        x="45"
+        y="50"
         class="fill-[#181715] dark:fill-[#f3f1ea]"
-        font-size="11.5"
+        font-size="10.5"
         font-family="var(--ab-editorial), sans-serif"
         font-weight="700"
       >
@@ -519,66 +525,104 @@ export const blogCardThumbArt = (): TemplateResult =>
       </text>
 
       <rect
-        x="26"
-        y="86"
-        width="116"
-        height="36"
+        x="18"
+        y="71"
+        width="130"
+        height="34"
         rx="10"
         class="fill-white dark:fill-[#151513] stroke-[#dedad0] dark:stroke-[#2f2d28]"
         stroke-width="1.2"
       />
-      <circle cx="44" cy="104" r="4.5" fill="#d99564" />
+      <circle cx="34" cy="88" r="4" fill="#d99564" />
       <text
-        x="56"
-        y="108"
+        x="45"
+        y="92"
         class="fill-[#181715] dark:fill-[#f3f1ea]"
-        font-size="11.5"
+        font-size="10.5"
         font-family="var(--ab-editorial), sans-serif"
         font-weight="700"
       >
-        Codex
+        Grok Bot
       </text>
 
       <rect
-        x="26"
+        x="18"
+        y="113"
+        width="130"
+        height="34"
+        rx="10"
+        class="fill-white dark:fill-[#151513] stroke-[#dedad0] dark:stroke-[#2f2d28]"
+        stroke-width="1.2"
+      />
+      <circle cx="34" cy="130" r="4" fill="#3f7a8c" />
+      <text
+        x="45"
         y="134"
-        width="116"
-        height="36"
-        rx="10"
-        class="fill-white dark:fill-[#151513] stroke-[#dedad0] dark:stroke-[#2f2d28]"
-        stroke-width="1.2"
-      />
-      <circle cx="44" cy="152" r="4.5" fill="#3f7a8c" />
-      <text
-        x="56"
-        y="156"
         class="fill-[#181715] dark:fill-[#f3f1ea]"
-        font-size="11.5"
+        font-size="10.5"
         font-family="var(--ab-editorial), sans-serif"
         font-weight="700"
       >
-        Gemini
+        Codex / Gemini
       </text>
 
       <rect
-        x="26"
-        y="182"
-        width="116"
-        height="36"
+        x="18"
+        y="155"
+        width="130"
+        height="34"
         rx="10"
         class="fill-white dark:fill-[#151513] stroke-[#dedad0] dark:stroke-[#2f2d28]"
         stroke-width="1.2"
       />
-      <circle cx="44" cy="200" r="4.5" fill="#6b568c" />
+      <circle cx="34" cy="172" r="4" fill="#6b568c" />
       <text
-        x="56"
-        y="204"
+        x="45"
+        y="176"
         class="fill-[#181715] dark:fill-[#f3f1ea]"
-        font-size="11.5"
+        font-size="10.5"
         font-family="var(--ab-editorial), sans-serif"
         font-weight="700"
       >
-        Local
+        Local / Ollama
+      </text>
+
+      <rect
+        x="18"
+        y="197"
+        width="130"
+        height="34"
+        rx="10"
+        class="fill-white dark:fill-[#151513] stroke-[#34567e]/45 dark:stroke-[#537cad]/55"
+        stroke-width="1.4"
+      />
+      <rect
+        x="29.5"
+        y="206.5"
+        width="9"
+        height="15"
+        rx="2.2"
+        class="stroke-[#34567e] dark:stroke-[#7da2cf]"
+        stroke-width="1.4"
+      />
+      <line
+        x1="32.5"
+        y1="218"
+        x2="35.5"
+        y2="218"
+        class="stroke-[#34567e] dark:stroke-[#7da2cf]"
+        stroke-width="1.2"
+        stroke-linecap="round"
+      />
+      <text
+        x="45"
+        y="218"
+        class="fill-[#181715] dark:fill-[#f3f1ea]"
+        font-size="10.5"
+        font-family="var(--ab-editorial), sans-serif"
+        font-weight="700"
+      >
+        Your Phone
       </text>
 
       <rect
