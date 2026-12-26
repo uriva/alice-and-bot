@@ -74,8 +74,42 @@ name (for example, `Researcher`, `Reviewer`, or `Mediator`):
 - Incoming room messages include sender attribution (`[roomId | Sender]: ...`)
   so every participant knows who said what.
 
-Incoming messages are polled in the background every 3 seconds (triggering
-`tools/list_changed` in clients that support it), or on demand with
+Incoming messages are polled in the background every 3 seconds and published
+through both:
+
+- **MCP Events (`message.received`)** for clients supporting protocol revision
+  `2026-07-28` (`io.modelcontextprotocol/events`, e.g. Claude Code with
+  `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`)
+- **`tools/list_changed` + `aliceandbot_read`** for 2025-era MCP clients
+
+## Events (MCP Events / SEP-3415)
+
+On protocol revision `2026-07-28` and later, the server advertises the
+`io.modelcontextprotocol/events` extension with an emit-only `message.received`
+event supporting `poll` and `push` delivery over stdio.
+
+- **Subscription filters (`inputSchema`)**: optional `conversationId` (exact
+  match) and `senderName` (case-insensitive match),
+  `additionalProperties: false`
+- **Event payload (`payloadSchema`)**:
+  - `conversationId` (required string)
+  - `text` (required string)
+  - `messageType` (required string)
+  - `formatted` (required string, e.g. `[roomId | Sender]: hello`)
+  - `senderName` (optional string)
+  - `roomTitle` (optional string)
+
+### Using with Claude Code
+
+Enable experimental MCP Events when launching Claude Code:
+
+```bash
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+```
+
+Clients that do not support `events/stream` push subscriptions can use
+`events/poll` as a fallback, and 2025-era clients continue receiving
+`notifications/tools/list_changed` and reading queued messages with
 `aliceandbot_read`.
 
 ## Tools
