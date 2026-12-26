@@ -1,13 +1,18 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
-  CallToolRequestSchema,
-  ErrorCode,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-} from "@modelcontextprotocol/sdk/types.js";
+  fromJsonSchema,
+  isJSONRPCErrorResponse,
+  isJSONRPCRequest,
+  isJSONRPCResultResponse,
+  type JSONRPCMessage,
+  McpServer,
+  ReadBuffer,
+  type RegisteredTool,
+  serializeMessage,
+  type Transport,
+} from "@modelcontextprotocol/server";
+import { EventsExtension } from "@modelcontextprotocol/server/ext/events";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import type { Buffer } from "node:buffer";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -80,6 +85,20 @@ type DecodedMessage = {
   roomTitle?: string;
   text: string;
   type: string;
+};
+
+type MessageReceivedFilter = {
+  conversationId?: string;
+  senderName?: string;
+};
+
+type MessageReceivedPayload = {
+  conversationId: string;
+  text: string;
+  messageType: string;
+  formatted: string;
+  senderName?: string;
+  roomTitle?: string;
 };
 
 const readJson = async <T>(filePath: string): Promise<T | null> => {
@@ -194,6 +213,96 @@ const mcpRuntime: {
 
 const conversations = new Map<string, ConvState>();
 const inbox: DecodedMessage[] = [];
+const connectedReadTools = new Set<RegisteredTool>();
+
+const readToolDescription = () =>
+  inbox.length
+    ? `[${inbox.length}] new message${
+      inbox.length > 1 ? "s" : ""
+    } waiting. Call this tool to read them.`
+    : "Check for and read incoming Alice&Bot messages (with sender attribution in group rooms).";
+
+const notifyInboxChanged = () => {
+  const description = readToolDescription();
+  connectedReadTools.forEach((readTool) => {
+    readTool.update({ description });
+  });
+};
+
+const matchesMessageFilter = (
+  _ctx: unknown,
+  event: { data: MessageReceivedPayload },
+  args: MessageReceivedFilter,
+) =>
+  (!args.conversationId ||
+    event.data.conversationId === args.conversationId) &&
+  (!args.senderName ||
+    event.data.senderName?.toLowerCase() === args.senderName.toLowerCase());
+
+export const eventsExtension = new EventsExtension();
+
+export const messageReceivedEvent = eventsExtension.registerEvent(
+  "message.received",
+  {
+    emitOnly: true,
+    description:
+      "Emitted when an incoming end-to-end encrypted Alice&Bot message is decrypted and authorized.",
+    delivery: { webhook: false },
+    inputSchema: fromJsonSchema<MessageReceivedFilter>({
+      type: "object",
+      properties: {
+        conversationId: {
+          type: "string",
+          description: "Exact conversation or room ID to match.",
+        },
+        senderName: {
+          type: "string",
+          description: "Case-insensitive sender display name to match.",
+        },
+      },
+      additionalProperties: false,
+    }),
+    payloadSchema: fromJsonSchema<MessageReceivedPayload>({
+      type: "object",
+      properties: {
+        conversationId: { type: "string" },
+        text: { type: "string" },
+        messageType: { type: "string" },
+        formatted: { type: "string" },
+        senderName: { type: "string" },
+        roomTitle: { type: "string" },
+      },
+      required: ["conversationId", "text", "messageType", "formatted"],
+    }),
+    match: matchesMessageFilter,
+  },
+);
+
+const toMessageReceivedPayload = (
+  msg: DecodedMessage,
+): MessageReceivedPayload => ({
+  conversationId: msg.conversationId,
+  text: msg.text,
+  messageType: msg.type,
+  formatted: formatIncomingMessage(msg),
+  ...(msg.senderName ? { senderName: msg.senderName } : {}),
+  ...(msg.roomTitle ? { roomTitle: msg.roomTitle } : {}),
+});
+
+export const publishIncomingMessages = async (decoded: DecodedMessage[]) => {
+  if (!decoded.length) return;
+  inbox.push(...decoded);
+  notifyInboxChanged();
+  await Promise.all(
+    decoded.map((msg) =>
+      messageReceivedEvent.emit({
+        eventId: crypto.randomUUID(),
+        timestamp: new Date().toISOString(),
+        data: toMessageReceivedPayload(msg),
+      })
+    ),
+  );
+};
 
 const textResult = (text: string) => ({
   content: [{ type: "text" as const, text }],
@@ -428,10 +537,7 @@ const runPollRelay = async () => {
         ),
       )
     ).filter((m): m is DecodedMessage => m !== null);
-    if (decoded.length) {
-      inbox.push(...decoded);
-      server.sendToolListChanged().catch(() => {});
-    }
+    await publishIncomingMessages(decoded);
   } catch {
     // relay poll failed; will retry next interval
   }
@@ -684,7 +790,7 @@ const readInbox = async () => {
   if (!inbox.length) return textResult("No new messages.");
   const text = inbox.map(formatIncomingMessage).join("\n\n");
   inbox.length = 0;
-  server.sendToolListChanged().catch(() => {});
+  notifyInboxChanged();
   return textResult(text);
 };
 
@@ -740,145 +846,320 @@ const reply = async (conversationInput: string, text: string) => {
   return textResult("Sent.");
 };
 
-export const server = new Server(
-  { name: "aliceandbot", version: "0.3.0" },
-  { capabilities: { tools: { listChanged: true }, prompts: {} } },
-);
-
-server.onclose = () => {
+const stopPolling = () => {
   if (mcpRuntime.pollTimer) {
     clearInterval(mcpRuntime.pollTimer);
     mcpRuntime.pollTimer = null;
   }
 };
 
-server.setRequestHandler(ListToolsRequestSchema, () => ({
-  tools: [
+const setupInputSchema = fromJsonSchema<{
+  name?: string;
+  agentName?: string;
+}>({
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      description:
+        "Optional agent display name (isolates credentials per agent name so multiple agents can run side by side).",
+    },
+    agentName: {
+      type: "string",
+      description: "Alias for name.",
+    },
+  },
+});
+
+const joinRoomInputSchema = fromJsonSchema<{
+  invite: string;
+  name?: string;
+  agentName?: string;
+}>({
+  type: "object",
+  properties: {
+    invite: {
+      type: "string",
+      description:
+        "Room invite URL (https://aliceandbot.com/chat#join=...) or pasted invite text containing it.",
+    },
+    name: {
+      type: "string",
+      description:
+        "Display name for this agent in the room (e.g. 'Codex', 'Claude', 'Mediator'). Each name gets an isolated profile.",
+    },
+    agentName: {
+      type: "string",
+      description: "Alias for name.",
+    },
+  },
+  required: ["invite"],
+});
+
+const readInputSchema = fromJsonSchema<Record<string, never>>({
+  type: "object",
+  properties: {},
+});
+
+const replyInputSchema = fromJsonSchema<{
+  conversation?: string;
+  conversationId?: string;
+  text: string;
+}>({
+  type: "object",
+  properties: {
+    conversation: {
+      type: "string",
+      description:
+        "Conversation or room ID to reply to (optional if only one room is active).",
+    },
+    conversationId: {
+      type: "string",
+      description: "Alias for conversation.",
+    },
+    text: { type: "string", description: "Message text" },
+  },
+  required: ["text"],
+});
+
+const handleSetupTool = (args: { name?: string; agentName?: string }) =>
+  setup((args.name || args.agentName) || undefined);
+
+const handleJoinRoomTool = (args: {
+  invite: string;
+  name?: string;
+  agentName?: string;
+}) => joinRoom(args.invite, (args.name || args.agentName) || undefined);
+
+const handleReplyTool = (args: {
+  conversation?: string;
+  conversationId?: string;
+  text: string;
+}) => reply(args.conversation || args.conversationId || "", args.text);
+
+const handleAliceAndBotPrompt = () => ({
+  messages: [
     {
-      name: "aliceandbot_setup",
+      role: "user" as const,
+      content: {
+        type: "text" as const,
+        text: [
+          "Connect this session to Alice&Bot.",
+          "For a 1-to-1 chat, call aliceandbot_setup to get a QR code and pairing code.",
+          "To join an encrypted group room, call aliceandbot_join_room with the #join=... invite link and a display name.",
+          "Read incoming messages with aliceandbot_read and respond with aliceandbot_reply.",
+        ].join(" "),
+      },
+    },
+  ],
+});
+
+export const createMcpServer = () => {
+  const mcp = new McpServer(
+    { name: "aliceandbot", version: "0.3.0" },
+    {
+      capabilities: { tools: { listChanged: true }, prompts: {} },
+      extensions: [eventsExtension],
+    },
+  );
+
+  mcp.registerTool(
+    "aliceandbot_setup",
+    {
       description:
         "Set up 1-to-1 Alice&Bot messaging. Returns a QR code and link to chat with this session from your phone.",
-      inputSchema: {
-        type: "object" as const,
-        properties: {
-          name: {
-            type: "string",
-            description:
-              "Optional agent display name (isolates credentials per agent name so multiple agents can run side by side).",
-          },
-        },
-      },
+      inputSchema: setupInputSchema,
     },
+    handleSetupTool,
+  );
+
+  mcp.registerTool(
+    "aliceandbot_join_room",
     {
-      name: "aliceandbot_join_room",
       description:
         "Join an end-to-end encrypted Alice&Bot group room using a #join=... invite link so people and multiple AI agents can collaborate in one room.",
-      inputSchema: {
-        type: "object" as const,
-        properties: {
-          invite: {
-            type: "string",
-            description:
-              "Room invite URL (https://aliceandbot.com/chat#join=...) or pasted invite text containing it.",
-          },
-          name: {
-            type: "string",
-            description:
-              "Display name for this agent in the room (e.g. 'Codex', 'Claude', 'Mediator'). Each name gets an isolated profile.",
-          },
-        },
-        required: ["invite"],
-      },
+      inputSchema: joinRoomInputSchema,
     },
+    handleJoinRoomTool,
+  );
+
+  const readTool = mcp.registerTool(
+    "aliceandbot_read",
     {
-      name: "aliceandbot_read",
-      description: inbox.length
-        ? `[${inbox.length}] new message${
-          inbox.length > 1 ? "s" : ""
-        } waiting. Call this tool to read them.`
-        : "Check for and read incoming Alice&Bot messages (with sender attribution in group rooms).",
-      inputSchema: { type: "object" as const, properties: {} },
+      description: readToolDescription(),
+      inputSchema: readInputSchema,
     },
+    readInbox,
+  );
+  connectedReadTools.add(readTool);
+
+  mcp.registerTool(
+    "aliceandbot_reply",
     {
-      name: "aliceandbot_reply",
       description: "Send an encrypted reply to an Alice&Bot chat or room.",
-      inputSchema: {
-        type: "object" as const,
-        properties: {
-          conversation: {
-            type: "string",
-            description:
-              "Conversation or room ID to reply to (optional if only one room is active).",
-          },
-          text: { type: "string", description: "Message text" },
-        },
-        required: ["text"],
-      },
+      inputSchema: replyInputSchema,
     },
-  ],
-}));
+    handleReplyTool,
+  );
 
-server.setRequestHandler(CallToolRequestSchema, (request) => {
-  const { name } = request.params;
-  const rawArgs = request.params.arguments ?? {};
-  const agentName = typeof rawArgs.name === "string"
-    ? rawArgs.name
-    : typeof rawArgs.agentName === "string"
-    ? rawArgs.agentName
-    : "";
-  const invite = typeof rawArgs.invite === "string" ? rawArgs.invite : "";
-  const conversation = typeof rawArgs.conversation === "string"
-    ? rawArgs.conversation
-    : typeof rawArgs.conversationId === "string"
-    ? rawArgs.conversationId
-    : "";
-  const text = typeof rawArgs.text === "string" ? rawArgs.text : "";
-  if (name === "aliceandbot_setup") return setup(agentName || undefined);
-  if (name === "aliceandbot_join_room") {
-    return joinRoom(invite, agentName || undefined);
-  }
-  if (name === "aliceandbot_read") return readInbox();
-  if (name === "aliceandbot_reply") return reply(conversation, text);
-  return errorResult(`Unknown tool: ${name}`);
-});
+  mcp.registerPrompt(
+    "aliceandbot",
+    { description: "Chat or join a group room via Alice&Bot" },
+    handleAliceAndBotPrompt,
+  );
 
-server.setRequestHandler(ListPromptsRequestSchema, () => ({
-  prompts: [
-    {
-      name: "aliceandbot",
-      description: "Chat or join a group room via Alice&Bot",
-    },
-  ],
-}));
-
-server.setRequestHandler(GetPromptRequestSchema, (request) => {
-  if (request.params.name !== "aliceandbot") {
-    throw new McpError(
-      ErrorCode.InvalidParams,
-      `Unknown prompt: ${request.params.name}`,
-    );
-  }
-  return {
-    messages: [
-      {
-        role: "user" as const,
-        content: {
-          type: "text" as const,
-          text: [
-            "Connect this session to Alice&Bot.",
-            "For a 1-to-1 chat, call aliceandbot_setup to get a QR code and pairing code.",
-            "To join an encrypted group room, call aliceandbot_join_room with the #join=... invite link and a display name.",
-            "Read incoming messages with aliceandbot_read and respond with aliceandbot_reply.",
-          ].join(" "),
-        },
-      },
-    ],
+  mcp.server.onclose = () => {
+    connectedReadTools.delete(readTool);
+    if (connectedReadTools.size === 0) stopPolling();
   };
-});
+
+  return mcp;
+};
+
+export const server = createMcpServer();
+
+const DRAIN_TIMEOUT_MS = 5_000;
+
+const createDrainingStdioTransport = (
+  stdin = process.stdin,
+  stdout = process.stdout,
+): Transport => {
+  const readBuffer = new ReadBuffer();
+  const pendingIds = new Set<string | number>();
+  const state: {
+    started: boolean;
+    closed: boolean;
+    stdinEnded: boolean;
+    drainTimer: ReturnType<typeof setTimeout> | null;
+  } = {
+    started: false,
+    closed: false,
+    stdinEnded: false,
+    drainTimer: null,
+  };
+
+  const clearDrainTimer = () => {
+    if (state.drainTimer) {
+      clearTimeout(state.drainTimer);
+      state.drainTimer = null;
+    }
+  };
+
+  const processBuffer = () => {
+    const next = readBuffer.readMessage();
+    if (next === null) return;
+    if (isJSONRPCRequest(next)) pendingIds.add(next.id);
+    transport.onmessage?.(next);
+    processBuffer();
+  };
+
+  const onStdoutError = (error: Error) => {
+    if (state.closed) return;
+    transport.onerror?.(error);
+    transport.close().catch(() => {});
+  };
+
+  const onStdinError = (error: Error) => {
+    transport.onerror?.(error);
+  };
+
+  const onData = (chunk: Buffer) => {
+    readBuffer.append(chunk);
+    try {
+      processBuffer();
+    } catch (error) {
+      transport.onerror?.(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  };
+
+  const maybeCloseAfterEof = () => {
+    if (state.closed || !state.stdinEnded) return;
+    if (pendingIds.size === 0) {
+      transport.close().catch(() => {});
+      return;
+    }
+    if (!state.drainTimer) {
+      state.drainTimer = setTimeout(() => {
+        transport.close().catch(() => {});
+      }, DRAIN_TIMEOUT_MS);
+    }
+  };
+
+  const onStdinEnd = () => {
+    state.stdinEnded = true;
+    setImmediate(maybeCloseAfterEof);
+  };
+
+  const transport: Transport = {
+    start: () => {
+      if (state.started) {
+        return Promise.reject(
+          new Error("DrainingStdioTransport already started"),
+        );
+      }
+      state.started = true;
+      stdin.on("data", onData);
+      stdin.on("error", onStdinError);
+      stdin.on("end", onStdinEnd);
+      stdin.on("close", onStdinEnd);
+      stdout.on("error", onStdoutError);
+      if (stdin.readableEnded || stdin.destroyed) {
+        onStdinEnd();
+      }
+      return Promise.resolve();
+    },
+    send: (message: JSONRPCMessage) => {
+      if (
+        isJSONRPCResultResponse(message) ||
+        isJSONRPCErrorResponse(message)
+      ) {
+        if (message.id !== null && message.id !== undefined) {
+          pendingIds.delete(message.id);
+        }
+      }
+      if (state.closed) {
+        return Promise.reject(new Error("DrainingStdioTransport is closed"));
+      }
+      const json = serializeMessage(message);
+      return new Promise<void>((resolve, reject) => {
+        const settle = (err?: Error | null) => {
+          stdout.off("error", onWriteError);
+          stdout.off("drain", onDrain);
+          maybeCloseAfterEof();
+          if (err) reject(err);
+          else resolve();
+        };
+        const onWriteError = (err: Error) => settle(err);
+        const onDrain = () => settle();
+        stdout.once("error", onWriteError);
+        if (stdout.write(json)) settle();
+        else stdout.once("drain", onDrain);
+      });
+    },
+    close: () => {
+      if (state.closed) return Promise.resolve();
+      state.closed = true;
+      clearDrainTimer();
+      stdin.off("data", onData);
+      stdin.off("error", onStdinError);
+      stdin.off("end", onStdinEnd);
+      stdin.off("close", onStdinEnd);
+      if (stdin.listenerCount("data") === 0) stdin.pause();
+      readBuffer.clear();
+      stopPolling();
+      transport.onclose?.();
+      return Promise.resolve();
+    },
+  };
+
+  return transport;
+};
 
 export const startMcpServer = async () => {
   await restoreExistingRuntime();
-  await server.connect(new StdioServerTransport());
+  serveStdio(createMcpServer, { transport: createDrainingStdioTransport() });
 };
 
 if (import.meta.main) {

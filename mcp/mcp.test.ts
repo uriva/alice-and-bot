@@ -1,7 +1,13 @@
-import { assertEquals, assertNotEquals, assertRejects } from "@std/assert";
+import { assertEquals, assertNotEquals } from "@std/assert";
 import path from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  InMemoryTransport,
+  isJSONRPCErrorResponse,
+  isJSONRPCNotification,
+  isJSONRPCResultResponse,
+  type JSONRPCMessage,
+} from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   generateKeyPair,
   generateSymmetricKey,
@@ -10,9 +16,10 @@ import { createRoomInviteLink } from "../protocol/src/roomInvite.ts";
 import {
   buildSetupLink,
   buildSetupToolResult,
+  createMcpServer,
   formatIncomingMessage,
+  publishIncomingMessages,
   resolveProfileDir,
-  server,
 } from "./mcp.ts";
 import {
   evaluateSenderAuthorization,
@@ -21,6 +28,131 @@ import {
   sanitizeAgentSlug,
   sanitizeTempExtension,
 } from "./security.ts";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const modernMeta = {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientCapabilities": {},
+  "io.modelcontextprotocol/clientInfo": {
+    name: "test-events-client",
+    version: "1.0.0",
+  },
+};
+
+const createJsonRpcHarness = (transport: InMemoryTransport) => {
+  const responses = new Map<
+    number,
+    (msg: Record<string, unknown>) => void
+  >();
+  const notifications: Array<Record<string, unknown>> = [];
+  const notifWaiters: Array<{
+    predicate: (msg: Record<string, unknown>) => boolean;
+    resolve: (msg: Record<string, unknown>) => void;
+  }> = [];
+  const counter = { nextId: 1 };
+
+  const resolveResponse = (id: number, msg: Record<string, unknown>) => {
+    const resolve = responses.get(id);
+    if (!resolve) return;
+    responses.delete(id);
+    resolve(msg);
+  };
+
+  transport.onmessage = (raw: JSONRPCMessage) => {
+    if (isJSONRPCResultResponse(raw) && typeof raw.id === "number") {
+      resolveResponse(raw.id, {
+        jsonrpc: raw.jsonrpc,
+        id: raw.id,
+        result: raw.result,
+      });
+      return;
+    }
+    if (isJSONRPCErrorResponse(raw) && typeof raw.id === "number") {
+      resolveResponse(raw.id, {
+        jsonrpc: raw.jsonrpc,
+        id: raw.id,
+        error: raw.error,
+      });
+      return;
+    }
+    if (isJSONRPCNotification(raw)) {
+      const msg: Record<string, unknown> = {
+        jsonrpc: raw.jsonrpc,
+        method: raw.method,
+        ...(raw.params ? { params: raw.params } : {}),
+      };
+      notifications.push(msg);
+      const matched = notifWaiters.filter((w) => w.predicate(msg));
+      if (matched.length) {
+        const remaining = notifWaiters.filter((w) => !w.predicate(msg));
+        notifWaiters.length = 0;
+        notifWaiters.push(...remaining);
+        matched.forEach((w) => w.resolve(msg));
+      }
+    }
+  };
+
+  const sendRequest = (
+    method: string,
+    params: Record<string, unknown> = {},
+  ): Promise<Record<string, unknown>> => {
+    const id = counter.nextId++;
+    return new Promise((resolve) => {
+      responses.set(id, resolve);
+      transport.send({ jsonrpc: "2.0", id, method, params });
+    });
+  };
+
+  const waitForNotification = (
+    predicate: (msg: Record<string, unknown>) => boolean,
+    timeoutMs = 2_000,
+  ): Promise<Record<string, unknown>> => {
+    const existing = notifications.find(predicate);
+    if (existing) return Promise.resolve(existing);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("Timed out waiting for notification")),
+        timeoutMs,
+      );
+      notifWaiters.push({
+        predicate,
+        resolve: (msg) => {
+          clearTimeout(timer);
+          resolve(msg);
+        },
+      });
+    });
+  };
+
+  return { sendRequest, notifications, waitForNotification };
+};
+
+const extractEvents = (
+  result: unknown,
+): Array<Record<string, unknown>> => {
+  if (!isRecord(result) || !Array.isArray(result.events)) return [];
+  return result.events.filter(isRecord);
+};
+
+const extractTools = (
+  result: unknown,
+): Array<Record<string, unknown>> => {
+  if (!isRecord(result) || !Array.isArray(result.tools)) return [];
+  return result.tools.filter(isRecord);
+};
+
+const isToolError = (response: Record<string, unknown>) =>
+  isRecord(response.result) && response.result.isError === true;
+
+const firstTextContent = (response: Record<string, unknown>): string => {
+  if (!isRecord(response.result) || !Array.isArray(response.result.content)) {
+    return "";
+  }
+  const first = response.result.content[0];
+  return isRecord(first) && typeof first.text === "string" ? first.text : "";
+};
 
 Deno.test("[CRITICAL-05] MCP security helpers enforce pairing code, pinned sender, and GCS attachment bucket", () => {
   const code = generatePairingCode();
@@ -159,77 +291,103 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
 
   const [clientTransport, serverTransport] = InMemoryTransport
     .createLinkedPair();
-  const client = new Client({ name: "test-client", version: "1.0.0" });
-  await Promise.all([
-    server.connect(serverTransport),
-    client.connect(clientTransport),
-  ]);
+  const handle = serveStdio(createMcpServer, { transport: serverTransport });
+  const harness = createJsonRpcHarness(clientTransport);
+  await clientTransport.start();
 
-  assertEquals(client.getServerCapabilities()?.tools?.listChanged, true);
+  try {
+    const initRes = await harness.sendRequest("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "test-client", version: "1.0.0" },
+    });
+    const capabilities = isRecord(initRes.result) &&
+        isRecord(initRes.result.capabilities)
+      ? initRes.result.capabilities
+      : undefined;
+    const toolsCap = capabilities && isRecord(capabilities.tools)
+      ? capabilities.tools
+      : undefined;
+    assertEquals(toolsCap?.listChanged, true);
 
-  const { tools } = await client.listTools();
-  assertEquals(
-    tools.map((t) => t.name),
-    [
-      "aliceandbot_setup",
-      "aliceandbot_join_room",
-      "aliceandbot_read",
-      "aliceandbot_reply",
-    ],
-  );
+    const listRes = await harness.sendRequest("tools/list");
+    assertEquals(
+      extractTools(listRes.result).map((t) => t.name),
+      [
+        "aliceandbot_setup",
+        "aliceandbot_join_room",
+        "aliceandbot_read",
+        "aliceandbot_reply",
+      ],
+    );
 
-  const readBeforeSetup = await client.callTool({
-    name: "aliceandbot_read",
-    arguments: {},
-  });
-  assertEquals(readBeforeSetup.isError, true);
+    const readBeforeSetup = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_read",
+      arguments: {},
+    });
+    assertEquals(isToolError(readBeforeSetup), true);
 
-  const invalidJoin = await client.callTool({
-    name: "aliceandbot_join_room",
-    arguments: { invite: "https://aliceandbot.com/chat" },
-  });
-  assertEquals(invalidJoin.isError, true);
+    const invalidJoin = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_join_room",
+      arguments: { invite: "https://aliceandbot.com/chat" },
+    });
+    assertEquals(isToolError(invalidJoin), true);
 
-  const kp = await generateKeyPair("sign");
-  const expiredLink = await createRoomInviteLink({
-    conversationId: "room-expired",
-    conversationKey: await generateSymmetricKey(),
-    credentials: {
-      publicSignKey: kp.publicKey,
-      privateSignKey: kp.privateKey,
-    },
-    expiresInMs: -10_000,
-  });
-  const expiredJoin = await client.callTool({
-    name: "aliceandbot_join_room",
-    arguments: { invite: expiredLink, name: "Codex" },
-  });
-  assertEquals(expiredJoin.isError, true);
+    const kp = await generateKeyPair("sign");
+    const expiredLink = await createRoomInviteLink({
+      conversationId: "room-expired",
+      conversationKey: await generateSymmetricKey(),
+      credentials: {
+        publicSignKey: kp.publicKey,
+        privateSignKey: kp.privateKey,
+      },
+      expiresInMs: -10_000,
+    });
+    const expiredJoin = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_join_room",
+      arguments: { invite: expiredLink, name: "Codex" },
+    });
+    assertEquals(isToolError(expiredJoin), true);
 
-  const invalidReply = await client.callTool({
-    name: "aliceandbot_reply",
-    arguments: { conversation: "", text: "" },
-  });
-  assertEquals(invalidReply.isError, true);
+    const invalidReply = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_reply",
+      arguments: { conversation: "", text: "" },
+    });
+    assertEquals(isToolError(invalidReply), true);
 
-  const unknownTool = await client.callTool({
-    name: "aliceandbot_nonexistent",
-    arguments: {},
-  });
-  assertEquals(unknownTool.isError, true);
+    const unknownTool = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_nonexistent",
+      arguments: {},
+    });
+    assertEquals(
+      isToolError(unknownTool) || isRecord(unknownTool.error),
+      true,
+    );
 
-  const validPrompt = await client.getPrompt({ name: "aliceandbot" });
-  assertEquals(validPrompt.messages.length, 1);
+    const validPrompt = await harness.sendRequest("prompts/get", {
+      name: "aliceandbot",
+    });
+    assertEquals(
+      isRecord(validPrompt.result) &&
+        Array.isArray(validPrompt.result.messages)
+        ? validPrompt.result.messages.length
+        : 0,
+      1,
+    );
 
-  await assertRejects(() => client.getPrompt({ name: "unknown_prompt" }));
-
-  await Promise.all([client.close(), server.close()]);
-  if (prevConfigDir === undefined) {
-    Deno.env.delete("ALICEANDBOT_MCP_CONFIG_DIR");
-  } else {
-    Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", prevConfigDir);
+    const unknownPrompt = await harness.sendRequest("prompts/get", {
+      name: "unknown_prompt",
+    });
+    assertEquals(isRecord(unknownPrompt.error), true);
+  } finally {
+    await Promise.all([clientTransport.close(), handle.close()]);
+    if (prevConfigDir === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_CONFIG_DIR");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", prevConfigDir);
+    }
+    await Deno.remove(tempDir, { recursive: true });
   }
-  await Deno.remove(tempDir, { recursive: true });
 });
 
 Deno.test("MCP room authorization accepts partners and peer agents in joined rooms while rejecting outside DMs and self", () => {
@@ -370,4 +528,286 @@ Deno.test("MCP formatIncomingMessage includes room id, optional title, and sende
     }),
     "[room-42]: Anonymous ping",
   );
+});
+
+Deno.test("MCP Events: modern 2026-07-28 server/discover and events/list advertise message.received", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport
+    .createLinkedPair();
+  const handle = serveStdio(createMcpServer, { transport: serverTransport });
+  const harness = createJsonRpcHarness(clientTransport);
+  await clientTransport.start();
+
+  try {
+    const discoverRes = await harness.sendRequest("server/discover", {
+      _meta: modernMeta,
+    });
+    const capabilities = isRecord(discoverRes.result) &&
+        isRecord(discoverRes.result.capabilities)
+      ? discoverRes.result.capabilities
+      : undefined;
+    const extensions = capabilities && isRecord(capabilities.extensions)
+      ? capabilities.extensions
+      : undefined;
+    assertEquals(
+      Boolean(extensions && "io.modelcontextprotocol/events" in extensions),
+      true,
+    );
+
+    const listRes = await harness.sendRequest("events/list", {
+      _meta: modernMeta,
+    });
+    const event = extractEvents(listRes.result).find((e) =>
+      e.name === "message.received"
+    );
+    assertEquals(Boolean(event), true);
+    assertEquals(event?.delivery, ["poll", "push"]);
+    assertEquals(
+      isRecord(event?.inputSchema)
+        ? event.inputSchema.additionalProperties
+        : undefined,
+      false,
+    );
+    assertEquals(
+      isRecord(event?.payloadSchema) ? event.payloadSchema.required : undefined,
+      ["conversationId", "text", "messageType", "formatted"],
+    );
+  } finally {
+    await Promise.all([clientTransport.close(), handle.close()]);
+  }
+});
+
+Deno.test("MCP Events: events/poll filters message.received by conversationId and case-insensitive senderName", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport
+    .createLinkedPair();
+  const handle = serveStdio(createMcpServer, { transport: serverTransport });
+  const harness = createJsonRpcHarness(clientTransport);
+  await clientTransport.start();
+
+  try {
+    const startAll = await harness.sendRequest("events/poll", {
+      name: "message.received",
+      arguments: {},
+      _meta: modernMeta,
+    });
+    const startFiltered = await harness.sendRequest("events/poll", {
+      name: "message.received",
+      arguments: { conversationId: "room-alpha", senderName: "alex" },
+      _meta: modernMeta,
+    });
+    const cursorAll = isRecord(startAll.result) &&
+        typeof startAll.result.cursor === "string"
+      ? startAll.result.cursor
+      : null;
+    const cursorFiltered = isRecord(startFiltered.result) &&
+        typeof startFiltered.result.cursor === "string"
+      ? startFiltered.result.cursor
+      : null;
+
+    await publishIncomingMessages([
+      {
+        conversationId: "room-alpha",
+        senderName: "Alex",
+        roomTitle: "Design",
+        text: "Matching message",
+        type: "text",
+      },
+      {
+        conversationId: "room-alpha",
+        senderName: "Jordan",
+        roomTitle: "Design",
+        text: "Wrong sender",
+        type: "text",
+      },
+      {
+        conversationId: "room-beta",
+        senderName: "Alex",
+        text: "Wrong room",
+        type: "text",
+      },
+    ]);
+
+    const polledAll = await harness.sendRequest("events/poll", {
+      name: "message.received",
+      arguments: {},
+      cursor: cursorAll,
+      _meta: modernMeta,
+    });
+    const allEvents = extractEvents(polledAll.result);
+    assertEquals(allEvents.length, 3);
+
+    const polledFiltered = await harness.sendRequest("events/poll", {
+      name: "message.received",
+      arguments: { conversationId: "room-alpha", senderName: "alex" },
+      cursor: cursorFiltered,
+      _meta: modernMeta,
+    });
+    const filteredEvents = extractEvents(polledFiltered.result);
+    assertEquals(filteredEvents.length, 1);
+    const data = isRecord(filteredEvents[0].data)
+      ? filteredEvents[0].data
+      : undefined;
+    assertEquals(data, {
+      conversationId: "room-alpha",
+      senderName: "Alex",
+      roomTitle: "Design",
+      text: "Matching message",
+      messageType: "text",
+      formatted: "[room-alpha (Design) | Alex]: Matching message",
+    });
+  } finally {
+    await Promise.all([clientTransport.close(), handle.close()]);
+  }
+});
+
+Deno.test("MCP Events: legacy 2025-era client still receives tools/list_changed and reads via aliceandbot_read", async () => {
+  const tempDir = await Deno.makeTempDir({ prefix: "alice-mcp-legacy-test-" });
+  const prevConfigDir = Deno.env.get("ALICEANDBOT_MCP_CONFIG_DIR");
+  const prevFetch = globalThis.fetch;
+  Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", tempDir);
+
+  const kp = await generateKeyPair("sign");
+  const syntheticCreds = {
+    publicSignKey: kp.publicKey,
+    privateSignKey: kp.privateKey,
+    publicEncryptKey: "synthetic-pub-enc",
+    privateEncryptKey: "synthetic-priv-enc",
+    name: "Legacy Test Agent",
+    kind: "agent",
+  };
+  await Deno.writeTextFile(
+    path.join(tempDir, "credentials.json"),
+    JSON.stringify(syntheticCreds),
+  );
+  await Deno.writeTextFile(
+    path.join(tempDir, "state.json"),
+    JSON.stringify({
+      relayToken: "test-relay-token",
+      pairingCode: generatePairingCode(),
+      authorizedRoomIds: ["dm-legacy"],
+    }),
+  );
+  globalThis.fetch = () =>
+    Promise.resolve(
+      new Response(JSON.stringify({ messages: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+  const [clientTransport, serverTransport] = InMemoryTransport
+    .createLinkedPair();
+  const handle = serveStdio(createMcpServer, { transport: serverTransport });
+  const harness = createJsonRpcHarness(clientTransport);
+  await clientTransport.start();
+
+  try {
+    const initRes = await harness.sendRequest("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "legacy-client", version: "1.0.0" },
+    });
+    const extensions = isRecord(initRes.result) &&
+        isRecord(initRes.result.capabilities) &&
+        isRecord(initRes.result.capabilities.extensions)
+      ? initRes.result.capabilities.extensions
+      : undefined;
+    assertEquals(extensions, undefined);
+
+    // Drain any queued messages left by earlier unit tests before asserting.
+    await harness.sendRequest("tools/call", {
+      name: "aliceandbot_read",
+      arguments: {},
+    });
+
+    const listChangedPromise = harness.waitForNotification(
+      (msg) => msg.method === "notifications/tools/list_changed",
+    );
+    await publishIncomingMessages([
+      {
+        conversationId: "dm-legacy",
+        senderName: "Casey",
+        text: "Hello legacy client",
+        type: "text",
+      },
+    ]);
+    await listChangedPromise;
+
+    const listAfter = await harness.sendRequest("tools/list");
+    const readTool = extractTools(listAfter.result).find((t) =>
+      t.name === "aliceandbot_read"
+    );
+    assertEquals(
+      typeof readTool?.description === "string" &&
+        readTool.description.includes("[1] new message waiting"),
+      true,
+    );
+
+    const readCall = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_read",
+      arguments: {},
+    });
+    const text = firstTextContent(readCall);
+    assertEquals(text, "[dm-legacy | Casey]: Hello legacy client");
+  } finally {
+    globalThis.fetch = prevFetch;
+    await Promise.all([clientTransport.close(), handle.close()]);
+    if (prevConfigDir === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_CONFIG_DIR");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", prevConfigDir);
+    }
+    await Deno.remove(tempDir, { recursive: true });
+  }
+});
+
+Deno.test("MCP Events: events/stream pushes matching message.received notifications", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport
+    .createLinkedPair();
+  const handle = serveStdio(createMcpServer, { transport: serverTransport });
+  const harness = createJsonRpcHarness(clientTransport);
+  await clientTransport.start();
+
+  try {
+    const activeNotif = harness.waitForNotification(
+      (msg) => msg.method === "notifications/events/active",
+    );
+    const streamReq = harness.sendRequest("events/stream", {
+      name: "message.received",
+      arguments: { conversationId: "room-stream", senderName: "sam" },
+      _meta: modernMeta,
+    });
+    await activeNotif;
+
+    const eventNotifPromise = harness.waitForNotification(
+      (msg) => msg.method === "notifications/events/event",
+    );
+    await publishIncomingMessages([
+      {
+        conversationId: "room-other",
+        senderName: "Sam",
+        text: "Should be filtered out",
+        type: "text",
+      },
+      {
+        conversationId: "room-stream",
+        senderName: "Sam",
+        text: "Hello stream",
+        type: "text",
+      },
+    ]);
+    const eventNotif = await eventNotifPromise;
+    const params = isRecord(eventNotif.params) ? eventNotif.params : undefined;
+    const data = params && isRecord(params.data) ? params.data : undefined;
+    assertEquals(params?.name, "message.received");
+    assertEquals(data, {
+      conversationId: "room-stream",
+      senderName: "Sam",
+      text: "Hello stream",
+      messageType: "text",
+      formatted: "[room-stream | Sam]: Hello stream",
+    });
+    void streamReq;
+  } finally {
+    await Promise.all([clientTransport.close(), handle.close()]);
+  }
 });
