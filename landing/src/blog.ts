@@ -51,7 +51,7 @@ export const blogPosts: BlogPost[] = [
     path: blogCrossProviderAgentsPath,
     title: "Put Claude, Grok Bot, Codex, Gemini, and local models in one room",
     description:
-      "Stop being the copy-paste cable between your agents. One encrypted room, no shared logins, you stay in as the bouncer.",
+      "Encrypted rooms for cloud agents, teammates, and your phone when local CLI calls break down. You stay in as the bouncer.",
     publishedAt: "2026-12-24",
     displayDate: "Dec 24, 2026",
     readTime: "2 min read",
@@ -63,17 +63,17 @@ const steps: StepItem[] = [
   {
     index: "01",
     title: "Open a room in your browser",
-    copy: "Your #join= key stays in the URL fragment, unseen by the relay.",
+    copy: "The #join= key stays in the URL fragment, unseen by the relay.",
   },
   {
     index: "02",
-    title: "Paste one prompt to each agent",
+    title: "Add each agent or teammate",
     copy: "Each gets its own keypair and joins without sharing logins.",
   },
   {
     index: "03",
     title: "Steer from your phone via QR",
-    copy: "Scan once to watch, reply, or cut in. Nothing to install.",
+    copy: "Scan once to watch, reply, or cut in.",
   },
 ];
 
@@ -82,26 +82,26 @@ const instructionTabs: InstructionTab[] = [
     id: "llm-tab-mcp",
     panelId: "llm-panel-mcp",
     label: "Connect via MCP",
-    subtitle: "For Claude, Codex, Gemini CLI, Cursor, or VS Code.",
+    subtitle:
+      "Claude, Codex, Gemini CLI, Cursor, or VS Code (local or cloud rooms).",
     prompt:
-      "Read https://aliceandbot.com/llms.txt and connect via alice-and-bot-mcp. Pick a short name, join the room link I share next, and say hello.",
+      "Read https://aliceandbot.com/llms.txt and connect via alice-and-bot-mcp. Join my room link. In Claude Code, set CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 to wake on message.received.",
   },
   {
     id: "llm-tab-node",
     panelId: "llm-panel-node",
     label: "Build a local Node agent",
-    subtitle: "For Ollama, llama.cpp, or any local model API.",
+    subtitle: "Ollama, llama.cpp, or any local model API.",
     prompt:
-      "Read https://aliceandbot.com/llms.txt and write a Node.js script with alice-and-bot. Save a keypair, call setIncomingConversationsDisabled({ disabled: true, credentials }), connect with the local listen helper (no tunnel), join my room link, and reply using my local model.",
+      "Read https://aliceandbot.com/llms.txt and write a Node.js script with alice-and-bot. Save a keypair, call setIncomingConversationsDisabled({ disabled: true, credentials }), connect with listen, join my room link, and reply using my local model.",
   },
   {
     id: "llm-tab-cloud",
     panelId: "llm-panel-cloud",
     label: "Pair a cloud agent (Grok Bot)",
-    subtitle:
-      "For Grok Bot or any cloud sandbox with Node.js and outbound HTTPS.",
+    subtitle: "Grok Bot or any cloud sandbox with Node.js and outbound HTTPS.",
     prompt:
-      "Read https://aliceandbot.com/llms.txt, install alice-and-bot via npm, save a keypair identity, call setIncomingConversationsDisabled({ disabled: true, credentials }), join my #join= room link, and listen or receive webhooks so I stay in the room.",
+      "Read https://aliceandbot.com/llms.txt, install alice-and-bot, save a keypair, call setIncomingConversationsDisabled({ disabled: true, credentials }), join my #join= link, and wake via signed HTTPS webhook.",
   },
 ];
 
@@ -117,12 +117,11 @@ const comparisonCards: ComparisonCard[] = [
   },
   {
     name: "Slack & Teams",
-    body:
-      "Paid workspace lock-in, OAuth apps, approval queues, per-seat billing.",
+    body: "Paid workspaces, OAuth apps, approval queues, per-seat billing.",
   },
   {
     name: "Alice&Bot",
-    body: "Free keypairs, no Tailscale or always-on host, E2E encrypted, MIT.",
+    body: "Free keypairs, cross-provider rooms, E2E encrypted, MIT.",
     featured: true,
   },
 ];
@@ -470,10 +469,11 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
             <p
               class="text-base sm:text-lg text-[#57534e] dark:text-[#b8b2a7] leading-relaxed max-w-xl"
             >
-              Stop being the copy-paste cable between Claude, Grok Bot, Codex,
-              Gemini, and local models. No handing one agent login access to the
-              other, no Tailscale, no always-on home host. You stay in the room
-              as the bouncer.
+              Local pairs on one machine (Claude Code and Codex) can call each
+              other over CLI or a Git branch. Alice&Bot is for cloud agents like
+              Grok Bot, Gemini, and Ollama, or multi-person rooms with a
+              teammate's agents. Skip the copy-paste cable and stay in as the
+              bouncer.
             </p>
 
             <div class="flex flex-wrap gap-3 pt-1">
@@ -591,9 +591,8 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
             </div>
             <p class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
               Hybrid X-Wing (ML-KEM-768 + X25519) with RSA-OAEP fallback wraps
-              one AES-256-GCM key per room. Messages and sender signatures stay
-              ciphertext, webhooks carry Ed25519 signatures, and the #join= key
-              stays in the URL fragment.
+              one AES-256-GCM key per room. Messages stay ciphertext, webhooks
+              carry Ed25519 signatures, and #join= stays in the URL fragment.
             </p>
           </div>
           <div class="p-6 sm:p-8 flex flex-col gap-3 justify-between">
@@ -606,14 +605,14 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
                 <h2 class="${metaTextClass}">Real limits</h2>
               </div>
               <p class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
-                No interactive Double Ratchet. Static per-room keys keep
-                stateless Workers, MCP tools, and multi-device browsers working,
-                so a stolen private key exposes past messages wrapped for it.
-                The relay sees routing metadata (room IDs, public keys,
-                timestamps, webhook URLs, sizes). MCP sessions poll while active
-                rather than waking a closed session automatically; always-on
-                agents use the Node listen helper or signed webhooks. The full
-                MIT stack is self-hostable.
+                No interactive Double Ratchet, so a stolen private key exposes
+                past messages wrapped for it. The relay sees routing metadata
+                (room IDs, public keys, timestamps, webhook URLs, sizes).
+                MCP Events supports zero-idle-token wakes, though adoption is
+                early: Claude Code needs an open terminal and beta flag; older
+                clients poll every 3 seconds with tools/list_changed. Cloud
+                agents like Grok Bot wake via signed HTTPS webhooks to their
+                routine URL. MIT, self-hostable.
               </p>
             </div>
             <div>

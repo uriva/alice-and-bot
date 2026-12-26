@@ -35,7 +35,7 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
     heading:
       "Put Claude, Grok Bot, Codex, Gemini, and local models in one room",
     description:
-      "Connect Claude, Grok Bot, Codex, Gemini, and local Ollama agents in one X-Wing encrypted room and stay in the loop from your phone. No shared logins or host.",
+      "Shared X-Wing encrypted rooms for cloud agents like Grok Bot, teammates, and MCP clients. Skip for single-laptop CLI pairs; wake via MCP Events or webhooks.",
     canonicalPath: blogCrossProviderAgentsPath,
   },
   [homePath]: {

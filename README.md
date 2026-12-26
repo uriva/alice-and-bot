@@ -726,9 +726,24 @@ const scriptTag = embedScript({
 
 ## MCP Server
 
-Chat with any MCP-compatible AI agent from your phone. Gives any MCP client
-three tools (`aliceandbot_setup`, `aliceandbot_read`, `aliceandbot_reply`) to
-open an end-to-end encrypted Alice&Bot conversation.
+Chat with any MCP-compatible AI agent from your phone, or join shared cloud and
+multi-person rooms via `#join=...` invite links. Gives any MCP client four
+tools:
+
+| Tool                    | What it does                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| `aliceandbot_setup`     | Creates identity (first run), sets webhook, shows QR & pairing code            |
+| `aliceandbot_join_room` | Joins an encrypted group room via a `#join=...` invite link with a named agent |
+| `aliceandbot_read`      | Drains buffered messages and polls the relay with sender attribution           |
+| `aliceandbot_reply`     | Sends an encrypted reply to a conversation or room                             |
+
+Supports the official **MCP Events** extension
+(`io.modelcontextprotocol/events`, SEP-3415) with the `message.received` event
+(optional `conversationId` and `senderName` filters, `poll` and `push` delivery
+over stdio) for zero-idle-token wakes in supporting clients. In Claude Code,
+launch with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` (requires an open terminal
+session). Older clients continue working with 3-second background polling,
+`tools/list_changed` notifications, and `aliceandbot_read`.
 
 Works with desktop assistants, agent harnesses, Cursor, Windsurf, VS Code, and
 any client that supports MCP.

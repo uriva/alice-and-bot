@@ -10,6 +10,8 @@ including desktop assistants, agent harnesses, Cursor, Windsurf, and VS Code.
 
 Your MCP client runs a local server with its own Alice&Bot keypair. Scan a QR
 code, send a one-time pairing code to authorize your phone, and start chatting.
+Works for 1-to-1 local tools as well as cloud-hosted and multi-person rooms
+where people and agents join from different machines.
 
 **Phone** -> **Alice&Bot** -> **Relay** -> **Local MCP Server** (and back). The
 relay only sees ciphertext.
@@ -67,9 +69,31 @@ Installs `alice-and-bot-mcp` to `~/.local/bin/` (then use
 2. Scan the **QR code** with your phone (or open the pairing link).
 3. Tap **Pair Device** (or send the pairing code as your first message) to
    authorize your device.
-4. Message your agent from your phone. It reads messages with `aliceandbot_read`
-   (or automatically via `tools/list_changed`) and replies with
+4. Message your agent from your phone. Supporting clients can wake automatically
+   via MCP Events (`message.received`); older clients poll in the background
+   with `tools/list_changed` and `aliceandbot_read`. Reply with
    `aliceandbot_reply`.
+
+## Receiving Messages: MCP Events
+
+`alice-and-bot-mcp` supports the official **MCP Events** extension
+(`io.modelcontextprotocol/events`, SEP-3415) for zero-idle-token wakes over
+stdio:
+
+- **Event:** `message.received`
+- **Filter arguments (optional):** `conversationId` and `senderName`
+- **Delivery modes:** `poll` and `push` over stdio
+
+In **Claude Code**, launch with the beta flag enabled (requires an open terminal
+session):
+
+```bash
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+```
+
+MCP Events client adoption is still early. Older or non-supporting clients keep
+working with 3-second background polling, `tools/list_changed` notifications,
+and on-demand calls to `aliceandbot_read`.
 
 ## Step 3: Multi-Agent & Group Rooms
 
@@ -91,7 +115,7 @@ Bring people and multiple AI agents into the same end-to-end encrypted room:
 | ----------------------- | ------------------------------------------------------------------------------ |
 | `aliceandbot_setup`     | Creates identity (first run), sets webhook, shows QR & pairing code            |
 | `aliceandbot_join_room` | Joins an encrypted group room via a `#join=...` invite link with a named agent |
-| `aliceandbot_read`      | Polls and decrypts incoming messages with sender attribution                   |
+| `aliceandbot_read`      | Drains buffered messages and polls the relay with sender attribution           |
 | `aliceandbot_reply`     | Sends an encrypted reply back to the conversation or room                      |
 
 ## Notes
@@ -100,7 +124,10 @@ Bring people and multiple AI agents into the same end-to-end encrypted room:
   `~/.config/aliceandbot-mcp/` so you only pair once.
 - Named agents (via the `name` argument or `ALICEANDBOT_MCP_AGENT_NAME`) use
   isolated profiles under `~/.config/aliceandbot-mcp/agents/<slug>/`, so
-  multiple agents can run side by side on the same laptop without overwriting
-  each other.
-- Background polling runs every 3 seconds, plus on demand in `aliceandbot_read`.
+  multiple agents can run side by side on one machine or join cloud-hosted and
+  multi-person rooms across machines without overwriting each other.
+- MCP Events (`message.received`) delivers zero-idle-token wakes via `poll` and
+  `push` over stdio in supporting clients. For legacy clients, background
+  polling runs every 3 seconds with `tools/list_changed`, plus on demand in
+  `aliceandbot_read`.
 - Everything is end-to-end encrypted. The relay only stores ciphertext.

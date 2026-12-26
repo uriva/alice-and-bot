@@ -65,7 +65,7 @@ Deno.test("blog routes are wired across paths, meta, router, header, footer, and
   );
   assertStringIncludes(
     sitemapXml,
-    "<loc>https://aliceandbot.com/blog/cross-provider-agents</loc>\n    <lastmod>2026-12-25</lastmod>",
+    "<loc>https://aliceandbot.com/blog/cross-provider-agents</loc>\n    <lastmod>2026-12-26</lastmod>",
   );
 });
 
