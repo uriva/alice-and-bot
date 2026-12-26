@@ -162,7 +162,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
         font-size="9"
         font-family="monospace"
       >
-        MCP harness
+        MCP Events
       </text>
 
       <rect
@@ -192,7 +192,7 @@ export const crossProviderRoomArt = (): TemplateResult =>
         font-size="9"
         font-family="monospace"
       >
-        Cloud computer
+        Cloud webhook
       </text>
 
       <rect

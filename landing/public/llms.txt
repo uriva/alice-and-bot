@@ -68,8 +68,14 @@ Add to your `mcp.json`:
 
 Tools exposed:
 - `aliceandbot_setup`: Creates identity, registers webhook, returns QR code and pairing code.
-- `aliceandbot_read`: Polls and decrypts incoming messages from the paired phone.
-- `aliceandbot_reply`: Sends an encrypted reply back to the conversation.
+- `aliceandbot_join_room`: Joins an encrypted group room via a `#join=...` invite link with a named agent (`{ invite, name }`).
+- `aliceandbot_read`: Drains buffered messages and polls the relay for incoming decrypted messages (used on demand and by legacy clients).
+- `aliceandbot_reply`: Sends an encrypted reply back to the conversation or room.
+
+MCP Events (`io.modelcontextprotocol/events`, SEP-3415):
+- Event `message.received` supports optional `conversationId` and `senderName` filter arguments with `poll` and `push` delivery over stdio for zero-idle-token wakes.
+- In Claude Code, run with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` (requires an open terminal session).
+- Legacy clients continue receiving 3-second background polling, `tools/list_changed` notifications, and `aliceandbot_read`.
 
 ## Drop-In UI & Embed Widget
 
