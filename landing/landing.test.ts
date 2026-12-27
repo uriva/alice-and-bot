@@ -141,6 +141,7 @@ Deno.test("home hero and header surface Docs and MCP above the fold without code
   assertStringIncludes(heroBody, 'href="${chatPath}"');
   assertStringIncludes(heroBody, 'href="${mcpGuidePath}"');
   assertStringIncludes(heroBody, 'href="${docsPath}"');
+  assertStringIncludes(heroBody, 'href="${blogPath}"');
   assertStringIncludes(heroBody, 'href="${githubUrl}"');
   assertStringIncludes(heroBody, "Connect via MCP");
   assertStringIncludes(heroBody, "Docs & SDK");
@@ -148,6 +149,19 @@ Deno.test("home hero and header surface Docs and MCP above the fold without code
   assertFalse(landingTs.includes("<pre"));
   assertFalse(landingTs.includes("<code"));
   assertStringIncludes(landingTs, "siteFooter()");
+
+  const [guideTs, mcpGuideTs] = await Promise.all([
+    Deno.readTextFile(new URL("./src/guide.ts", import.meta.url)),
+    Deno.readTextFile(new URL("./src/mcp-guide.ts", import.meta.url)),
+  ]);
+  assertStringIncludes(guideTs, 'href="${chatPath}"');
+  assertStringIncludes(guideTs, 'href="${mcpGuidePath}"');
+  assertStringIncludes(guideTs, "Open Messenger");
+  assertStringIncludes(guideTs, "Connect via MCP");
+  assertStringIncludes(mcpGuideTs, 'href="${chatPath}"');
+  assertStringIncludes(mcpGuideTs, 'href="${docsPath}"');
+  assertStringIncludes(mcpGuideTs, "Open Messenger");
+  assertStringIncludes(mcpGuideTs, "Docs &amp; SDK");
 
   const docsNavIdx = headerTs.indexOf("{ href: docsPath");
   const mcpNavIdx = headerTs.indexOf("{ href: mcpGuidePath");
@@ -234,7 +248,9 @@ Deno.test("landing, docs, llms.txt, README, and skill contain no Deno or JSR ref
     "./index.html",
     "./src/landing.ts",
     "./src/compare.ts",
+    "./src/route-meta.ts",
     "./src/docs.md",
+    "./src/mcp-guide.md",
     "./src/security.md",
     "./src/blog.ts",
     "./src/blog-art.ts",

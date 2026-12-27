@@ -7,7 +7,12 @@ import { copyToClipboard } from "../../lit/components/utils.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 import securityText from "./security.md?raw";
 import { baseUrl } from "../../protocol/src/clientApi.ts";
-import { chatPath, mcpGuidePath, securityPath } from "./paths.ts";
+import {
+  blogCrossProviderAgentsPath,
+  chatPath,
+  mcpGuidePath,
+  securityPath,
+} from "./paths.ts";
 
 const securityUrl = `${baseUrl}${securityPath}`;
 const pqModuleUrl =
@@ -63,6 +68,12 @@ export const security = (): TemplateResult => {
             </a>
             <a href="${mcpGuidePath}" class="${buttonClass("secondary", "sm")}">
               Connect via MCP
+            </a>
+            <a
+              href="${blogCrossProviderAgentsPath}"
+              class="${buttonClass("outline", "sm")}"
+            >
+              Multi-Agent Rooms
             </a>
             <a
               href="${pqModuleUrl}"

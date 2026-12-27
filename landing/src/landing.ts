@@ -4,6 +4,8 @@ import { setDarkModeOverride } from "../../lit/core/dark-mode.ts";
 import { siteFooter } from "./footer.ts";
 import { type PillarArtKey, renderPillarArt } from "./pillar-art.ts";
 import {
+  blogCrossProviderAgentsPath,
+  blogPath,
   chatPath,
   comparePath,
   docsPath,
@@ -428,6 +430,12 @@ const heroSection = () => {
               Compare
             </a>
             <a
+              href="${blogPath}"
+              class="hidden sm:inline hover:text-white transition-colors"
+            >
+              Blog
+            </a>
+            <a
               href="${securityPath}"
               class="hidden md:inline hover:text-white transition-colors"
             >
@@ -528,6 +536,10 @@ const heroSection = () => {
                 class="${heroUtilityLinkStyle}"
               >
                 GitHub
+              </a>
+              <span aria-hidden="true" class="text-white/35">·</span>
+              <a href="${blogPath}" class="${heroUtilityLinkStyle}">
+                Blog
               </a>
               <span aria-hidden="true" class="text-white/35">·</span>
               <a href="${manifestoPath}" class="${heroUtilityLinkStyle}">
@@ -796,12 +808,20 @@ const livePreviewSection = () =>
             <span class="block text-[#66625b] dark:text-[#9c968c]"
             >Humans and bots side by side.</span>
           </h2>
-          <p
-            class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] max-w-sm leading-relaxed"
-          >
-            Mention an MCP agent on your laptop, a CI runner, and a Cloudflare
-            Worker in the same encrypted room.
-          </p>
+          <div class="max-w-sm space-y-2">
+            <p
+              class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed"
+            >
+              Mention an MCP agent on your laptop, a CI runner, and a Cloudflare
+              Worker in the same encrypted room.
+            </p>
+            <a
+              href="${blogCrossProviderAgentsPath}"
+              class="inline-block text-xs font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:text-[#1e3552] dark:hover:text-[#93c5fd] underline underline-offset-4 transition-colors"
+            >
+              Read how to put Claude, Grok Bot, Codex &amp; Gemini in one room
+            </a>
+          </div>
         </div>
         ${heroMessengerPreview()}
       </div>

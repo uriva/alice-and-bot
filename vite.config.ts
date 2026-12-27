@@ -46,6 +46,9 @@ const chatSplashMarkup = `<div
         </div>
       </div>`;
 
+const escapeJsonLd = (jsonLd: Record<string, unknown>) =>
+  JSON.stringify(jsonLd, null, 2).replaceAll("</", "<\\/");
+
 const routeShellMarkup = (meta: RouteMeta) =>
   `<div id="app-boot-splash" class="ssr-shell" data-testid="app-splash">
         <header class="ssr-header">
@@ -73,6 +76,7 @@ const routeShellMarkup = (meta: RouteMeta) =>
             <a href="/docs" class="ssr-btn-secondary">Docs &amp; SDK</a>
             <a href="/mcp" class="ssr-btn-secondary">Connect via MCP</a>
           </div>
+          ${meta.summaryHtml ?? ""}
         </main>
       </div>`;
 
@@ -150,10 +154,11 @@ const withRouteMeta = (html: string, routePath: string, meta: RouteMeta) => {
   const canonicalUrl = `${siteOrigin}${meta.canonicalPath ?? routePath}`;
   const titleAttr = escapeAttr(meta.title);
   const descAttr = escapeAttr(meta.description);
+  const ogTypeAttr = escapeAttr(meta.ogType ?? "website");
   const bootMarkup = routePath === "/chat"
     ? chatSplashMarkup
     : routeShellMarkup(meta);
-  return html
+  const withHead = html
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${titleAttr}</title>`)
     .replace(
       /(<meta\s+name="description"\s+content=")[\s\S]*?(")/,
@@ -162,6 +167,10 @@ const withRouteMeta = (html: string, routePath: string, meta: RouteMeta) => {
     .replace(
       /(<link\s+rel="canonical"\s+href=")[\s\S]*?(")/,
       `$1${canonicalUrl}$2`,
+    )
+    .replace(
+      /(<meta\s+property="og:type"\s+content=")[\s\S]*?(")/,
+      `$1${ogTypeAttr}$2`,
     )
     .replace(
       /(<meta\s+property="og:url"\s+content=")[\s\S]*?(")/,
@@ -184,6 +193,14 @@ const withRouteMeta = (html: string, routePath: string, meta: RouteMeta) => {
       `$1${descAttr}$2`,
     )
     .replace(bootBlockPattern, bootMarkup);
+  return meta.jsonLd
+    ? withHead.replace(
+      /<script type="application\/ld\+json">[\s\S]*?<\/script>/,
+      `<script type="application/ld+json">\n${
+        escapeJsonLd(meta.jsonLd)
+      }\n    </script>`,
+    )
+    : withHead;
 };
 
 const spaFallback = (): Plugin => ({

@@ -550,6 +550,7 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
           >
             <button
               type="button"
+              data-track-cta="blog_copy_llm_instructions"
               @click="${copyActiveInstructions}"
               class="${buttonClass("default", "lg")}"
             >

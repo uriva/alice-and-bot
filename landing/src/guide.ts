@@ -1,8 +1,14 @@
 import { map } from "@uri/gamla";
 import { html, type TemplateResult } from "lit";
+import { buttonClass } from "./components.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { header } from "./header.ts";
 import { siteFooter } from "./footer.ts";
+import {
+  blogCrossProviderAgentsPath,
+  chatPath,
+  mcpGuidePath,
+} from "./paths.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 import docsText from "./docs.md?raw";
 
@@ -74,10 +80,33 @@ export const guide = (): TemplateResult => {
           >
             SDK, webhooks, and widgets
           </h1>
-          <p class="text-base sm:text-lg text-[#57534e] dark:text-[#a8a298] leading-relaxed">
+          <p class="text-base sm:text-lg text-[#57534e] dark:text-[#a8a298] leading-relaxed mb-5">
             Everything you need to create keypair identities, wire encrypted
             agent rooms, or embed Alice&Bot on your site.
           </p>
+          <div class="flex flex-wrap gap-2.5">
+            <a
+              href="${chatPath}"
+              data-track-cta="docs_open_messenger"
+              class="${buttonClass("default", "sm")}"
+            >
+              Open Messenger
+            </a>
+            <a
+              href="${mcpGuidePath}"
+              data-track-cta="docs_connect_mcp"
+              class="${buttonClass("secondary", "sm")}"
+            >
+              Connect via MCP
+            </a>
+            <a
+              href="${blogCrossProviderAgentsPath}"
+              data-track-cta="docs_multi_agent_guide"
+              class="${buttonClass("outline", "sm")}"
+            >
+              Multi-Agent Rooms Guide
+            </a>
+          </div>
         </section>
 
         <div class="flex gap-8 items-start">

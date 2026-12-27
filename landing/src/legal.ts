@@ -266,7 +266,7 @@ const subprocessors: SubprocessorRow[] = [
     provider: "PostHog (US)",
     role: "Cookie-less marketing/docs analytics only",
     dataProcessed:
-      "Aggregate pageview analytics on marketing and documentation pages only (memory-only persistence, autocapture disabled, session recording disabled). Never initialized on /chat routes.",
+      "Aggregate pageview analytics and anonymous, non-PII CTA click counts (CTA identifier, source path, and target path only) on marketing and documentation pages only (memory-only persistence, autocapture disabled, session recording disabled). Never initialized on /chat routes.",
   },
   {
     provider: "Anomalisa",
@@ -514,8 +514,9 @@ export const legal = (): TemplateResult =>
             <span class="${strongClass}">No Analytics in Chat:</span>
             We do not initialize PostHog on <span class="${codeClass}">/chat</span>
             routes. On marketing and documentation pages, PostHog runs
-            cookie-less in memory only, with autocapture and session recording
-            disabled.
+            cookie-less in memory only—measuring aggregate pageviews and
+            anonymous, non-PII CTA click counts—with autocapture and session
+            recording disabled.
           </li>
           <li>
             <span class="${strongClass}">${retentionDays}-Day Rolling Retention:</span>
@@ -715,7 +716,10 @@ export const privacy = (): TemplateResult =>
           <span class="${codeClass}">persistence: "memory"</span> (no tracking
           cookies or localStorage identifiers),
           <span class="${codeClass}">autocapture: false</span>, and
-          <span class="${codeClass}">disable_session_recording: true</span>.
+          <span class="${codeClass}">disable_session_recording: true</span>. It
+          records only aggregate pageviews and anonymous, non-PII CTA click
+          counts (CTA identifier, source path, and target path—never message
+          content, query strings, URL fragments, or personal identifiers).
           PostHog is <span class="${strongClass}">never</span> initialized on
           <span class="${codeClass}">/chat</span> routes.
         </p>

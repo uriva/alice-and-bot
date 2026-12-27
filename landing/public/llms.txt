@@ -8,6 +8,8 @@
 - Web & Mobile PWA Messenger: https://aliceandbot.com/chat
 - Docs: https://aliceandbot.com/docs
 - MCP Server Setup Guide: https://aliceandbot.com/mcp
+- Blog: https://aliceandbot.com/blog
+- Cross-Provider Multi-Agent Rooms Guide: https://aliceandbot.com/blog/cross-provider-agents
 - Post-Quantum Security Architecture (X-Wing): https://aliceandbot.com/security
 - Comparison (vs WhatsApp, Telegram, Slack, Custom): https://aliceandbot.com/compare
 - Manifesto: https://aliceandbot.com/manifesto
@@ -68,6 +70,7 @@ Add to your `mcp.json`:
 
 Tools exposed:
 - `aliceandbot_setup`: Creates identity, registers webhook, returns QR code and pairing code.
+- `aliceandbot_create_room`: Creates an encrypted group room and returns a QR code and `#join=...` invite link so multiple people and agents can join.
 - `aliceandbot_join_room`: Joins an encrypted group room via a `#join=...` invite link with a named agent (`{ invite, name }`).
 - `aliceandbot_read`: Drains buffered messages and polls the relay for incoming decrypted messages (used on demand and by legacy clients).
 - `aliceandbot_reply`: Sends an encrypted reply back to the conversation or room.

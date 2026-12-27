@@ -1,11 +1,20 @@
 import { existsSync } from "node:fs";
 import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
+import { blogCrossProviderAgentsPath, blogPath } from "./src/paths.ts";
+import { routeMetaByPath } from "./src/route-meta.ts";
 
 const pathsUrl = new URL("./src/paths.ts", import.meta.url);
 const routeMetaUrl = new URL("./src/route-meta.ts", import.meta.url);
 const mainUrl = new URL("./src/main.ts", import.meta.url);
 const headerUrl = new URL("./src/header.ts", import.meta.url);
 const footerUrl = new URL("./src/footer.ts", import.meta.url);
+const indexUrl = new URL("./index.html", import.meta.url);
+const landingUrl = new URL("./src/landing.ts", import.meta.url);
+const compareUrl = new URL("./src/compare.ts", import.meta.url);
+const guideUrl = new URL("./src/guide.ts", import.meta.url);
+const mcpGuideUrl = new URL("./src/mcp-guide.ts", import.meta.url);
+const securityUrl = new URL("./src/security.ts", import.meta.url);
+const llmsUrl = new URL("./public/llms.txt", import.meta.url);
 const blogTsUrl = new URL("./src/blog.ts", import.meta.url);
 const blogArtTsUrl = new URL("./src/blog-art.ts", import.meta.url);
 const oldPostMdUrl = new URL(
@@ -67,6 +76,51 @@ Deno.test("blog routes are wired across paths, meta, router, header, footer, and
     sitemapXml,
     "<loc>https://aliceandbot.com/blog/cross-provider-agents</loc>\n    <lastmod>2026-12-26</lastmod>",
   );
+
+  const [
+    indexHtml,
+    landingTs,
+    compareTs,
+    guideTs,
+    mcpGuideTs,
+    securityTs,
+    llmsTxt,
+    blogTs,
+  ] = await Promise.all([
+    Deno.readTextFile(indexUrl),
+    Deno.readTextFile(landingUrl),
+    Deno.readTextFile(compareUrl),
+    Deno.readTextFile(guideUrl),
+    Deno.readTextFile(mcpGuideUrl),
+    Deno.readTextFile(securityUrl),
+    Deno.readTextFile(llmsUrl),
+    Deno.readTextFile(blogTsUrl),
+  ]);
+
+  assertStringIncludes(indexHtml, 'href="/blog"');
+  assertStringIncludes(indexHtml, 'href="/blog/cross-provider-agents"');
+  assertStringIncludes(landingTs, "blogPath");
+  assertStringIncludes(landingTs, "blogCrossProviderAgentsPath");
+  assertStringIncludes(compareTs, "blogCrossProviderAgentsPath");
+  assertStringIncludes(guideTs, "blogCrossProviderAgentsPath");
+  assertStringIncludes(mcpGuideTs, "blogCrossProviderAgentsPath");
+  assertStringIncludes(securityTs, "blogCrossProviderAgentsPath");
+  assertStringIncludes(llmsTxt, "https://aliceandbot.com/blog");
+  assertStringIncludes(
+    llmsTxt,
+    "https://aliceandbot.com/blog/cross-provider-agents",
+  );
+  assertStringIncludes(llmsTxt, "aliceandbot_create_room");
+  assertStringIncludes(blogTs, 'data-track-cta="blog_copy_llm_instructions"');
+
+  const blogMeta = routeMetaByPath[blogPath];
+  const postMeta = routeMetaByPath[blogCrossProviderAgentsPath];
+  assertFalse(blogMeta.title === "Blog - Alice&Bot");
+  assertEquals(blogMeta.title.length <= 60, true);
+  assertEquals(postMeta.title.length <= 60, true);
+  assertEquals(postMeta.ogType, "article");
+  assertEquals(blogMeta.jsonLd?.["@type"], "Blog");
+  assertEquals(postMeta.jsonLd?.["@type"], "BlogPosting");
 });
 
 Deno.test("blog uses designed editorial templates with zero code blocks and vector art", async () => {

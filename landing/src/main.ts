@@ -25,18 +25,20 @@ import {
   termsPath,
 } from "./paths.ts";
 import { routeMetaByPath } from "./route-meta.ts";
+import { extractCtaClickFromEvent, isChatRoute } from "./cta-tracking.ts";
 import "./app.css";
 
 const anomalisaReporter = captureClientErrors({
   token: "fd1a64b2-666e-4c0a-9fe6-b7954e6f86d3",
 });
 
-const analytics: { capture: (eventName: string) => void } = {
+type AnalyticsProps = Record<string, string>;
+
+const analytics: {
+  capture: (eventName: string, properties?: AnalyticsProps) => void;
+} = {
   capture: () => {},
 };
-
-const isChatRoute = (pathname: string) =>
-  pathname === chatPath || pathname.startsWith(`${chatPath}/`);
 
 const currentPathname = () => globalThis.location.pathname;
 
@@ -53,18 +55,34 @@ const initMarketingAnalytics = () => {
         persistence: "memory",
         before_send: (event) => isChatRoute(currentPathname()) ? null : event,
       });
-      analytics.capture = (eventName) => {
+      analytics.capture = (eventName, properties) => {
         if (!isChatRoute(currentPathname())) {
-          posthog.capture(eventName);
+          posthog.capture(eventName, properties);
         }
       };
     })
     .catch(() => {});
 };
 
+const handleMarketingCtaClick = (event: MouseEvent) => {
+  const pathname = currentPathname();
+  if (isChatRoute(pathname)) return;
+  const payload = extractCtaClickFromEvent(
+    event,
+    pathname,
+    globalThis.location.origin,
+  );
+  if (payload) {
+    analytics.capture("cta_clicked", payload);
+  }
+};
+
 if (typeof window !== "undefined") {
   installActiveConversationResponder();
   initPwaInstall();
+  globalThis.addEventListener("click", handleMarketingCtaClick, {
+    passive: true,
+  });
   queueMicrotask(initMarketingAnalytics);
 }
 
