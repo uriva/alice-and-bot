@@ -1,7 +1,9 @@
 import { html, type TemplateResult } from "lit";
+import { buttonClass } from "./components.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { header } from "./header.ts";
 import { siteFooter } from "./footer.ts";
+import { blogCrossProviderAgentsPath, chatPath, docsPath } from "./paths.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 import mcpGuideText from "./mcp-guide.md?raw";
 
@@ -24,10 +26,33 @@ export const mcpGuide = (): TemplateResult => {
           >
             Connect any MCP client
           </h1>
-          <p class="text-base sm:text-lg text-[#57534e] dark:text-[#a8a298] leading-relaxed">
+          <p class="text-base sm:text-lg text-[#57534e] dark:text-[#a8a298] leading-relaxed mb-5">
             Pair your phone with any MCP-compatible agent or app over
             end-to-end encrypted chat.
           </p>
+          <div class="flex flex-wrap gap-2.5">
+            <a
+              href="${chatPath}"
+              data-track-cta="mcp_open_messenger"
+              class="${buttonClass("default", "sm")}"
+            >
+              Open Messenger
+            </a>
+            <a
+              href="${docsPath}"
+              data-track-cta="mcp_docs_sdk"
+              class="${buttonClass("secondary", "sm")}"
+            >
+              Docs &amp; SDK
+            </a>
+            <a
+              href="${blogCrossProviderAgentsPath}"
+              data-track-cta="mcp_multi_agent_guide"
+              class="${buttonClass("outline", "sm")}"
+            >
+              Multi-Agent Rooms Guide
+            </a>
+          </div>
         </section>
 
         <article

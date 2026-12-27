@@ -22,6 +22,7 @@ const applyRouteMeta = (pathname: string, meta?: RouteMeta) => {
   if (typeof document === "undefined" || !meta) return;
   document.title = meta.title;
   setMetaTag("name", "description", meta.description);
+  setMetaTag("property", "og:type", meta.ogType ?? "website");
   setMetaTag("property", "og:title", meta.title);
   setMetaTag("property", "og:description", meta.description);
   setMetaTag("name", "twitter:title", meta.title);
@@ -30,6 +31,10 @@ const applyRouteMeta = (pathname: string, meta?: RouteMeta) => {
   setMetaTag("property", "og:url", canonicalUrl);
   const canonical = document.querySelector('link[rel="canonical"]');
   if (canonical) canonical.setAttribute("href", canonicalUrl);
+  const ldScript = document.querySelector('script[type="application/ld+json"]');
+  if (ldScript && meta.jsonLd) {
+    ldScript.textContent = JSON.stringify(meta.jsonLd);
+  }
 };
 
 let routes: Route[] = [];

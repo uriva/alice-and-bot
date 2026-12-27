@@ -4,6 +4,7 @@ import {
   assertMatch,
   assertStringIncludes,
 } from "@std/assert";
+import { isChatRoute, resolveCtaClick } from "./src/cta-tracking.ts";
 
 const pathsUrl = new URL("./src/paths.ts", import.meta.url);
 const mainUrl = new URL("./src/main.ts", import.meta.url);
@@ -30,15 +31,90 @@ Deno.test("paths and router wire /legal, /privacy, and /terms routes", async () 
   assertMatch(mainTs, /path:\s*legalPath[\s\S]*?\.legal\(\)/);
 });
 
-Deno.test("PostHog is hardened, captures SPA marketing views promptly, and is skipped on /chat routes", async () => {
-  const mainTs = await Deno.readTextFile(mainUrl);
+Deno.test("PostHog is hardened, captures SPA marketing views and CTA clicks, and is strictly blocked on /chat routes", async () => {
+  const [mainTs, legalTs] = await Promise.all([
+    Deno.readTextFile(mainUrl),
+    Deno.readTextFile(legalUrl),
+  ]);
 
   assertMatch(mainTs, /autocapture:\s*false/);
   assertMatch(mainTs, /disable_session_recording:\s*true/);
   assertMatch(mainTs, /persistence:\s*["']memory["']/);
   assertMatch(mainTs, /capture_pageview:\s*["']history_change["']/);
   assertMatch(mainTs, /isChatRoute/);
+  assertMatch(mainTs, /before_send:[\s\S]*?isChatRoute/);
+  assertStringIncludes(mainTs, '"cta_clicked"');
   assertFalse(mainTs.includes("1500"));
+  assertStringIncludes(legalTs, "non-PII CTA click counts");
+
+  const origin = "https://aliceandbot.com";
+  assertEquals(isChatRoute("/chat"), true);
+  assertEquals(isChatRoute("/chat/room-123"), true);
+  assertEquals(isChatRoute("/docs"), false);
+
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "docs_open_messenger",
+      href: "/chat?agent=find_scene#join=secret-room-key",
+      sourcePath: "/chat",
+      origin,
+    }),
+    null,
+  );
+  assertEquals(
+    resolveCtaClick({
+      href: "/docs",
+      sourcePath: "/chat/abc",
+      origin,
+    }),
+    null,
+  );
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "docs_open_messenger",
+      href: "/chat?agent=find_scene#join=secret-room-key",
+      sourcePath: "/docs?utm_source=search#quick-start",
+      origin,
+    }),
+    {
+      cta: "docs_open_messenger",
+      source_path: "/docs",
+      target_path: "/chat",
+    },
+  );
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "blog_copy_llm_instructions",
+      href: null,
+      sourcePath: "/blog/cross-provider-agents",
+      origin,
+    }),
+    {
+      cta: "blog_copy_llm_instructions",
+      source_path: "/blog/cross-provider-agents",
+      target_path: "/blog/cross-provider-agents",
+    },
+  );
+  assertEquals(
+    resolveCtaClick({
+      href: "https://github.com/uriva/alice-and-bot?tab=readme",
+      sourcePath: "/",
+      origin,
+    }),
+    {
+      cta: "cta_github",
+      source_path: "/",
+      target_path: "github:/uriva/alice-and-bot",
+    },
+  );
+  assertEquals(
+    resolveCtaClick({
+      href: "mailto:user@example.com",
+      sourcePath: "/compare",
+      origin,
+    }),
+    null,
+  );
 });
 
 Deno.test("Sign Out in chat.ts calls unregisterPush before clearing local credentials and push key store", async () => {

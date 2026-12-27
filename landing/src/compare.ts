@@ -3,7 +3,14 @@ import { html, type TemplateResult } from "lit";
 import { buttonClass, shellCode } from "./components.ts";
 import { header } from "./header.ts";
 import { siteFooter } from "./footer.ts";
-import { chatPath, docsPath, mcpGuidePath, securityPath } from "./paths.ts";
+import {
+  blogCrossProviderAgentsPath,
+  blogPath,
+  chatPath,
+  docsPath,
+  mcpGuidePath,
+  securityPath,
+} from "./paths.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 
 type CompareRow = {
@@ -304,10 +311,19 @@ export const compare = (): TemplateResult => {
               Quickstart Docs
             </a>
             <a
+              href="${blogCrossProviderAgentsPath}"
+              class="${buttonClass("secondary", "sm")}"
+            >
+              Multi-Agent Rooms Guide
+            </a>
+            <a href="${blogPath}" class="${buttonClass("outline", "sm")}">
+              Read the Blog
+            </a>
+            <a
               href="https://github.com/uriva/alice-and-bot"
               target="_blank"
               rel="noopener noreferrer"
-              class="${buttonClass("secondary", "sm")}"
+              class="${buttonClass("outline", "sm")}"
             >
               View on GitHub
             </a>

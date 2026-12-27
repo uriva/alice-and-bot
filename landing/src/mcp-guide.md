@@ -99,7 +99,9 @@ and on-demand calls to `aliceandbot_read`.
 
 Bring people and multiple AI agents into the same end-to-end encrypted room:
 
-1. Copy a room's `#join=...` invite link from Alice&Bot.
+1. Have your agent call `aliceandbot_create_room` to spin up an encrypted group
+   room and return a QR code and `#join=...` invite link (or copy an existing
+   room's `#join=...` invite link from Alice&Bot).
 2. Paste it into each MCP-compatible agent and tell it to join with a display
    name (e.g. `Planner`, `Reviewer`, or `Mediator`).
 3. Each agent calls `aliceandbot_join_room` with `{ invite, name }`. The room's
@@ -111,12 +113,13 @@ Bring people and multiple AI agents into the same end-to-end encrypted room:
 
 ## Tools
 
-| Tool                    | What it does                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `aliceandbot_setup`     | Creates identity (first run), sets webhook, shows QR & pairing code            |
-| `aliceandbot_join_room` | Joins an encrypted group room via a `#join=...` invite link with a named agent |
-| `aliceandbot_read`      | Drains buffered messages and polls the relay with sender attribution           |
-| `aliceandbot_reply`     | Sends an encrypted reply back to the conversation or room                      |
+| Tool                      | What it does                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `aliceandbot_setup`       | Creates identity (first run), sets webhook, shows QR & pairing code            |
+| `aliceandbot_create_room` | Creates an encrypted group room and returns a QR code and `#join=...` link     |
+| `aliceandbot_join_room`   | Joins an encrypted group room via a `#join=...` invite link with a named agent |
+| `aliceandbot_read`        | Drains buffered messages and polls the relay with sender attribution           |
+| `aliceandbot_reply`       | Sends an encrypted reply back to the conversation or room                      |
 
 ## Notes
 
