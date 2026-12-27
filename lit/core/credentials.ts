@@ -142,7 +142,7 @@ export const loadOrCreateCredentials = async (
   const existing = loadCredentials(key);
   if (existing) return registerCredentials(existing);
   if (!name) return null;
-  const credentials = await createIdentity(name);
+  const credentials = await createIdentity(name, undefined, "person");
   saveCredentials(key, credentials);
   return registerCredentials(credentials);
 };

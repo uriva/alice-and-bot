@@ -1,8 +1,10 @@
 import { assertEquals } from "@std/assert";
+import { getActiveTestDb, withTestEnv } from "../../backend/src/testDb.ts";
 import {
   base64UrlToBase64,
   getCredentialsToCopy,
   importIdentity,
+  loadOrCreateCredentials,
   parseTransferFragment,
 } from "./credentials.ts";
 import type { Credentials } from "../../protocol/src/clientApi.ts";
@@ -125,3 +127,16 @@ Deno.test("isValidCredentials and shouldOverwriteCredentials guard against silen
   );
   assertEquals(diffPrompts.length, 1);
 });
+
+Deno.test("loadOrCreateCredentials creates a person identity for human widget visitors", () =>
+  withTestEnv(async () => {
+    const storageKey = "alicebot_widget_person_kind_test";
+    localStorage.removeItem(storageKey);
+    const creds = await loadOrCreateCredentials("Widget Visitor", storageKey);
+    localStorage.removeItem(storageKey);
+    if (!creds) throw new Error("Expected credentials to be created");
+    const { identities } = await getActiveTestDb().admin.query({
+      identities: { $: { where: { publicSignKey: creds.publicSignKey } } },
+    });
+    assertEquals(identities[0]?.kind, "person");
+  }));
