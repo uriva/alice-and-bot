@@ -1,0 +1,117 @@
+import { assertEquals } from "@std/assert";
+import {
+  createMarketingAnalytics,
+  maxQueuedAnalyticsEvents,
+} from "./src/cta-tracking.ts";
+
+Deno.test("createMarketingAnalytics queues early marketing events and flushes them in order on attach", () => {
+  const pathState = { pathname: "/" };
+  const analytics = createMarketingAnalytics(() => pathState.pathname);
+  const delivered: Array<{
+    eventName: string;
+    properties?: Record<string, string>;
+  }> = [];
+
+  analytics.capture("cta_clicked", {
+    cta: "cta_docs",
+    source_path: "/",
+    target_path: "/docs",
+  });
+  analytics.capture("cta_clicked", {
+    cta: "blog_copy_llm_instructions",
+    source_path: "/blog/cross-provider-agents",
+    target_path: "/blog/cross-provider-agents",
+  });
+
+  assertEquals(delivered, []);
+
+  analytics.attach((eventName, properties) => {
+    delivered.push({ eventName, properties });
+  });
+
+  assertEquals(delivered, [
+    {
+      eventName: "cta_clicked",
+      properties: {
+        cta: "cta_docs",
+        source_path: "/",
+        target_path: "/docs",
+      },
+    },
+    {
+      eventName: "cta_clicked",
+      properties: {
+        cta: "blog_copy_llm_instructions",
+        source_path: "/blog/cross-provider-agents",
+        target_path: "/blog/cross-provider-agents",
+      },
+    },
+  ]);
+
+  analytics.capture("cta_clicked", {
+    cta: "cta_mcp",
+    source_path: "/docs",
+    target_path: "/mcp",
+  });
+  assertEquals(delivered.length, 3);
+  assertEquals(delivered[2].properties?.cta, "cta_mcp");
+});
+
+Deno.test("createMarketingAnalytics enforces bounded queue size before init", () => {
+  const analytics = createMarketingAnalytics(() => "/docs");
+  const delivered: string[] = [];
+
+  Array.from({ length: maxQueuedAnalyticsEvents + 5 }, (_, index) => {
+    analytics.capture("cta_clicked", { cta: `cta_${index}` });
+  });
+
+  analytics.attach((_eventName, properties) => {
+    delivered.push(properties?.cta ?? "");
+  });
+
+  assertEquals(delivered.length, maxQueuedAnalyticsEvents);
+  assertEquals(delivered[0], "cta_0");
+  assertEquals(
+    delivered[maxQueuedAnalyticsEvents - 1],
+    `cta_${maxQueuedAnalyticsEvents - 1}`,
+  );
+});
+
+Deno.test("createMarketingAnalytics never queues, flushes, or forwards events on /chat routes", () => {
+  const pathState = { pathname: "/chat" };
+  const analytics = createMarketingAnalytics(() => pathState.pathname);
+  const delivered: string[] = [];
+
+  analytics.capture("cta_clicked", { cta: "should_not_queue" });
+
+  pathState.pathname = "/chat/room-123";
+  analytics.capture("cta_clicked", { cta: "should_not_queue_subpath" });
+
+  analytics.attach((eventName) => {
+    delivered.push(eventName);
+  });
+  assertEquals(delivered, []);
+
+  pathState.pathname = "/";
+  analytics.capture("cta_clicked", { cta: "queued_on_home" });
+
+  pathState.pathname = "/chat";
+  analytics.attach((eventName) => {
+    delivered.push(eventName);
+  });
+  assertEquals(delivered, []);
+
+  pathState.pathname = "/docs";
+  analytics.attach((eventName) => {
+    delivered.push(eventName);
+  });
+  assertEquals(delivered, []);
+
+  pathState.pathname = "/chat";
+  analytics.capture("cta_clicked", { cta: "blocked_after_attach" });
+  assertEquals(delivered, []);
+
+  pathState.pathname = "/docs";
+  analytics.capture("cta_clicked", { cta: "allowed_on_docs" });
+  assertEquals(delivered, ["cta_clicked"]);
+});

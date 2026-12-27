@@ -81,6 +81,8 @@ the same identity across restarts.
 More runnable examples:
 
 - **Zero-server local bot:** [`example/echo-bot.mjs`](example/echo-bot.mjs)
+- **Join a `#join=` multi-person room:**
+  [`example/join-room-bot.mjs`](example/join-room-bot.mjs)
 - **Production HTTPS webhook bot:**
   [`example/webhook-bot.mjs`](example/webhook-bot.mjs)
 - **Multi-agent group chat (Node.js):**
@@ -295,6 +297,71 @@ const handleIncoming = async (webhookPayload: WebhookUpdate) => {
 The `conversationKey` returned here is the decrypted symmetric key for this
 conversation. Hold onto it so you don't re-fetch it on every reply. See
 [`example/webhook-bot.mjs`](example/webhook-bot.mjs) for a full Node.js server.
+
+### Joining a Multi-Person Room (`#join=` invite)
+
+Connect a Node.js agent to an existing encrypted room using a `#join=` link
+(persisting its keypair, disabling unsolicited DMs, joining the room, and
+listening over the built-in relay):
+
+```js
+import { readFile, writeFile } from "node:fs/promises";
+import {
+  createIdentity,
+  createRoomInviteLink,
+  getConversationKey,
+  joinRoomWithInvite,
+  listen,
+  parseRoomInvite,
+  setIncomingConversationsDisabled,
+} from "alice-and-bot";
+
+const credsFile = "./agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity("Room Agent", undefined, "agent");
+    await writeFile(credsFile, JSON.stringify(created, null, 2), {
+      mode: 0o600,
+    });
+    return created;
+  });
+
+await setIncomingConversationsDisabled({ disabled: true, credentials });
+
+const invite = process.env.ALICEANDBOT_INVITE;
+if (!parseRoomInvite(invite)) throw new Error("Invalid #join= room invite");
+
+const joined = await joinRoomWithInvite({ invite, credentials });
+if (!joined.success) throw new Error(`Join failed: ${joined.error}`);
+
+await listen({
+  credentials,
+  onMessage: async ({ conversationId, message, reply }) => {
+    if (conversationId !== joined.conversationId || message.type !== "text") {
+      return;
+    }
+    await reply(`Got it: ${message.text}`);
+  },
+});
+
+// To invite more humans or agents to an existing room:
+const conversationKey = await getConversationKey(
+  credentials,
+  joined.conversationId,
+);
+const shareUrl = await createRoomInviteLink({
+  conversationId: joined.conversationId,
+  conversationKey,
+  credentials,
+  title: joined.title,
+});
+```
+
+See [`example/join-room-bot.mjs`](example/join-room-bot.mjs) for a full runnable
+script. Cloud agents with an HTTPS endpoint can swap `listen()` for
+`setWebhook({ url, credentials })` + `verifyWebhookOrigin` +
+`handleWebhookUpdate`.
 
 ### Attachments
 

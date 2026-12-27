@@ -14,6 +14,22 @@ export type CtaClickPayload = {
   target_path: string;
 };
 
+export type AnalyticsProps = Record<string, string>;
+
+type QueuedAnalyticsEvent = {
+  eventName: string;
+  properties?: AnalyticsProps;
+};
+
+type AnalyticsSink = (eventName: string, properties?: AnalyticsProps) => void;
+
+type AnalyticsState = {
+  pending: QueuedAnalyticsEvent[];
+  sink: AnalyticsSink | null;
+};
+
+export const maxQueuedAnalyticsEvents = 20;
+
 const trackedInternalTargets = new Set<string>([
   chatPath,
   docsPath,
@@ -154,4 +170,46 @@ export const extractCtaClickFromEvent = (
     sourcePath,
     origin,
   });
+};
+
+const captureMarketingEvent = (
+  state: AnalyticsState,
+  getPathname: () => string,
+  maxQueueSize: number,
+) =>
+(eventName: string, properties?: AnalyticsProps) => {
+  if (isChatRoute(getPathname())) return;
+  if (state.sink) {
+    state.sink(eventName, properties);
+    return;
+  }
+  if (state.pending.length < maxQueueSize) {
+    state.pending.push({ eventName, properties });
+  }
+};
+
+const attachMarketingSink =
+  (state: AnalyticsState, getPathname: () => string) =>
+  (
+    sink: AnalyticsSink,
+  ) => {
+    if (isChatRoute(getPathname())) {
+      state.pending.length = 0;
+      return;
+    }
+    state.sink = sink;
+    state.pending.splice(0).forEach(({ eventName, properties }) => {
+      sink(eventName, properties);
+    });
+  };
+
+export const createMarketingAnalytics = (
+  getPathname: () => string,
+  maxQueueSize = maxQueuedAnalyticsEvents,
+) => {
+  const state: AnalyticsState = { pending: [], sink: null };
+  return {
+    capture: captureMarketingEvent(state, getPathname, maxQueueSize),
+    attach: attachMarketingSink(state, getPathname),
+  };
 };
