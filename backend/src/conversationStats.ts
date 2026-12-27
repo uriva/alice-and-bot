@@ -18,6 +18,11 @@ export type WeeklyConversationCount = {
   conversationsWithAgent: number;
   people?: number;
   agents?: number;
+  multiPersonAgentConversations?: number;
+  multiPersonAgents?: number;
+  independentAgents?: number;
+  independentMultiPersonAgents?: number;
+  independentAgentPeople?: number;
   computedAt: number;
 };
 
@@ -59,6 +64,27 @@ export const isAgentParticipant = (participant: CountedParticipant): boolean =>
   participant.kind === "agent" ||
   (participant.kind !== "person" && Boolean(participant.webhook));
 
+const webhookHostname = (webhook: string | null | undefined): string | null => {
+  if (!webhook) return null;
+  try {
+    return new URL(webhook).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+export const isPrompt2BotAgent = (participant: CountedParticipant): boolean => {
+  if (!isAgentParticipant(participant)) return false;
+  const host = webhookHostname(participant.webhook);
+  return host === "prompt2bot.com" ||
+    Boolean(host?.endsWith(".prompt2bot.com"));
+};
+
+export const isIndependentAgent = (
+  participant: CountedParticipant,
+): boolean =>
+  isAgentParticipant(participant) && !isPrompt2BotAgent(participant);
+
 // A conversation is real once more than one distinct party is in it, and it
 // involves an agent when at least one party is an agent.
 export const isRealConversation = (
@@ -84,21 +110,75 @@ const distinctParticipants = (
     ).values(),
   );
 
+const splitConversationParticipants = (conversation: CountedConversation) => {
+  const unique = distinctParticipants([conversation]);
+  return {
+    people: unique.filter((participant) => !isAgentParticipant(participant)),
+    agents: unique.filter(isAgentParticipant),
+  };
+};
+
+const addIdsToMapSet = (
+  map: Map<string, Set<string>>,
+  key: string,
+  values: string[],
+): Map<string, Set<string>> => {
+  const existing = map.get(key) ?? new Set<string>();
+  values.forEach((value) => existing.add(value));
+  return map.set(key, existing);
+};
+
+const peopleByAgentId = (
+  conversations: ReturnType<typeof splitConversationParticipants>[],
+): Map<string, Set<string>> =>
+  conversations.reduce(
+    (acc, { people, agents }) => {
+      const personIds = people.map(({ id }) => id);
+      return agents.reduce(
+        (inner, agent) => addIdsToMapSet(inner, agent.id, personIds),
+        acc,
+      );
+    },
+    new Map<string, Set<string>>(),
+  );
+
 export const countConversations = (
   conversations: CountedConversation[],
-): Pick<
-  WeeklyConversationCount,
-  "conversations" | "conversationsWithAgent" | "people" | "agents"
-> => {
+): Required<Omit<WeeklyConversationCount, "weekStart" | "computedAt">> => {
   const real = conversations.filter(isRealConversation);
+  const split = real.map(splitConversationParticipants);
   const participants = distinctParticipants(real);
+  const people = participants.filter((participant) =>
+    !isAgentParticipant(participant)
+  );
+  const agents = participants.filter(isAgentParticipant);
+  const agentPeople = peopleByAgentId(split);
+  const independentAgentList = agents.filter(isIndependentAgent);
+  const independentPeople = new Set(
+    independentAgentList.flatMap((agent) =>
+      Array.from(agentPeople.get(agent.id) ?? [])
+    ),
+  );
   return {
     conversations: real.length,
-    conversationsWithAgent: real.filter(includesAgent).length,
-    people:
-      participants.filter((participant) => !isAgentParticipant(participant))
-        .length,
-    agents: participants.filter(isAgentParticipant).length,
+    conversationsWithAgent:
+      split.filter(({ agents: convAgents }) => convAgents.length > 0).length,
+    people: people.length,
+    agents: agents.length,
+    multiPersonAgentConversations: split.filter(
+      ({ people: convPeople, agents: convAgents }) =>
+        convAgents.length > 0 && convPeople.length >= 2,
+    ).length,
+    multiPersonAgents: agents.filter(
+      (agent) => (agentPeople.get(agent.id)?.size ?? 0) >= 2,
+    ).length,
+    independentAgents: independentAgentList.filter(
+      (agent) => (agentPeople.get(agent.id)?.size ?? 0) >= 1,
+    ).length,
+    independentMultiPersonAgents: independentAgentList.filter(
+      (agent) => (agentPeople.get(agent.id)?.size ?? 0) >= 2,
+    ).length,
+    independentAgentPeople: independentPeople.size,
   };
 };
 
@@ -238,19 +318,42 @@ export const statsIdForWeek = async (weekStart: number): Promise<string> => {
   }-${hex.slice(20)}`;
 };
 
-const writeWeekStats = async (
+const coreWeekStats = (
+  row: WeeklyConversationCount,
+): WeeklyConversationCount => ({
+  weekStart: row.weekStart,
+  conversations: row.conversations,
+  conversationsWithAgent: row.conversationsWithAgent,
+  computedAt: row.computedAt,
+});
+
+const legacyWeekStats = (
+  row: WeeklyConversationCount,
+): WeeklyConversationCount => ({
+  ...coreWeekStats(row),
+  ...(typeof row.people === "number" ? { people: row.people } : {}),
+  ...(typeof row.agents === "number" ? { agents: row.agents } : {}),
+});
+
+const writeStatsPayloads = (
+  statsId: string,
+  payload: WeeklyConversationCount,
+  fallbacks: WeeklyConversationCount[],
+): Promise<unknown> =>
+  transact(tx.conversationStats[statsId].update(payload)).catch((err) => {
+    if (!isMissingSchemaAttrError(err) || empty(fallbacks)) throw err;
+    const [next, ...rest] = fallbacks;
+    return writeStatsPayloads(statsId, next, rest);
+  });
+
+export const writeWeekStats = async (
   row: WeeklyConversationCount,
 ): Promise<WeeklyConversationCount> => {
   const statsId = await statsIdForWeek(row.weekStart);
-  await transact(tx.conversationStats[statsId].update(row)).catch((err) => {
-    if (!isMissingSchemaAttrError(err)) throw err;
-    return transact(tx.conversationStats[statsId].update({
-      weekStart: row.weekStart,
-      conversations: row.conversations,
-      conversationsWithAgent: row.conversationsWithAgent,
-      computedAt: row.computedAt,
-    }));
-  });
+  await writeStatsPayloads(statsId, row, [
+    legacyWeekStats(row),
+    coreWeekStats(row),
+  ]);
   return row;
 };
 
@@ -301,6 +404,32 @@ export const rollUpRecentWeeks = (
   return rollUpWeekRange(weekStarts, nowMs);
 };
 
+const toWeeklyConversationCount = (
+  row: WeeklyConversationCount,
+): WeeklyConversationCount => ({
+  weekStart: row.weekStart,
+  conversations: row.conversations,
+  conversationsWithAgent: row.conversationsWithAgent,
+  ...(typeof row.people === "number" ? { people: row.people } : {}),
+  ...(typeof row.agents === "number" ? { agents: row.agents } : {}),
+  ...(typeof row.multiPersonAgentConversations === "number"
+    ? { multiPersonAgentConversations: row.multiPersonAgentConversations }
+    : {}),
+  ...(typeof row.multiPersonAgents === "number"
+    ? { multiPersonAgents: row.multiPersonAgents }
+    : {}),
+  ...(typeof row.independentAgents === "number"
+    ? { independentAgents: row.independentAgents }
+    : {}),
+  ...(typeof row.independentMultiPersonAgents === "number"
+    ? { independentMultiPersonAgents: row.independentMultiPersonAgents }
+    : {}),
+  ...(typeof row.independentAgentPeople === "number"
+    ? { independentAgentPeople: row.independentAgentPeople }
+    : {}),
+  computedAt: row.computedAt,
+});
+
 export const readRecentStats = async (
   { nowMs = Date.now(), weeks = weeksShown }: {
     nowMs?: number;
@@ -316,22 +445,6 @@ export const readRecentStats = async (
   });
   return conversationStats
     .filter(({ weekStart }) => weekStart <= currentWeekStart)
-    .map((
-      {
-        weekStart,
-        conversations,
-        conversationsWithAgent,
-        people,
-        agents,
-        computedAt,
-      },
-    ) => ({
-      weekStart,
-      conversations,
-      conversationsWithAgent,
-      ...(people !== undefined ? { people } : {}),
-      ...(agents !== undefined ? { agents } : {}),
-      computedAt,
-    }))
+    .map(toWeeklyConversationCount)
     .sort((a, b) => a.weekStart - b.weekStart);
 };

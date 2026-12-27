@@ -1,5 +1,5 @@
 import { id } from "@instantdb/admin";
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import { msgToStr } from "../../protocol/src/clientApi.ts";
 import {
   encryptSymmetric,
@@ -10,18 +10,23 @@ import {
 import {
   addMessagesToWeekBuckets,
   countConversations,
+  isIndependentAgent,
+  isPrompt2BotAgent,
   maxWeeks,
   nextMessageCursor,
   readRecentStats,
   rollUpRecentWeeks,
   rollUpWeek,
   statsIdForWeek,
+  type WeeklyConversationCount,
   weekMs,
   weekStartMs,
+  writeWeekStats,
 } from "./conversationStats.ts";
-import { query, transact, tx } from "./db.ts";
+import { injectDb, query, transact, tx } from "./db.ts";
 import { dbTest } from "./dbTest.ts";
 import { handleRequest } from "./main.ts";
+import { getActiveTestDb } from "./testDb.ts";
 
 // This fixed week predates the service, so only test-created conversations can
 // fall into the roll-up window.
@@ -136,6 +141,11 @@ Deno.test(
     assertEquals(counts.conversationsWithAgent, 2);
     assertEquals(counts.people, 2);
     assertEquals(counts.agents, 2);
+    assertEquals(counts.multiPersonAgentConversations, 0);
+    assertEquals(counts.multiPersonAgents, 0);
+    assertEquals(counts.independentAgents, 2);
+    assertEquals(counts.independentMultiPersonAgents, 0);
+    assertEquals(counts.independentAgentPeople, 2);
   },
 );
 
@@ -145,6 +155,256 @@ Deno.test("an empty week yields all-zero totals", () => {
     conversationsWithAgent: 0,
     people: 0,
     agents: 0,
+    multiPersonAgentConversations: 0,
+    multiPersonAgents: 0,
+    independentAgents: 0,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 0,
+  });
+});
+
+Deno.test("isPrompt2BotAgent classifies prompt2bot hosts case-insensitively and handles invalid URLs", () => {
+  assertEquals(
+    isPrompt2BotAgent({
+      id: "p2b-sub",
+      kind: null,
+      webhook: "https://api.prompt2bot.com/webhook/bot-1",
+    }),
+    true,
+  );
+  assertEquals(
+    isPrompt2BotAgent({
+      id: "p2b-apex",
+      kind: "agent",
+      webhook: "https://PROMPT2BOT.COM/hook",
+    }),
+    true,
+  );
+  assertEquals(
+    isPrompt2BotAgent({
+      id: "p2b-person",
+      kind: "person",
+      webhook: "https://api.prompt2bot.com/hook",
+    }),
+    false,
+  );
+  assertEquals(
+    isPrompt2BotAgent({
+      id: "lookalike",
+      kind: "agent",
+      webhook: "https://notprompt2bot.com/hook",
+    }),
+    false,
+  );
+  assertEquals(
+    isPrompt2BotAgent({
+      id: "invalid-url",
+      webhook: "not a valid url",
+    }),
+    false,
+  );
+  assertEquals(
+    isIndependentAgent({
+      id: "relay-agent",
+      kind: "agent",
+      webhook: "https://api.aliceandbot.com/relay/webhook/tok-1",
+    }),
+    true,
+  );
+  assertEquals(
+    isIndependentAgent({
+      id: "external-agent",
+      webhook: "https://myagent.example.com/hook",
+    }),
+    true,
+  );
+  assertEquals(
+    isIndependentAgent({
+      id: "p2b-sub",
+      kind: null,
+      webhook: "https://api.prompt2bot.com/webhook/bot-1",
+    }),
+    false,
+  );
+});
+
+Deno.test("Prompt2Bot agents are excluded from independent metrics but counted in multi-person metrics", () => {
+  const counts = countConversations([
+    {
+      participants: [
+        { id: "person-1", kind: "person" },
+        { id: "person-2", kind: "person" },
+        {
+          id: "p2b-api",
+          kind: null,
+          webhook: "https://api.prompt2bot.com/webhook/bot-a",
+        },
+      ],
+    },
+    {
+      participants: [
+        { id: "person-3", kind: "person" },
+        {
+          id: "p2b-apex",
+          kind: null,
+          webhook: "https://prompt2bot.com/webhook/bot-b",
+        },
+      ],
+    },
+    {
+      participants: [
+        { id: "person-4", kind: "person" },
+        {
+          id: "p2b-apex",
+          kind: null,
+          webhook: "https://prompt2bot.com/webhook/bot-b",
+        },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 3,
+    conversationsWithAgent: 3,
+    people: 4,
+    agents: 2,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 2,
+    independentAgents: 0,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 0,
+  });
+});
+
+Deno.test("single-builder room with relay or external independent agent", () => {
+  const relayCounts = countConversations([
+    {
+      participants: [
+        { id: "builder-1", kind: "person" },
+        {
+          id: "relay-agent",
+          kind: "agent",
+          webhook: "https://api.aliceandbot.com/relay/webhook/abc",
+        },
+      ],
+    },
+  ]);
+  assertEquals(relayCounts, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 1,
+    agents: 1,
+    multiPersonAgentConversations: 0,
+    multiPersonAgents: 0,
+    independentAgents: 1,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 1,
+  });
+
+  const externalCounts = countConversations([
+    {
+      participants: [
+        { id: "builder-1", kind: "person" },
+        { id: "ext-agent", webhook: "https://myagent.example.com/hook" },
+      ],
+    },
+    {
+      participants: [
+        { id: "builder-1", kind: "person" },
+        { id: "ext-agent", webhook: "https://myagent.example.com/hook" },
+      ],
+    },
+  ]);
+  assertEquals(externalCounts, {
+    conversations: 2,
+    conversationsWithAgent: 2,
+    people: 1,
+    agents: 1,
+    multiPersonAgentConversations: 0,
+    multiPersonAgents: 0,
+    independentAgents: 1,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 1,
+  });
+});
+
+Deno.test("multi-person group room with an independent agent", () => {
+  const counts = countConversations([
+    {
+      participants: [
+        { id: "person-1", kind: "person" },
+        { id: "person-2", kind: "person" },
+        {
+          id: "relay-agent",
+          kind: "agent",
+          webhook: "https://api.aliceandbot.com/relay/webhook/group",
+        },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 2,
+    agents: 1,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 1,
+    independentAgents: 1,
+    independentMultiPersonAgents: 1,
+    independentAgentPeople: 2,
+  });
+});
+
+Deno.test("two separate 1:1 chats with the same independent agent and two different people", () => {
+  const counts = countConversations([
+    {
+      participants: [
+        { id: "person-1", kind: "person" },
+        { id: "ext-agent", webhook: "https://myagent.example.com/hook" },
+      ],
+    },
+    {
+      participants: [
+        { id: "person-2", kind: "person" },
+        { id: "ext-agent", webhook: "https://myagent.example.com/hook" },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 2,
+    conversationsWithAgent: 2,
+    people: 2,
+    agents: 1,
+    multiPersonAgentConversations: 0,
+    multiPersonAgents: 1,
+    independentAgents: 1,
+    independentMultiPersonAgents: 1,
+    independentAgentPeople: 2,
+  });
+});
+
+Deno.test("agent-only room does not count toward multi-person or independent-with-people metrics", () => {
+  const counts = countConversations([
+    {
+      participants: [
+        {
+          id: "agent-a",
+          kind: "agent",
+          webhook: "https://api.aliceandbot.com/relay/webhook/a",
+        },
+        { id: "agent-b", webhook: "https://myagent.example.com/b" },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 0,
+    agents: 2,
+    multiPersonAgentConversations: 0,
+    multiPersonAgents: 0,
+    independentAgents: 0,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 0,
   });
 });
 
@@ -225,14 +485,7 @@ Deno.test("each week always gets the same uuid", async () => {
 
 const restoreOrDeleteStatsTx = (
   statsId: string,
-  previousRow?: {
-    weekStart: number;
-    conversations: number;
-    conversationsWithAgent: number;
-    people?: number;
-    agents?: number;
-    computedAt: number;
-  },
+  previousRow?: WeeklyConversationCount,
 ) =>
   previousRow
     ? tx.conversationStats[statsId].update({
@@ -244,6 +497,27 @@ const restoreOrDeleteStatsTx = (
         : {}),
       ...(previousRow.agents !== undefined
         ? { agents: previousRow.agents }
+        : {}),
+      ...(previousRow.multiPersonAgentConversations !== undefined
+        ? {
+          multiPersonAgentConversations:
+            previousRow.multiPersonAgentConversations,
+        }
+        : {}),
+      ...(previousRow.multiPersonAgents !== undefined
+        ? { multiPersonAgents: previousRow.multiPersonAgents }
+        : {}),
+      ...(previousRow.independentAgents !== undefined
+        ? { independentAgents: previousRow.independentAgents }
+        : {}),
+      ...(previousRow.independentMultiPersonAgents !== undefined
+        ? {
+          independentMultiPersonAgents:
+            previousRow.independentMultiPersonAgents,
+        }
+        : {}),
+      ...(previousRow.independentAgentPeople !== undefined
+        ? { independentAgentPeople: previousRow.independentAgentPeople }
         : {}),
       computedAt: previousRow.computedAt,
     })
@@ -387,46 +661,85 @@ dbTest(
         conversationStats: { $: { where: { weekStart: testWeekStart } } },
       });
       assertEquals(conversationStats.length, 1);
-      const totalsStored = conversationStats[0].people !== undefined &&
-        conversationStats[0].agents !== undefined;
       assertEquals(Object.keys(conversationStats[0]).sort(), [
-        ...(totalsStored ? ["agents"] : []),
+        "agents",
         "computedAt",
         "conversations",
         "conversationsWithAgent",
         "id",
-        ...(totalsStored ? ["people"] : []),
+        "independentAgentPeople",
+        "independentAgents",
+        "independentMultiPersonAgents",
+        "multiPersonAgentConversations",
+        "multiPersonAgents",
+        "people",
         "weekStart",
       ]);
 
       const stored = await readRecentStats({ nowMs, weeks: 3 });
       assertEquals(
-        stored.map(({ weekStart, conversations, conversationsWithAgent }) => ({
+        stored.map(({
           weekStart,
           conversations,
           conversationsWithAgent,
+          people,
+          agents,
+          multiPersonAgentConversations,
+          multiPersonAgents,
+          independentAgents,
+          independentMultiPersonAgents,
+          independentAgentPeople,
+        }) => ({
+          weekStart,
+          conversations,
+          conversationsWithAgent,
+          people,
+          agents,
+          multiPersonAgentConversations,
+          multiPersonAgents,
+          independentAgents,
+          independentMultiPersonAgents,
+          independentAgentPeople,
         })),
         [
           {
             weekStart: testWeekStart,
             conversations: 2,
             conversationsWithAgent: 1,
+            people: 2,
+            agents: 1,
+            multiPersonAgentConversations: 0,
+            multiPersonAgents: 0,
+            independentAgents: 1,
+            independentMultiPersonAgents: 0,
+            independentAgentPeople: 1,
           },
           {
             weekStart: nextTestWeekStart,
             conversations: 1,
             conversationsWithAgent: 1,
+            people: 1,
+            agents: 1,
+            multiPersonAgentConversations: 0,
+            multiPersonAgents: 0,
+            independentAgents: 1,
+            independentMultiPersonAgents: 0,
+            independentAgentPeople: 1,
           },
           {
             weekStart: emptyTestWeekStart,
             conversations: 0,
             conversationsWithAgent: 0,
+            people: 0,
+            agents: 0,
+            multiPersonAgentConversations: 0,
+            multiPersonAgents: 0,
+            independentAgents: 0,
+            independentMultiPersonAgents: 0,
+            independentAgentPeople: 0,
           },
         ],
       );
-      const storedFirstWeek = stored[0];
-      assertEquals(storedFirstWeek?.people, totalsStored ? 2 : undefined);
-      assertEquals(storedFirstWeek?.agents, totalsStored ? 1 : undefined);
     } finally {
       await transact([
         ...testWeeks.map((weekStart, index) =>
@@ -493,3 +806,156 @@ dbTest(
     }
   },
 );
+
+const newStatsAttrNames = [
+  "multiPersonAgentConversations",
+  "multiPersonAgents",
+  "independentAgents",
+  "independentMultiPersonAgents",
+  "independentAgentPeople",
+];
+
+const withRejectedSchemaAttrs = (
+  rejectedAttrs: string[],
+  fn: (attempts: { count: number }) => Promise<void>,
+): Promise<void> => {
+  const testDb = getActiveTestDb();
+  const attempts = { count: 0 };
+  const wrappedAdmin = new Proxy(testDb.admin, {
+    get: (target, prop) => {
+      if (prop === "transact") {
+        return (chunks: unknown) => {
+          attempts.count += 1;
+          const serialized = JSON.stringify(chunks);
+          if (rejectedAttrs.some((attr) => serialized.includes(`"${attr}"`))) {
+            return Promise.reject(
+              new Error("Attributes are missing in your schema"),
+            );
+          }
+          return Reflect.apply(
+            Reflect.get(target, "transact"),
+            target,
+            [chunks],
+          );
+        };
+      }
+      return Reflect.get(target, prop);
+    },
+  });
+  return injectDb(wrappedAdmin)(() => fn(attempts))();
+};
+
+const sampleStatsRow = (weekStart: number): WeeklyConversationCount => ({
+  weekStart,
+  conversations: 5,
+  conversationsWithAgent: 3,
+  people: 4,
+  agents: 2,
+  multiPersonAgentConversations: 1,
+  multiPersonAgents: 2,
+  independentAgents: 1,
+  independentMultiPersonAgents: 1,
+  independentAgentPeople: 3,
+  computedAt: weekStart + 1000,
+});
+
+dbTest(
+  "writeWeekStats falls back to legacy people/agents before core fields and readRecentStats omits absent optionals",
+  async () => {
+    const legacyFallbackWeek = testWeekStart;
+    const coreFallbackWeek = nextTestWeekStart;
+    const fullWeek = emptyTestWeekStart;
+    const nowMs = fullWeek + 3600 * 1000;
+
+    await withRejectedSchemaAttrs(newStatsAttrNames, async (attempts) => {
+      await writeWeekStats(sampleStatsRow(legacyFallbackWeek));
+      assertEquals(attempts.count, 2);
+    });
+
+    await withRejectedSchemaAttrs(
+      [...newStatsAttrNames, "people", "agents"],
+      async (attempts) => {
+        await writeWeekStats(sampleStatsRow(coreFallbackWeek));
+        assertEquals(attempts.count, 3);
+      },
+    );
+
+    await writeWeekStats(sampleStatsRow(fullWeek));
+
+    const recent = await readRecentStats({ nowMs, weeks: 3 });
+    assertEquals(recent, [
+      {
+        weekStart: legacyFallbackWeek,
+        conversations: 5,
+        conversationsWithAgent: 3,
+        people: 4,
+        agents: 2,
+        computedAt: legacyFallbackWeek + 1000,
+      },
+      {
+        weekStart: coreFallbackWeek,
+        conversations: 5,
+        conversationsWithAgent: 3,
+        computedAt: coreFallbackWeek + 1000,
+      },
+      sampleStatsRow(fullWeek),
+    ]);
+    assertEquals("independentAgents" in recent[0], false);
+    assertEquals("people" in recent[1], false);
+    assertEquals("independentAgents" in recent[2], true);
+  },
+);
+
+dbTest(
+  "writeWeekStats does not swallow non-schema transact errors",
+  async () => {
+    const testDb = getActiveTestDb();
+    const attempts = { count: 0 };
+    const failingAdmin = new Proxy(testDb.admin, {
+      get: (target, prop) => {
+        if (prop === "transact") {
+          return () => {
+            attempts.count += 1;
+            return Promise.reject(new Error("permission denied"));
+          };
+        }
+        return Reflect.get(target, prop);
+      },
+    });
+    await injectDb(failingAdmin)(async () => {
+      await assertRejects(
+        () => writeWeekStats(sampleStatsRow(testWeekStart)),
+        Error,
+        "permission denied",
+      );
+    })();
+    assertEquals(attempts.count, 1);
+  },
+);
+
+Deno.test("GET and HEAD /health return 200 JSON with CORS without touching DB", async () => {
+  const getResponse = await handleRequest(
+    new Request("http://localhost/health"),
+  );
+  assertEquals(getResponse.status, 200);
+  assertEquals(
+    getResponse.headers.get("content-type"),
+    "application/json; charset=utf-8",
+  );
+  assertEquals(getResponse.headers.get("access-control-allow-origin"), "*");
+  assertEquals(await getResponse.json(), {
+    ok: true,
+    service: "alice-and-bot-api",
+  });
+
+  const headResponse = await handleRequest(
+    new Request("http://localhost/health", { method: "HEAD" }),
+  );
+  assertEquals(headResponse.status, 200);
+  assertEquals(await headResponse.text(), "");
+
+  const postResponse = await handleRequest(
+    new Request("http://localhost/health", { method: "POST" }),
+  );
+  assertEquals(postResponse.status, 405);
+});

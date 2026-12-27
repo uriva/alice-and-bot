@@ -1980,6 +1980,18 @@ export const handleRequest = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return respondCors(null, { status: 204 });
   try {
     const url = new URL(req.url);
+    if (url.pathname === "/health") {
+      if (req.method === "HEAD") {
+        return respondCors(null, {
+          status: 200,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        });
+      }
+      if (req.method !== "GET") {
+        return jsonCorsResponse({ error: "Method not allowed" }, 405);
+      }
+      return jsonCorsResponse({ ok: true, service: "alice-and-bot-api" });
+    }
     const relay = relayRoute(url, req.method);
     if (relay) {
       if (relay.action === "ws") {
