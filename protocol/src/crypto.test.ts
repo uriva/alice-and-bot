@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects } from "@std/assert";
-import { withTestEnv } from "../../backend/src/testDb.ts";
+import { getActiveTestDb, withTestEnv } from "../../backend/src/testDb.ts";
 import {
   createIdentity,
   unwrapConversationKey,
@@ -165,6 +165,26 @@ Deno.test("createIdentity generates X-Wing PQ encryption keys directly without R
     );
     assertEquals(isPqCiphertext(wrapped), true);
     assertEquals(await unwrapConversationKey(creds, wrapped), symKey);
+  }));
+
+Deno.test("createIdentity defaults kind to agent and honors explicit person", () =>
+  withTestEnv(async () => {
+    const bot = await createIdentity("Headless Bot");
+    const person = await createIdentity("Explicit Person", undefined, "person");
+    const { identities } = await getActiveTestDb().admin.query({
+      identities: {
+        $: {
+          where: {
+            publicSignKey: { $in: [bot.publicSignKey, person.publicSignKey] },
+          },
+        },
+      },
+    });
+    const byKey = new Map(
+      identities.map((identity) => [identity.publicSignKey, identity.kind]),
+    );
+    assertEquals(byKey.get(bot.publicSignKey), "agent");
+    assertEquals(byKey.get(person.publicSignKey), "person");
   }));
 
 Deno.test("encryptSecretAtRest and decryptSecretAtRest support key rotation and reject tampering", async () => {

@@ -30,6 +30,7 @@ export type CountedParticipant = {
   id: string;
   webhook?: string | null;
   kind?: string | null;
+  name?: string | null;
 };
 
 export type CountedConversation = {
@@ -110,12 +111,70 @@ const distinctParticipants = (
     ).values(),
   );
 
-const splitConversationParticipants = (conversation: CountedConversation) => {
-  const unique = distinctParticipants([conversation]);
-  return {
-    people: unique.filter((participant) => !isAgentParticipant(participant)),
-    agents: unique.filter(isAgentParticipant),
+const minCrossRoomAgentStemLength = 4;
+
+const normalizeParticipantName = (name?: string | null) =>
+  name?.trim().toLowerCase() ?? "";
+
+export const normalizeAgentNameStem = (name?: string | null) =>
+  normalizeParticipantName(name).replace(/[\s_-]+\d+$/, "");
+
+const agentNameStems = (
+  participants: CountedParticipant[],
+  minLength = 1,
+) =>
+  new Set(
+    participants
+      .map(({ name }) => normalizeAgentNameStem(name))
+      .filter((stem) => stem.length >= minLength),
+  );
+
+const participantNameKey = ({ id, name }: CountedParticipant) => {
+  const normalized = normalizeParticipantName(name);
+  return normalized ? `name:${normalized}` : `id:${id}`;
+};
+
+const deduplicatePeopleByName = (
+  participants: CountedParticipant[],
+): CountedParticipant[] =>
+  Array.from(
+    participants
+      .reduce((acc, participant) => {
+        const key = participantNameKey(participant);
+        const existing = acc.get(key);
+        return existing && existing.id < participant.id
+          ? acc
+          : acc.set(key, participant);
+      }, new Map<string, CountedParticipant>())
+      .values(),
+  );
+
+const isMatchedAgentStem =
+  (conversationStems: Set<string>, independentStems: Set<string>) =>
+  ({ name }: CountedParticipant) => {
+    const stem = normalizeAgentNameStem(name);
+    return stem.length > 0 &&
+      (conversationStems.has(stem) || independentStems.has(stem));
   };
+
+const splitConversationParticipants = (independentAgentStems: Set<string>) =>
+(
+  conversation: CountedConversation,
+) => {
+  const unique = distinctParticipants([conversation]);
+  const agents = unique.filter(isAgentParticipant);
+  const conversationAgentStems = agentNameStems(agents);
+  const people = deduplicatePeopleByName(
+    unique.filter(
+      (participant) =>
+        !isAgentParticipant(participant) &&
+        !isMatchedAgentStem(
+          conversationAgentStems,
+          independentAgentStems,
+        )(participant),
+    ),
+  );
+  return { people, agents };
 };
 
 const addIdsToMapSet = (
@@ -129,7 +188,10 @@ const addIdsToMapSet = (
 };
 
 const peopleByAgentId = (
-  conversations: ReturnType<typeof splitConversationParticipants>[],
+  conversations: {
+    people: CountedParticipant[];
+    agents: CountedParticipant[];
+  }[],
 ): Map<string, Set<string>> =>
   conversations.reduce(
     (acc, { people, agents }) => {
@@ -146,14 +208,18 @@ export const countConversations = (
   conversations: CountedConversation[],
 ): Required<Omit<WeeklyConversationCount, "weekStart" | "computedAt">> => {
   const real = conversations.filter(isRealConversation);
-  const split = real.map(splitConversationParticipants);
   const participants = distinctParticipants(real);
   const people = participants.filter((participant) =>
     !isAgentParticipant(participant)
   );
   const agents = participants.filter(isAgentParticipant);
-  const agentPeople = peopleByAgentId(split);
   const independentAgentList = agents.filter(isIndependentAgent);
+  const split = real.map(
+    splitConversationParticipants(
+      agentNameStems(independentAgentList, minCrossRoomAgentStemLength),
+    ),
+  );
+  const agentPeople = peopleByAgentId(split);
   const independentPeople = new Set(
     independentAgentList.flatMap((agent) =>
       Array.from(agentPeople.get(agent.id) ?? [])
@@ -270,14 +336,14 @@ const fetchConversationChunk = (
 ): Promise<{ conversations: CountedConversationWithId[] }> =>
   query({
     conversations: {
-      participants: { $: { fields: ["webhook", "kind"] } },
+      participants: { $: { fields: ["webhook", "kind", "name"] } },
       $: { where: { id: { $in: ids } }, fields: ["id"] },
     },
   }).catch((err) => {
     if (!isMissingSchemaAttrError(err)) throw err;
     return query({
       conversations: {
-        participants: { $: { fields: ["webhook"] } },
+        participants: { $: { fields: ["webhook", "name"] } },
         $: { where: { id: { $in: ids } }, fields: ["id"] },
       },
     });
