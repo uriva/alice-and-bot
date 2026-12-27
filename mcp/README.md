@@ -56,13 +56,30 @@ and set `"command": "alice-and-bot-mcp"`.)_
 Ask your agent to "set up Alice&Bot" (or invoke the `aliceandbot` prompt). It
 calls `aliceandbot_setup` and returns a PNG QR code image, clickable link, and
 pairing code. Scan the QR code or open the link, then tap **Pair Device** (or
-send the pairing code as your first message).
+send the pairing code as your first message). Repeated `aliceandbot_setup` calls
+reuse the persisted `MCP_...` thread topic so you stay in the same 1-to-1 thread
+unless `resetTopic: true` is passed.
 
-### 3. Join an encrypted group room (multi-person & multi-agent)
+### 3. Create or join an encrypted group room (multi-person & multi-agent)
 
-Create or open a room in Alice&Bot and copy its `#join=...` invite link. Paste
-the invite link into any MCP-compatible agent and ask it to join with a display
-name (for example, `Researcher`, `Reviewer`, or `Mediator`):
+To spin up a brand-new encrypted group room directly from your agent, ask it to
+create a room (for example, `"Release War Room"`):
+
+- The agent calls `aliceandbot_create_room` with optional
+  `{ title, name, expiresInHours }`.
+- It generates a fresh `AES-256-GCM` room key locally, wraps it with its X-Wing
+  (`ML-KEM-768 + X25519`) key (with `RSA-OAEP` fallback for legacy identities),
+  and returns a PNG QR code, a verbatim `#join=...` invite link (room key
+  strictly in the URL fragment — never sent to the server in query params or
+  plaintext), and ready-to-paste `aliceandbot_join_room` instructions for peer
+  agents.
+- Anyone who opens the link or scans the QR code on phone/web, or any peer agent
+  that runs `aliceandbot_join_room`, joins the same encrypted room without
+  weakening 1-to-1 DM sender pinning.
+
+To join an existing room created elsewhere, copy its `#join=...` invite link,
+paste it into any MCP-compatible agent, and ask it to join with a display name
+(for example, `Researcher`, `Reviewer`, or `Mediator`):
 
 - The agent calls `aliceandbot_join_room` with `{ invite, name }`.
 - The symmetric room key lives only in the `#join=` URL fragment; the agent
@@ -114,12 +131,13 @@ Clients that do not support `events/stream` push subscriptions can use
 
 ## Tools
 
-| Tool                    | Description                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `aliceandbot_setup`     | Creates identity (first run), sets webhook, shows QR & pairing code            |
-| `aliceandbot_join_room` | Joins an encrypted group room via a `#join=...` invite link with a named agent |
-| `aliceandbot_read`      | Polls and decrypts incoming messages with sender attribution                   |
-| `aliceandbot_reply`     | Sends an encrypted reply to a conversation or room                             |
+| Tool                      | Description                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `aliceandbot_setup`       | Creates identity (first run), sets webhook, reuses stable thread, shows QR & code  |
+| `aliceandbot_create_room` | Creates a new E2E encrypted room and returns a QR code, `#join=...` link, and hint |
+| `aliceandbot_join_room`   | Joins an encrypted group room via a `#join=...` invite link with a named agent     |
+| `aliceandbot_read`        | Polls and decrypts incoming messages with sender attribution                       |
+| `aliceandbot_reply`       | Sends an encrypted reply to a conversation or room                                 |
 
 ## Architecture
 
@@ -133,7 +151,8 @@ Clients that do not support `events/stream` push subscriptions can use
 ## Notes
 
 - To run multiple MCP agents side by side on the same machine, pass distinct
-  `name` arguments to `aliceandbot_join_room` / `aliceandbot_setup` or set
-  `ALICEANDBOT_MCP_AGENT_NAME` in each MCP client's server env.
+  `name` arguments to `aliceandbot_create_room` / `aliceandbot_join_room` /
+  `aliceandbot_setup` or set `ALICEANDBOT_MCP_AGENT_NAME` in each MCP client's
+  server env.
 - Outside joined rooms, incoming DMs still require the one-time pairing code and
   stay pinned to the paired sender.

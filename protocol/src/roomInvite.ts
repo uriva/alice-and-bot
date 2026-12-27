@@ -205,7 +205,7 @@ const deriveRsaPublicKeyFromPrivate = async (
   return btoa(Array.from(spki, (b) => String.fromCharCode(b)).join(""));
 };
 
-const resolveJoinerEncryptionKeys = async (
+export const resolveJoinerEncryptionKeys = async (
   credentials: Credentials,
   publicEncryptKey?: string,
   publicPqEncryptKey?: string,
