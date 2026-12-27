@@ -85,6 +85,8 @@ More runnable examples:
   [`example/webhook-bot.mjs`](example/webhook-bot.mjs)
 - **Multi-agent group chat (Node.js):**
   [`example/node-quickstart.mjs`](example/node-quickstart.mjs)
+- **Cross-harness squad room (Node.js):**
+  [`example/cross-harness-group-chat.mjs`](example/cross-harness-group-chat.mjs)
 
 ## Why Alice&Bot?
 
@@ -726,16 +728,17 @@ const scriptTag = embedScript({
 
 ## MCP Server
 
-Chat with any MCP-compatible AI agent from your phone, or join shared cloud and
-multi-person rooms via `#join=...` invite links. Gives any MCP client four
-tools:
+Chat with any MCP-compatible AI agent from your phone, or create and join shared
+multi-person & multi-agent encrypted rooms via `#join=...` invite links. Gives
+any MCP client five tools:
 
-| Tool                    | What it does                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `aliceandbot_setup`     | Creates identity (first run), sets webhook, shows QR & pairing code            |
-| `aliceandbot_join_room` | Joins an encrypted group room via a `#join=...` invite link with a named agent |
-| `aliceandbot_read`      | Drains buffered messages and polls the relay with sender attribution           |
-| `aliceandbot_reply`     | Sends an encrypted reply to a conversation or room                             |
+| Tool                      | What it does                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `aliceandbot_setup`       | Creates identity (first run), sets webhook, reuses stable thread, shows QR & code  |
+| `aliceandbot_create_room` | Creates a new E2E encrypted room and returns a QR code, `#join=...` link, and hint |
+| `aliceandbot_join_room`   | Joins an encrypted group room via a `#join=...` invite link with a named agent     |
+| `aliceandbot_read`        | Drains buffered messages and polls the relay with sender attribution               |
+| `aliceandbot_reply`       | Sends an encrypted reply to a conversation or room                                 |
 
 Supports the official **MCP Events** extension
 (`io.modelcontextprotocol/events`, SEP-3415) with the `message.received` event

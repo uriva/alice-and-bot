@@ -9,10 +9,20 @@ import {
 } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
+  type Credentials,
+  type EncryptedConversationKey,
+  unwrapConversationKey,
+} from "../protocol/src/clientApi.ts";
+import {
   generateKeyPair,
   generateSymmetricKey,
+  verify,
 } from "../protocol/src/crypto.ts";
-import { createRoomInviteLink } from "../protocol/src/roomInvite.ts";
+import {
+  createRoomInviteLink,
+  parseRoomInvite,
+  roomInviteSigningString,
+} from "../protocol/src/roomInvite.ts";
 import {
   buildSetupLink,
   buildSetupToolResult,
@@ -301,6 +311,15 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
       capabilities: {},
       clientInfo: { name: "test-client", version: "1.0.0" },
     });
+    const rootDenoJson = JSON.parse(await Deno.readTextFile("../deno.json"));
+    const serverJson = JSON.parse(await Deno.readTextFile("./server.json"));
+    const serverInfo = isRecord(initRes.result) &&
+        isRecord(initRes.result.serverInfo)
+      ? initRes.result.serverInfo
+      : undefined;
+    assertEquals(serverInfo?.version, rootDenoJson.version);
+    assertEquals(serverJson.version, rootDenoJson.version);
+    assertEquals(serverJson.packages[0]?.version, rootDenoJson.version);
     const capabilities = isRecord(initRes.result) &&
         isRecord(initRes.result.capabilities)
       ? initRes.result.capabilities
@@ -315,11 +334,24 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
       extractTools(listRes.result).map((t) => t.name),
       [
         "aliceandbot_setup",
+        "aliceandbot_create_room",
         "aliceandbot_join_room",
         "aliceandbot_read",
         "aliceandbot_reply",
       ],
     );
+
+    const invalidRoomExpiryZero = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_create_room",
+      arguments: { title: "Bad Expiry", expiresInHours: 0 },
+    });
+    assertEquals(isToolError(invalidRoomExpiryZero), true);
+
+    const invalidRoomExpiryTooLarge = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_create_room",
+      arguments: { title: "Bad Expiry", expiresInHours: 24 * 366 },
+    });
+    assertEquals(isToolError(invalidRoomExpiryTooLarge), true);
 
     const readBeforeSetup = await harness.sendRequest("tools/call", {
       name: "aliceandbot_read",
@@ -809,5 +841,336 @@ Deno.test("MCP Events: events/stream pushes matching message.received notificati
     void streamReq;
   } finally {
     await Promise.all([clientTransport.close(), handle.close()]);
+  }
+});
+
+const isEncryptedConversationKey = (
+  value: unknown,
+): value is EncryptedConversationKey => typeof value === "string";
+
+const jsonResponse = (body: unknown) =>
+  Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }),
+  );
+
+const extractToolContent = (
+  response: Record<string, unknown>,
+): Array<Record<string, unknown>> =>
+  isRecord(response.result) && Array.isArray(response.result.content)
+    ? response.result.content.filter(isRecord)
+    : [];
+
+Deno.test("MCP aliceandbot_setup persists and reuses a deterministic MCP_ topic across repeated calls", async () => {
+  const tempDir = await Deno.makeTempDir({ prefix: "alice-mcp-setup-test-" });
+  const prevConfigDir = Deno.env.get("ALICEANDBOT_MCP_CONFIG_DIR");
+  const prevAgentName = Deno.env.get("ALICEANDBOT_MCP_AGENT_NAME");
+  const prevFetch = globalThis.fetch;
+  Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", tempDir);
+  Deno.env.delete("ALICEANDBOT_MCP_AGENT_NAME");
+
+  globalThis.fetch = (input, init) => {
+    const url = typeof input === "string"
+      ? input
+      : input instanceof URL
+      ? input.toString()
+      : input.url;
+    if (url.includes("/relay/poll/")) return jsonResponse({ messages: [] });
+    const reqBody = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+    const endpoint = reqBody.endpoint;
+    if (endpoint === "createAnonymousIdentity") return jsonResponse({});
+    if (endpoint === "issueNonce") return jsonResponse({ nonce: "nonce-1" });
+    if (endpoint === "setWebhook") return jsonResponse({ success: true });
+    return Promise.reject(
+      new Error(`Unexpected mocked fetch: ${url} (${String(endpoint)})`),
+    );
+  };
+
+  const [clientTransport, serverTransport] = InMemoryTransport
+    .createLinkedPair();
+  const handle = serveStdio(createMcpServer, { transport: serverTransport });
+  const harness = createJsonRpcHarness(clientTransport);
+  await clientTransport.start();
+
+  try {
+    await harness.sendRequest("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "setup-test-client", version: "1.0.0" },
+    });
+
+    const first = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_setup",
+      arguments: {},
+    });
+    const second = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_setup",
+      arguments: {},
+    });
+    assertEquals(isToolError(first), false);
+    assertEquals(isToolError(second), false);
+
+    const firstContent = extractToolContent(first);
+    const secondContent = extractToolContent(second);
+    assertEquals(firstContent.length, 2);
+    assertEquals(firstContent[0]?.type, "image");
+    assertEquals(firstContent[0]?.mimeType, "image/png");
+    const firstText = typeof firstContent[1]?.text === "string"
+      ? firstContent[1].text
+      : "";
+    const secondText = typeof secondContent[1]?.text === "string"
+      ? secondContent[1].text
+      : "";
+
+    const firstLinkMatch = firstText.match(
+      /Chat with this session: (https:\/\/\S+)/,
+    );
+    const secondLinkMatch = secondText.match(
+      /Chat with this session: (https:\/\/\S+)/,
+    );
+    assertEquals(Boolean(firstLinkMatch?.[1]), true);
+    assertEquals(firstLinkMatch?.[1], secondLinkMatch?.[1]);
+
+    const parsedUrl = new URL(firstLinkMatch![1]);
+    const expectedTopic = `MCP_${path.basename(Deno.cwd()) || "session"}`;
+    assertEquals(parsedUrl.searchParams.get("topic"), expectedTopic);
+
+    const savedState = JSON.parse(
+      await Deno.readTextFile(path.join(tempDir, "state.json")),
+    );
+    assertEquals(savedState.setupTopic, expectedTopic);
+
+    // Pin a 1:1 DM owner and verify resetTopic preserves authorizedPublicSignKey.
+    await Deno.writeTextFile(
+      path.join(tempDir, "state.json"),
+      JSON.stringify({ ...savedState, authorizedPublicSignKey: "pk-owner" }),
+    );
+    const resetRes = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_setup",
+      arguments: { resetTopic: true },
+    });
+    assertEquals(isToolError(resetRes), false);
+    const resetContent = extractToolContent(resetRes);
+    const resetText = typeof resetContent[1]?.text === "string"
+      ? resetContent[1].text
+      : "";
+    const resetLinkMatch = resetText.match(
+      /Chat with this session: (https:\/\/\S+)/,
+    );
+    const resetUrl = new URL(resetLinkMatch![1]);
+    const resetTopic = resetUrl.searchParams.get("topic") ?? "";
+    assertEquals(resetTopic.startsWith("MCP_"), true);
+    assertNotEquals(resetTopic, expectedTopic);
+    assertEquals(resetText.includes("Device status: Paired"), true);
+
+    const stateAfterReset = JSON.parse(
+      await Deno.readTextFile(path.join(tempDir, "state.json")),
+    );
+    assertEquals(stateAfterReset.authorizedPublicSignKey, "pk-owner");
+    assertEquals(stateAfterReset.setupTopic, resetTopic);
+  } finally {
+    globalThis.fetch = prevFetch;
+    await Promise.all([clientTransport.close(), handle.close()]);
+    if (prevConfigDir === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_CONFIG_DIR");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", prevConfigDir);
+    }
+    if (prevAgentName === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_AGENT_NAME");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_AGENT_NAME", prevAgentName);
+    }
+    await Deno.remove(tempDir, { recursive: true });
+  }
+});
+
+Deno.test("MCP aliceandbot_create_room wraps key, authorizes room without weakening 1:1 DM pinning, and returns QR + #join invite", async () => {
+  const tempDir = await Deno.makeTempDir({
+    prefix: "alice-mcp-create-room-test-",
+  });
+  const prevConfigDir = Deno.env.get("ALICEANDBOT_MCP_CONFIG_DIR");
+  const prevAgentName = Deno.env.get("ALICEANDBOT_MCP_AGENT_NAME");
+  const prevFetch = globalThis.fetch;
+  Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", tempDir);
+  Deno.env.delete("ALICEANDBOT_MCP_AGENT_NAME");
+
+  const capturedCreatePayloads: Array<Record<string, unknown>> = [];
+
+  globalThis.fetch = (input, init) => {
+    const url = typeof input === "string"
+      ? input
+      : input instanceof URL
+      ? input.toString()
+      : input.url;
+    if (url.includes("/relay/poll/")) return jsonResponse({ messages: [] });
+    const reqBody = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+    const endpoint = reqBody.endpoint;
+    if (endpoint === "createAnonymousIdentity") return jsonResponse({});
+    if (endpoint === "issueNonce") return jsonResponse({ nonce: "nonce-room" });
+    if (endpoint === "setWebhook") return jsonResponse({ success: true });
+    if (endpoint === "createConversation") {
+      capturedCreatePayloads.push(reqBody.payload);
+      return jsonResponse({ conversationId: "room-created-1" });
+    }
+    return Promise.reject(
+      new Error(`Unexpected mocked fetch: ${url} (${String(endpoint)})`),
+    );
+  };
+
+  const [clientTransport, serverTransport] = InMemoryTransport
+    .createLinkedPair();
+  const handle = serveStdio(createMcpServer, { transport: serverTransport });
+  const harness = createJsonRpcHarness(clientTransport);
+  await clientTransport.start();
+
+  try {
+    await harness.sendRequest("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "create-room-test-client", version: "1.0.0" },
+    });
+
+    const beforeCreate = Date.now();
+    const res = await harness.sendRequest("tools/call", {
+      name: "aliceandbot_create_room",
+      arguments: {
+        title: "Release War Room",
+        name: "Codex",
+        expiresInHours: 24,
+      },
+    });
+    assertEquals(isToolError(res), false);
+
+    const content = extractToolContent(res);
+    assertEquals(content.length, 2);
+    assertEquals(content[0]?.type, "image");
+    assertEquals(content[0]?.mimeType, "image/png");
+    assertEquals(
+      typeof content[0]?.data === "string" &&
+        content[0].data.startsWith("iVBORw0KGgo"),
+      true,
+    );
+
+    const text = typeof content[1]?.text === "string" ? content[1].text : "";
+    assertEquals(text.includes("Room ID: room-created-1"), true);
+    assertEquals(text.includes("aliceandbot_join_room"), true);
+
+    const inviteMatch = text.match(/Invite link: (https:\/\/\S+)/);
+    assertEquals(Boolean(inviteMatch?.[1]), true);
+    const inviteUrl = inviteMatch![1];
+
+    // Room key MUST stay strictly in the URL fragment, never in query params.
+    const parsedUrl = new URL(inviteUrl);
+    assertEquals(parsedUrl.search, "");
+    assertEquals(parsedUrl.hash.startsWith("#join="), true);
+
+    const parsedInvite = parseRoomInvite(inviteUrl);
+    assertEquals(Boolean(parsedInvite), true);
+    assertEquals(parsedInvite?.conversationId, "room-created-1");
+    assertEquals(parsedInvite?.title, "Release War Room");
+    const expectedExpiryMs = 24 * 60 * 60 * 1000;
+    assertEquals(
+      parsedInvite!.expiresAt >= beforeCreate + expectedExpiryMs - 5_000 &&
+        parsedInvite!.expiresAt <= Date.now() + expectedExpiryMs + 5_000,
+      true,
+    );
+
+    const profileDir = path.join(tempDir, "agents", "codex");
+    const credentials: Credentials = JSON.parse(
+      await Deno.readTextFile(path.join(profileDir, "credentials.json")),
+    );
+    const savedState = JSON.parse(
+      await Deno.readTextFile(path.join(profileDir, "state.json")),
+    );
+
+    assertEquals(parsedInvite?.inviterPublicSignKey, credentials.publicSignKey);
+    assertEquals(
+      await verify(
+        parsedInvite!.inviteSignature,
+        credentials.publicSignKey,
+        roomInviteSigningString(
+          parsedInvite!.conversationId,
+          parsedInvite!.expiresAt,
+        ),
+      ),
+      true,
+    );
+
+    assertEquals(capturedCreatePayloads.length, 1);
+    const signedReq = capturedCreatePayloads[0];
+    const innerPayload = isRecord(signedReq.payload) ? signedReq.payload : {};
+    assertEquals(innerPayload.title, "Release War Room");
+    const keyMap = isRecord(innerPayload.publicSignKeyToEncryptedSymmetricKey)
+      ? innerPayload.publicSignKeyToEncryptedSymmetricKey
+      : {};
+    assertEquals(Object.keys(keyMap), [credentials.publicSignKey]);
+    const wrappedKey = keyMap[credentials.publicSignKey];
+    assertEquals(isEncryptedConversationKey(wrappedKey), true);
+    if (!isEncryptedConversationKey(wrappedKey)) {
+      throw new Error("Expected wrapped conversation key string");
+    }
+    const unwrappedKey = await unwrapConversationKey(
+      credentials,
+      wrappedKey,
+    );
+    assertEquals(unwrappedKey, parsedInvite!.conversationKey);
+
+    assertEquals(savedState.authorizedRoomIds, ["room-created-1"]);
+    assertEquals(savedState.authorizedPublicSignKey, undefined);
+
+    // Multi-sender authorization works in the created room without weakening 1:1 DM pairing.
+    assertEquals(
+      evaluateSenderAuthorization({
+        senderPublicSignKey: "pk-alice",
+        botPublicSignKey: credentials.publicSignKey,
+        messageText: "Ready to ship?",
+        pairingCode: savedState.pairingCode,
+        authorizedPublicSignKey: "pk-owner",
+        conversationId: "room-created-1",
+        authorizedRoomIds: savedState.authorizedRoomIds,
+      }),
+      { status: "authorized" },
+    );
+    assertEquals(
+      evaluateSenderAuthorization({
+        senderPublicSignKey: "pk-bob",
+        botPublicSignKey: credentials.publicSignKey,
+        messageText: "All checks green.",
+        pairingCode: savedState.pairingCode,
+        authorizedPublicSignKey: "pk-owner",
+        conversationId: "room-created-1",
+        authorizedRoomIds: savedState.authorizedRoomIds,
+      }),
+      { status: "authorized" },
+    );
+    assertEquals(
+      evaluateSenderAuthorization({
+        senderPublicSignKey: "pk-stranger",
+        botPublicSignKey: credentials.publicSignKey,
+        messageText: "Sneaky DM",
+        pairingCode: savedState.pairingCode,
+        authorizedPublicSignKey: "pk-owner",
+        conversationId: "dm-outside-1",
+        authorizedRoomIds: savedState.authorizedRoomIds,
+      }),
+      { status: "rejected", reason: "wrong-sender" },
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+    await Promise.all([clientTransport.close(), handle.close()]);
+    if (prevConfigDir === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_CONFIG_DIR");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_CONFIG_DIR", prevConfigDir);
+    }
+    if (prevAgentName === undefined) {
+      Deno.env.delete("ALICEANDBOT_MCP_AGENT_NAME");
+    } else {
+      Deno.env.set("ALICEANDBOT_MCP_AGENT_NAME", prevAgentName);
+    }
+    await Deno.remove(tempDir, { recursive: true });
   }
 });

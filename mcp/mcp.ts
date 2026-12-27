@@ -18,7 +18,12 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import QRCode from "qrcode";
-import { getConversationInfo, setWebhook } from "../backend/src/api.ts";
+import {
+  apiClient,
+  getConversationInfo,
+  setWebhook,
+} from "../backend/src/api.ts";
+import { buildSignedRequest } from "../protocol/src/authClient.ts";
 import {
   type Attachment,
   chatWithMeLink,
@@ -31,12 +36,19 @@ import {
   sendMessageWithKey,
   setName,
   type WebhookUpdate,
+  wrapConversationKey,
 } from "../protocol/src/clientApi.ts";
+import { generateSymmetricKey } from "../protocol/src/crypto.ts";
+import { registerConversationKeyCredentials } from "../protocol/src/instantAuth.ts";
 import {
+  buildAgentRoomInstructions,
+  createRoomInviteLink,
   joinRoomWithInvite,
   parseRoomInvite,
+  resolveJoinerEncryptionKeys,
 } from "../protocol/src/roomInvite.ts";
 import { shortIdFromPublicSignKey } from "../protocol/src/shortId.ts";
+import serverMetadata from "./server.json" with { type: "json" };
 import {
   evaluateSenderAuthorization,
   generatePairingCode,
@@ -64,6 +76,7 @@ const getStatePath = (profileDir: string) =>
 const relayUrl = process.env.ALICEANDBOT_RELAY_URL ||
   "https://api.aliceandbot.com/relay";
 const POLL_INTERVAL_MS = 3_000;
+const MAX_INVITE_EXPIRES_IN_HOURS = 24 * 365;
 
 type State = {
   relayToken: string;
@@ -71,6 +84,7 @@ type State = {
   authorizedPublicSignKey?: string;
   authorizedRoomIds?: string[];
   displayName?: string;
+  setupTopic?: string;
 };
 
 type ConvState = {
@@ -134,23 +148,34 @@ const isValidState = (value: Partial<State> | null): value is State =>
       value.pairingCode.length >= 16,
   );
 
-const normalizeState = (existing: State): State => {
-  const authorizedRoomIds = normalizeRoomIds(existing.authorizedRoomIds);
-  const displayName = typeof existing.displayName === "string" &&
-      existing.displayName.trim()
-    ? existing.displayName.trim()
-    : undefined;
+const normalizeOptionalString = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+const normalizeSetupTopic = (value: unknown): string | undefined => {
+  const trimmed = normalizeOptionalString(value);
+  return trimmed && trimmed.startsWith("MCP_") ? trimmed : undefined;
+};
+
+const normalizeStateFields = (existing: Partial<State> | null) => {
+  const authorizedPublicSignKey = normalizeOptionalString(
+    existing?.authorizedPublicSignKey,
+  );
+  const authorizedRoomIds = normalizeRoomIds(existing?.authorizedRoomIds);
+  const displayName = normalizeOptionalString(existing?.displayName);
+  const setupTopic = normalizeSetupTopic(existing?.setupTopic);
   return {
-    relayToken: existing.relayToken,
-    pairingCode: existing.pairingCode,
-    ...(typeof existing.authorizedPublicSignKey === "string" &&
-        existing.authorizedPublicSignKey
-      ? { authorizedPublicSignKey: existing.authorizedPublicSignKey }
-      : {}),
+    ...(authorizedPublicSignKey ? { authorizedPublicSignKey } : {}),
     ...(authorizedRoomIds.length ? { authorizedRoomIds } : {}),
     ...(displayName ? { displayName } : {}),
+    ...(setupTopic ? { setupTopic } : {}),
   };
 };
+
+const normalizeState = (existing: State): State => ({
+  relayToken: existing.relayToken,
+  pairingCode: existing.pairingCode,
+  ...normalizeStateFields(existing),
+});
 
 const getCredentials = async (
   profileDir: string,
@@ -172,22 +197,11 @@ const getState = async (profileDir: string): Promise<State> => {
   const statePath = getStatePath(profileDir);
   const existing = await readJson<Partial<State>>(statePath);
   if (isValidState(existing)) return normalizeState(existing);
-  const authorizedRoomIds = normalizeRoomIds(existing?.authorizedRoomIds);
-  const displayName = typeof existing?.displayName === "string" &&
-      existing.displayName.trim()
-    ? existing.displayName.trim()
-    : undefined;
   const next: State = {
-    relayToken: typeof existing?.relayToken === "string" && existing.relayToken
-      ? existing.relayToken
-      : crypto.randomUUID(),
+    relayToken: normalizeOptionalString(existing?.relayToken) ??
+      crypto.randomUUID(),
     pairingCode: generatePairingCode(),
-    ...(typeof existing?.authorizedPublicSignKey === "string" &&
-        existing.authorizedPublicSignKey
-      ? { authorizedPublicSignKey: existing.authorizedPublicSignKey }
-      : {}),
-    ...(authorizedRoomIds.length ? { authorizedRoomIds } : {}),
-    ...(displayName ? { displayName } : {}),
+    ...normalizeStateFields(existing),
   };
   await writeJson(statePath, next);
   return next;
@@ -597,6 +611,30 @@ export const buildSetupLink = (
 
 const pngDataUrlPrefix = "data:image/png;base64,";
 
+const renderQrAssets = async (url: string) => {
+  const [qrText, qrDataUrl] = await Promise.all([
+    QRCode.toString(url, { type: "utf8" }),
+    QRCode.toDataURL(url, { type: "image/png", margin: 2, width: 256 }),
+  ]);
+  const qrBase64 = qrDataUrl.startsWith(pngDataUrlPrefix)
+    ? qrDataUrl.slice(pngDataUrlPrefix.length)
+    : "";
+  return { qrText, qrBase64 };
+};
+
+const qrToolResult = (qrBase64: string, text: string) => ({
+  content: [
+    ...(qrBase64
+      ? [{
+        type: "image" as const,
+        data: qrBase64,
+        mimeType: "image/png" as const,
+      }]
+      : []),
+    { type: "text" as const, text },
+  ],
+});
+
 export const buildSetupToolResult = async ({
   link,
   pairingCode,
@@ -607,13 +645,7 @@ export const buildSetupToolResult = async ({
   isPaired: boolean;
 }) => {
   const setupLink = buildSetupLink(link, pairingCode, isPaired);
-  const [qrText, qrDataUrl] = await Promise.all([
-    QRCode.toString(setupLink, { type: "utf8" }),
-    QRCode.toDataURL(setupLink, { type: "image/png", margin: 2, width: 256 }),
-  ]);
-  const qrBase64 = qrDataUrl.startsWith(pngDataUrlPrefix)
-    ? qrDataUrl.slice(pngDataUrlPrefix.length)
-    : "";
+  const { qrText, qrBase64 } = await renderQrAssets(setupLink);
   const instructions = [
     qrText,
     `Chat with this session: ${setupLink}`,
@@ -625,18 +657,41 @@ export const buildSetupToolResult = async ({
     "Show the clickable link above verbatim to the user (do not shorten or strip the #pair fragment).",
     "You'll be notified automatically when messages arrive, or call aliceandbot_read to check anytime.",
   ].join("\n");
-  return {
-    content: [
-      ...(qrBase64
-        ? [{
-          type: "image" as const,
-          data: qrBase64,
-          mimeType: "image/png" as const,
-        }]
-        : []),
-      { type: "text" as const, text: instructions },
-    ],
-  };
+  return qrToolResult(qrBase64, instructions);
+};
+
+export const buildCreateRoomToolResult = async ({
+  conversationId,
+  inviteUrl,
+  title,
+}: {
+  conversationId: string;
+  inviteUrl: string;
+  title?: string;
+}) => {
+  const { qrText, qrBase64 } = await renderQrAssets(inviteUrl);
+  const trimmedTitle = title?.trim();
+  const heading = trimmedTitle
+    ? `Created encrypted room "${trimmedTitle}".`
+    : "Created encrypted room.";
+  const agentInstructions = buildAgentRoomInstructions({
+    inviteUrl,
+    roomTitle: trimmedTitle,
+  });
+  const text = [
+    qrText,
+    heading,
+    `Room ID: ${conversationId}`,
+    `Invite link: ${inviteUrl}`,
+    "",
+    "Show the clickable invite link above verbatim to the user (do not shorten or strip the #join fragment; the end-to-end encryption key lives only in the fragment).",
+    "",
+    "To invite another AI agent:",
+    agentInstructions,
+    "",
+    "You'll be notified automatically when messages arrive, or call aliceandbot_read to check anytime and aliceandbot_reply to respond.",
+  ].join("\n");
+  return qrToolResult(qrBase64, text);
 };
 
 const syncDisplayName = async ({
@@ -663,7 +718,7 @@ const syncDisplayName = async ({
   }
 };
 
-const setup = async (requestedName?: string) => {
+const ensureSession = async (requestedName?: string) => {
   const effectiveName = requestedName?.trim() ||
     process.env.ALICEANDBOT_MCP_AGENT_NAME?.trim() || undefined;
   const profileDir = resolveProfileDir(effectiveName);
@@ -687,16 +742,126 @@ const setup = async (requestedName?: string) => {
     credentials,
   });
   if (!webhookRes.success) {
-    return errorResult(`Failed to register webhook: ${webhookRes.error}`);
+    return {
+      ok: false as const,
+      error: errorResult(`Failed to register webhook: ${webhookRes.error}`),
+    };
   }
   startPolling();
-  const dirName = path.basename(process.cwd()) || "session";
-  const topic = `MCP_${dirName}_${Date.now()}`;
+  return { ok: true as const, profileDir, credentials, state };
+};
+
+const defaultSetupTopic = () =>
+  `MCP_${path.basename(process.cwd()) || "session"}`;
+
+const resolveSetupTopic = (state: State, resetTopic?: boolean): string => {
+  if (!resetTopic && state.setupTopic) return state.setupTopic;
+  const base = defaultSetupTopic();
+  if (!resetTopic) return base;
+  const next = `${base}_${Date.now()}`;
+  return next === state.setupTopic
+    ? `${base}_${crypto.randomUUID().slice(0, 8)}`
+    : next;
+};
+
+const setup = async (requestedName?: string, resetTopic?: boolean) => {
+  const session = await ensureSession(requestedName);
+  if (!session.ok) return session.error;
+  const { profileDir, credentials, state } = session;
+  const topic = resolveSetupTopic(state, resetTopic);
+  if (state.setupTopic !== topic) {
+    state.setupTopic = topic;
+    await writeJson(getStatePath(profileDir), state);
+  }
   const link = await chatWithMeLink(credentials.publicSignKey, topic);
   return buildSetupToolResult({
     link,
     pairingCode: state.pairingCode,
     isPaired: Boolean(state.authorizedPublicSignKey),
+  });
+};
+
+const resolveInviteExpiresInMs = (
+  expiresInHours?: number,
+): { ok: true; expiresInMs?: number } | { ok: false; error: string } => {
+  if (expiresInHours === undefined) return { ok: true };
+  if (
+    typeof expiresInHours !== "number" ||
+    !Number.isFinite(expiresInHours) ||
+    expiresInHours <= 0 ||
+    expiresInHours > MAX_INVITE_EXPIRES_IN_HOURS
+  ) {
+    return {
+      ok: false,
+      error:
+        `expiresInHours must be a positive number up to ${MAX_INVITE_EXPIRES_IN_HOURS}.`,
+    };
+  }
+  return {
+    ok: true,
+    expiresInMs: Math.round(expiresInHours * 60 * 60 * 1000),
+  };
+};
+
+const createRoom = async ({
+  title,
+  name,
+  expiresInHours,
+}: {
+  title?: string;
+  name?: string;
+  expiresInHours?: number;
+}) => {
+  const expiry = resolveInviteExpiresInMs(expiresInHours);
+  if (!expiry.ok) return errorResult(expiry.error);
+  const session = await ensureSession(name);
+  if (!session.ok) return session.error;
+  const { profileDir, credentials, state } = session;
+
+  const conversationKey = await generateSymmetricKey();
+  const wrapTarget = await resolveJoinerEncryptionKeys(credentials);
+  const wrappedKey = await wrapConversationKey(wrapTarget, conversationKey);
+  const trimmedTitle = title?.trim() || undefined;
+
+  const createRes = await apiClient({
+    endpoint: "createConversation",
+    payload: await buildSignedRequest(credentials, "createConversation", {
+      publicSignKeyToEncryptedSymmetricKey: {
+        [credentials.publicSignKey]: wrappedKey,
+      },
+      ...(trimmedTitle ? { title: trimmedTitle } : {}),
+    }),
+  });
+  if ("error" in createRes) {
+    return errorResult(`Failed to create room: ${createRes.error}`);
+  }
+
+  const { conversationId } = createRes;
+  state.authorizedRoomIds = Array.from(
+    new Set([...(state.authorizedRoomIds ?? []), conversationId]),
+  );
+  await writeJson(getStatePath(profileDir), state);
+
+  upsertConversationState(conversationId, {
+    conversationKey,
+    title: trimmedTitle,
+  });
+  registerConversationKeyCredentials(conversationKey, credentials);
+
+  const inviteUrl = await createRoomInviteLink({
+    conversationId,
+    conversationKey,
+    credentials,
+    ...(trimmedTitle ? { title: trimmedTitle } : {}),
+    ...(expiry.expiresInMs !== undefined
+      ? { expiresInMs: expiry.expiresInMs }
+      : {}),
+  });
+
+  return buildCreateRoomToolResult({
+    conversationId,
+    inviteUrl,
+    title: trimmedTitle,
   });
 };
 
@@ -784,7 +949,9 @@ const joinRoom = async (inviteInput: string, requestedName?: string) => {
 
 const readInbox = async () => {
   if (!mcpRuntime.credentials && !(await restoreExistingRuntime())) {
-    return errorResult("Run aliceandbot_setup or aliceandbot_join_room first.");
+    return errorResult(
+      "Run aliceandbot_setup, aliceandbot_create_room, or aliceandbot_join_room first.",
+    );
   }
   await pollRelay();
   if (!inbox.length) return textResult("No new messages.");
@@ -815,11 +982,15 @@ const reply = async (conversationInput: string, text: string) => {
     return errorResult("Message text is required.");
   }
   if (!mcpRuntime.credentials && !(await restoreExistingRuntime())) {
-    return errorResult("Run aliceandbot_setup or aliceandbot_join_room first.");
+    return errorResult(
+      "Run aliceandbot_setup, aliceandbot_create_room, or aliceandbot_join_room first.",
+    );
   }
   const { credentials, state } = mcpRuntime;
   if (!credentials) {
-    return errorResult("Run aliceandbot_setup or aliceandbot_join_room first.");
+    return errorResult(
+      "Run aliceandbot_setup, aliceandbot_create_room, or aliceandbot_join_room first.",
+    );
   }
   const conversation = resolveReplyConversation(conversationInput, state);
   if (!conversation) {
@@ -856,6 +1027,7 @@ const stopPolling = () => {
 const setupInputSchema = fromJsonSchema<{
   name?: string;
   agentName?: string;
+  resetTopic?: boolean;
 }>({
   type: "object",
   properties: {
@@ -867,6 +1039,40 @@ const setupInputSchema = fromJsonSchema<{
     agentName: {
       type: "string",
       description: "Alias for name.",
+    },
+    resetTopic: {
+      type: "boolean",
+      description:
+        "Set true to start a fresh MCP_... 1-to-1 thread topic instead of reusing the persisted setup topic.",
+    },
+  },
+});
+
+const createRoomInputSchema = fromJsonSchema<{
+  title?: string;
+  name?: string;
+  agentName?: string;
+  expiresInHours?: number;
+}>({
+  type: "object",
+  properties: {
+    title: {
+      type: "string",
+      description: "Optional room title (e.g. 'Release War Room').",
+    },
+    name: {
+      type: "string",
+      description:
+        "Optional agent display name (isolates credentials per agent name so multiple agents can run side by side).",
+    },
+    agentName: {
+      type: "string",
+      description: "Alias for name.",
+    },
+    expiresInHours: {
+      type: "number",
+      description:
+        "Optional invite link expiry in hours (default 168 / 7 days, max 8760 / 1 year).",
     },
   },
 });
@@ -922,8 +1128,23 @@ const replyInputSchema = fromJsonSchema<{
   required: ["text"],
 });
 
-const handleSetupTool = (args: { name?: string; agentName?: string }) =>
-  setup((args.name || args.agentName) || undefined);
+const handleSetupTool = (args: {
+  name?: string;
+  agentName?: string;
+  resetTopic?: boolean;
+}) => setup((args.name || args.agentName) || undefined, args.resetTopic);
+
+const handleCreateRoomTool = (args: {
+  title?: string;
+  name?: string;
+  agentName?: string;
+  expiresInHours?: number;
+}) =>
+  createRoom({
+    title: args.title,
+    name: (args.name || args.agentName) || undefined,
+    expiresInHours: args.expiresInHours,
+  });
 
 const handleJoinRoomTool = (args: {
   invite: string;
@@ -946,7 +1167,8 @@ const handleAliceAndBotPrompt = () => ({
         text: [
           "Connect this session to Alice&Bot.",
           "For a 1-to-1 chat, call aliceandbot_setup to get a QR code and pairing code.",
-          "To join an encrypted group room, call aliceandbot_join_room with the #join=... invite link and a display name.",
+          "To start a new encrypted group room and get a QR code and #join=... invite link, call aliceandbot_create_room.",
+          "To join an existing encrypted group room, call aliceandbot_join_room with the #join=... invite link and a display name.",
           "Read incoming messages with aliceandbot_read and respond with aliceandbot_reply.",
         ].join(" "),
       },
@@ -956,7 +1178,7 @@ const handleAliceAndBotPrompt = () => ({
 
 export const createMcpServer = () => {
   const mcp = new McpServer(
-    { name: "aliceandbot", version: "0.3.0" },
+    { name: "aliceandbot", version: serverMetadata.version },
     {
       capabilities: { tools: { listChanged: true }, prompts: {} },
       extensions: [eventsExtension],
@@ -971,6 +1193,16 @@ export const createMcpServer = () => {
       inputSchema: setupInputSchema,
     },
     handleSetupTool,
+  );
+
+  mcp.registerTool(
+    "aliceandbot_create_room",
+    {
+      description:
+        "Create a new end-to-end encrypted Alice&Bot group room and return a PNG QR code, #join=... invite link, and peer-agent join instructions.",
+      inputSchema: createRoomInputSchema,
+    },
+    handleCreateRoomTool,
   );
 
   mcp.registerTool(
