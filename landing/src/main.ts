@@ -25,22 +25,19 @@ import {
   termsPath,
 } from "./paths.ts";
 import { routeMetaByPath } from "./route-meta.ts";
-import { extractCtaClickFromEvent, isChatRoute } from "./cta-tracking.ts";
+import {
+  createMarketingAnalytics,
+  extractCtaClickFromEvent,
+  isChatRoute,
+} from "./cta-tracking.ts";
 import "./app.css";
 
 const anomalisaReporter = captureClientErrors({
   token: "fd1a64b2-666e-4c0a-9fe6-b7954e6f86d3",
 });
 
-type AnalyticsProps = Record<string, string>;
-
-const analytics: {
-  capture: (eventName: string, properties?: AnalyticsProps) => void;
-} = {
-  capture: () => {},
-};
-
 const currentPathname = () => globalThis.location.pathname;
+const analytics = createMarketingAnalytics(currentPathname);
 
 const initMarketingAnalytics = () => {
   if (isChatRoute(currentPathname())) return;
@@ -55,11 +52,9 @@ const initMarketingAnalytics = () => {
         persistence: "memory",
         before_send: (event) => isChatRoute(currentPathname()) ? null : event,
       });
-      analytics.capture = (eventName, properties) => {
-        if (!isChatRoute(currentPathname())) {
-          posthog.capture(eventName, properties);
-        }
-      };
+      analytics.attach((eventName, properties) => {
+        posthog.capture(eventName, properties);
+      });
     })
     .catch(() => {});
 };

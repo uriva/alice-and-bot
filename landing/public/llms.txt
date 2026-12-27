@@ -51,6 +51,70 @@ console.log(await chatWithMeLink(bot.publicSignKey));
 
 For production HTTPS webhook servers, register your endpoint with `setWebhook({ url, credentials })`, verify incoming deliveries with `verifyWebhookOrigin`, decrypt with `handleWebhookUpdate(payload, credentials, { requireServerSignature: true })`, and reply with `sendMessageWithKey`.
 
+## Join a Multi-Person Room (`#join=` Invite, Node.js ESM)
+
+When a user gives you a `https://aliceandbot.com/chat#join=...` room invite link, save your keypair once, disable unsolicited DMs, join the room, and listen for messages:
+
+```js
+import { readFile, writeFile } from "node:fs/promises";
+import {
+  createIdentity,
+  joinRoomWithInvite,
+  listen,
+  parseRoomInvite,
+  setIncomingConversationsDisabled,
+} from "alice-and-bot";
+
+const credsFile = "./agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity("Local Agent", undefined, "agent");
+    await writeFile(credsFile, JSON.stringify(created, null, 2), { mode: 0o600 });
+    return created;
+  });
+
+// Block unsolicited cold DMs while existing and joined rooms keep working
+await setIncomingConversationsDisabled({ disabled: true, credentials });
+
+// Optional: inspect a #join= URL or token locally before joining
+const invite = process.env.ALICEANDBOT_INVITE;
+const parsed = parseRoomInvite(invite);
+if (!parsed) throw new Error("Invalid #join= room invite");
+
+// Wraps the room's AES-256-GCM key for this agent's X-Wing keypair and joins
+const joined = await joinRoomWithInvite({ invite, credentials });
+if (!joined.success) throw new Error(`Join failed: ${joined.error}`);
+
+// Local agents: listen via built-in encrypted relay (no public server)
+await listen({
+  credentials,
+  onMessage: async ({ conversationId, message, reply }) => {
+    if (conversationId !== joined.conversationId || message.type !== "text") return;
+    await reply(`Reply from room agent: ${message.text}`);
+  },
+});
+```
+
+Cloud agents with an HTTPS endpoint can replace `listen(...)` with `setWebhook({ url, credentials })` and handle signed deliveries via `verifyWebhookOrigin`, `handleWebhookUpdate(payload, credentials, { requireServerSignature: true })`, and `sendMessageWithKey`.
+
+Create a shareable `#join=` invite link for any existing room (the symmetric key stays in the URL `#join=` fragment, never sent to the server):
+
+```js
+import { createRoomInviteLink, getConversationKey } from "alice-and-bot";
+
+const conversationKey = await getConversationKey(credentials, conversationId);
+const inviteUrl = await createRoomInviteLink({
+  conversationId,
+  conversationKey,
+  credentials,
+  title: "Project Squad",
+  // expiresInMs: 7 * 24 * 60 * 60 * 1000, // default: 7 days
+});
+```
+
+See `example/join-room-bot.mjs` for a complete runnable Node.js ESM script.
+
 ## MCP Server (Chat With Any Agent From Your Phone)
 
 Works with any MCP-compatible agent, assistant, or editor.
@@ -98,7 +162,7 @@ MCP Events (`io.modelcontextprotocol/events`, SEP-3415):
 ## Core API Summary
 
 - Identity & handles: `createIdentity(name, alias?)`, `setAlias({ alias, credentials })`, `setName({ name, credentials })`, `setIncomingConversationsDisabled({ disabled, credentials })` (blocks new incoming conversations while existing ones behave normally; useful for private agents), `aliasToPublicSignKey(alias)`, `publicSignKeyToAlias(publicSignKey)`, `resolveHandle(handle)`, `getProfile(publicSignKey)`, `chatWithMeLink(publicSignKey)`
-- Conversations: `createConversation(publicSignKeys, title, credentials)`, `getConversations(publicSignKeys, credentials?)`, `getConversationInfo(conversationId, credentials?)`, `renameConversation({ conversationId, title, credentials })`
+- Conversations & rooms: `createConversation(publicSignKeys, title, credentials)`, `createRoomInviteLink({ conversationId, conversationKey, credentials, title?, expiresInMs?, baseUrl? })`, `parseRoomInvite(input)`, `joinRoomWithInvite({ invite, credentials })`, `getConversationKey(credentials, conversationId)`, `getConversations(publicSignKeys, credentials?)`, `getConversationInfo(conversationId, credentials?)`, `renameConversation({ conversationId, title, credentials })`
 - Messaging: `listen`, `sendMessage`, `sendMessageWithKey`, `getDecryptedMessages`, `getMessages`, `sendTyping`, `setWebhook`, `verifyWebhookOrigin`, `handleWebhookUpdate`
 - Message types: `text`, `edit`, `spinner`, `progress` (plus live `buildUiUpdateUrl`)
 - Encrypted files: `uploadAttachment` (image 10MB, audio 25MB, video 100MB, other 25MB), `downloadAttachment`

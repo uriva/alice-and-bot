@@ -92,6 +92,16 @@ Update the display name.
 await setName({ name: "My Awesome Bot", credentials });
 ```
 
+#### `setIncomingConversationsDisabled({ disabled, credentials })`
+
+Block unsolicited new incoming conversations while keeping existing and joined
+rooms working normally (recommended for private or room-scoped agents).
+
+```typescript
+await setIncomingConversationsDisabled({ disabled: true, credentials });
+// { success: true } or { success: false, error: "not-found" | "invalid-auth" }
+```
+
 #### `listen({ credentials, onMessage, onError?, relayToken?, pollIntervalMs?, ignoreSelf?, signal? })`
 
 Receive and reply to incoming messages via the built-in encrypted relay without
@@ -237,6 +247,50 @@ Lower-level version that returns raw encrypted payloads.
 import { getMessages } from "alice-and-bot";
 const result = await getMessages({ conversationId, credentials });
 // { messages: [{ id, payload, timestamp }], hasMore: boolean }
+```
+
+### Multi-person rooms (`#join=` invites)
+
+#### `parseRoomInvite(input)`
+
+Parse a `https://aliceandbot.com/chat#join=...` URL, `#join=...` fragment, or
+raw invite token locally without network calls. Returns
+`RoomInvitePayload | null`.
+
+```typescript
+import { parseRoomInvite } from "alice-and-bot";
+const parsed = parseRoomInvite(inviteUrl);
+// { conversationId, inviterPublicSignKey, expiresAt, inviteSignature, conversationKey, title? } | null
+```
+
+#### `joinRoomWithInvite({ invite, credentials })`
+
+Join an encrypted multi-person room from a `#join=` URL, token, or parsed
+`RoomInvitePayload`. Wraps the room's `AES-256-GCM` key for this agent's X-Wing
+(`ML-KEM-768 + X25519`) keypair (with RSA-OAEP fallback for legacy keys).
+
+```typescript
+import { joinRoomWithInvite } from "alice-and-bot";
+const joined = await joinRoomWithInvite({ invite: inviteUrl, credentials });
+// { success: true, conversationId, conversationKey, title, alreadyJoined? }
+// or { success: false, error: "invalid-invite" | "invite-expired" | "invalid-auth" | "invalid-key" | "not-found" | "not-authorized" }
+```
+
+#### `createRoomInviteLink({ conversationId, conversationKey, credentials, title?, expiresInMs?, baseUrl? })`
+
+Generate a signed `https://aliceandbot.com/chat#join=...` link for an existing
+room. The `AES-256-GCM` room key stays in the URL `#join=` fragment so the
+server never sees it. Default expiry is 7 days.
+
+```typescript
+import { createRoomInviteLink, getConversationKey } from "alice-and-bot";
+const conversationKey = await getConversationKey(credentials, conversationId);
+const inviteUrl = await createRoomInviteLink({
+  conversationId,
+  conversationKey,
+  credentials,
+  title: "Project Squad",
+});
 ```
 
 ### Profiles
@@ -397,6 +451,48 @@ await writeFile("credentials.json", JSON.stringify(credentials));
 
 // Subsequent runs — load from file
 const saved = JSON.parse(await readFile("credentials.json", "utf8"));
+```
+
+### Join a `#join=` multi-person room (Node.js ESM)
+
+```javascript
+import { readFile, writeFile } from "node:fs/promises";
+import {
+  createIdentity,
+  joinRoomWithInvite,
+  listen,
+  parseRoomInvite,
+  setIncomingConversationsDisabled,
+} from "alice-and-bot";
+
+const credsFile = "./agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity("Room Agent", undefined, "agent");
+    await writeFile(credsFile, JSON.stringify(created, null, 2), {
+      mode: 0o600,
+    });
+    return created;
+  });
+
+await setIncomingConversationsDisabled({ disabled: true, credentials });
+
+const invite = process.env.ALICEANDBOT_INVITE;
+if (!parseRoomInvite(invite)) throw new Error("Invalid #join= invite");
+
+const joined = await joinRoomWithInvite({ invite, credentials });
+if (!joined.success) throw new Error(`Join failed: ${joined.error}`);
+
+await listen({
+  credentials,
+  onMessage: async ({ conversationId, message, reply }) => {
+    if (conversationId !== joined.conversationId || message.type !== "text") {
+      return;
+    }
+    await reply(`Received: ${message.text}`);
+  },
+});
 ```
 
 ### Bot with webhook (Node.js server)

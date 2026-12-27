@@ -257,6 +257,7 @@ Deno.test("landing, docs, llms.txt, README, and skill contain no Deno or JSR ref
     "./public/llms.txt",
     "../README.md",
     "../skill/SKILL.md",
+    "../example/join-room-bot.mjs",
   ];
   const offenders = (await Promise.all(
     targetPaths.map(async (relPath) => {
