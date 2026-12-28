@@ -14,7 +14,10 @@ import {
   subscribeDarkMode,
 } from "../../lit/core/dark-mode.ts";
 import { subscribeIsMobile } from "../../lit/core/responsive.ts";
-import { getOrCreateConversation } from "../../lit/core/subscriptions.ts";
+import {
+  getOrCreateConversation,
+  sendInitialMessageWhenEmpty,
+} from "../../lit/core/subscriptions.ts";
 import "../../lit/components/connected-chat.ts";
 import { isLightColor } from "../../lit/components/design.ts";
 import type { SuggestedMessage } from "../../lit/components/types.ts";
@@ -655,8 +658,85 @@ export const renderSecretIdentityDialog = (
   };
 };
 
+const errorContainerCss = (colors: WidgetModeColors) =>
+  `height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:32px 24px;box-sizing:border-box;text-align:center;color:${colors.text};background:${colors.surface}`;
+
+const errorTitleCss = "font-size:15px;font-weight:600;line-height:1.4";
+
+const errorMessageCss =
+  "font-size:13px;opacity:0.8;line-height:1.5;max-width:260px";
+
+export const formatWidgetError = (error: unknown): string => {
+  const code = typeof error === "string"
+    ? error
+    : error && typeof error === "object" && "error" in error &&
+        typeof error.error === "string"
+    ? error.error
+    : null;
+  if (code === "incoming-conversations-disabled") {
+    return "This agent is not currently accepting new conversations.";
+  }
+  if (code === "invalid-participants") {
+    return "This chat agent could not be found.";
+  }
+  if (code === "insufficient-balance" || code === "price-changed") {
+    return "Unable to start this conversation right now.";
+  }
+  return "Unable to connect to chat. Please try again.";
+};
+
+export type WidgetBootstrapDeps = {
+  defaultName?: string;
+  startOpen?: boolean;
+  loadExisting: () => Credentials | null;
+  loadOrCreate: (name: string) => Promise<Credentials | null>;
+  onCredentials: (creds: Credentials) => void;
+  onOpenChat: () => void;
+  onOpenNameDialog: () => void;
+  onError: (error: unknown) => void;
+};
+
+export const bootstrapWidgetIdentity = ({
+  defaultName,
+  startOpen,
+  loadExisting,
+  loadOrCreate,
+  onCredentials,
+  onOpenChat,
+  onOpenNameDialog,
+  onError,
+}: WidgetBootstrapDeps): () => void => {
+  const state = { cancelled: false };
+  const cancel = () => {
+    state.cancelled = true;
+  };
+  const existing = loadExisting();
+  if (existing) {
+    onCredentials(existing);
+    if (startOpen) onOpenChat();
+    return cancel;
+  }
+  if (defaultName) {
+    loadOrCreate(defaultName)
+      .then((creds) => {
+        if (state.cancelled || !creds) return;
+        onCredentials(creds);
+        if (startOpen) onOpenChat();
+      })
+      .catch((err) => {
+        if (state.cancelled) return;
+        onError(err);
+        if (startOpen) onOpenChat();
+      });
+    return cancel;
+  }
+  if (startOpen) onOpenNameDialog();
+  return cancel;
+};
+
 const renderLoading = (_shadow: ShadowRoot) => {
   const wrapper = document.createElement("div");
+  wrapper.setAttribute("data-testid", "widget-loading");
   wrapper.style.cssText =
     "height:100%;display:flex;align-items:center;justify-content:center";
   const style = document.createElement("style");
@@ -667,11 +747,54 @@ const renderLoading = (_shadow: ShadowRoot) => {
   return wrapper;
 };
 
+const renderError = (
+  { colors, message, onRetry }: {
+    colors: WidgetModeColors;
+    message: string;
+    onRetry: () => void;
+  },
+) => {
+  const wrapper = document.createElement("div");
+  wrapper.setAttribute("data-testid", "widget-error");
+  wrapper.setAttribute("role", "alert");
+  wrapper.style.cssText = errorContainerCss(colors);
+
+  const title = document.createElement("div");
+  title.style.cssText = errorTitleCss;
+  title.textContent = "Could not start chat";
+
+  const body = document.createElement("div");
+  body.style.cssText = errorMessageCss;
+  body.textContent = message;
+
+  const retryBtn = document.createElement("button");
+  retryBtn.type = "button";
+  retryBtn.setAttribute("data-testid", "widget-retry-button");
+  retryBtn.style.cssText = buttonPrimaryCss(colors);
+  retryBtn.textContent = "Try again";
+  retryBtn.addEventListener("click", onRetry);
+
+  wrapper.append(title, body, retryBtn);
+  return wrapper;
+};
+
+const createCloseButton = (colors: WidgetModeColors, onClose: () => void) => {
+  const closeBtn = document.createElement("span");
+  closeBtn.setAttribute("data-testid", "widget-close-button");
+  closeBtn.setAttribute("role", "button");
+  closeBtn.setAttribute("aria-label", "Close chat");
+  closeBtn.style.cssText = closeButtonCss({ colors });
+  closeBtn.innerHTML = closeIconSvg;
+  closeBtn.addEventListener("click", onClose);
+  return closeBtn;
+};
+
 export const createWidget = (
   params: WidgetParams,
 ): { element: HTMLDivElement; destroy: () => void } => {
   const {
     participants,
+    initialMessage,
     startOpen,
     buttonText,
     defaultName,
@@ -681,8 +804,13 @@ export const createWidget = (
   let isOpen = false;
   let isMobile = false;
   let isDark = false;
+  let destroyed = false;
+  let loadingCredentials = false;
+  let lastRequestedName: string | null = defaultName ?? null;
   let credentials: Credentials | null = null;
   let conversationId: string | null = null;
+  let widgetError: string | null = null;
+  let initialMessageSentFor: string | null = null;
   let viewportHeight: number | undefined;
   let nameDialogCleanup: (() => void) | null = null;
   let secretIdentityCleanup: (() => void) | null = null;
@@ -690,6 +818,7 @@ export const createWidget = (
   let contextMenuCleanup: (() => void) | null = null;
   let bodyScrollUnlock: (() => void) | null = null;
   let conversationUnsub: (() => void) | null = null;
+  let initialMessageUnsub: (() => void) | null = null;
 
   const host = document.createElement("div");
   host.setAttribute("dir", "ltr");
@@ -730,6 +859,15 @@ export const createWidget = (
 
     if (isOpen) {
       if (credentials && conversationId) {
+        if (initialMessage && initialMessageSentFor !== conversationId) {
+          initialMessageSentFor = conversationId;
+          initialMessageUnsub?.();
+          initialMessageUnsub = sendInitialMessageWhenEmpty(
+            conversationId,
+            credentials,
+            initialMessage,
+          );
+        }
         let chat = containerEl.querySelector(
           "alice-connected-chat",
         ) as HTMLElement & Record<string, unknown> | null;
@@ -783,24 +921,26 @@ export const createWidget = (
           chatWrapper.appendChild(chat);
           containerEl.appendChild(chatWrapper);
         }
+      } else if (widgetError) {
+        containerEl.innerHTML = "";
+        containerEl.appendChild(
+          createCloseButton(app.colors, () => setChatOpen(false)),
+        );
+        containerEl.appendChild(
+          renderError({
+            colors: app.colors,
+            message: widgetError,
+            onRetry: retryConnection,
+          }),
+        );
       } else {
         const isLoading =
-          containerEl.querySelector("[data-testid='widget-close-button']") !==
-            null && containerEl.querySelector("alice-connected-chat") === null;
+          containerEl.querySelector("[data-testid='widget-loading']") !== null;
         if (!isLoading) {
           containerEl.innerHTML = "";
-          const closeBtn = document.createElement("span");
-          closeBtn.setAttribute("data-testid", "widget-close-button");
-          closeBtn.setAttribute("role", "button");
-          closeBtn.setAttribute("aria-label", "Close chat");
-          closeBtn.style.cursor = "pointer";
-          closeBtn.style.cssText = closeButtonCss({
-            colors: app.colors,
-          });
-          closeBtn.innerHTML = closeIconSvg;
-          closeBtn.addEventListener("click", () => setChatOpen(false));
-          containerEl.appendChild(closeBtn);
-
+          containerEl.appendChild(
+            createCloseButton(app.colors, () => setChatOpen(false)),
+          );
           containerEl.appendChild(renderLoading(shadow));
         }
       }
@@ -817,7 +957,9 @@ export const createWidget = (
           `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
       }
       startBtn.addEventListener("click", () => {
-        if (credentials) return setChatOpen(true);
+        if (credentials || loadingCredentials || widgetError) {
+          return setChatOpen(true);
+        }
         openNameDialog();
       });
       containerEl.appendChild(startBtn);
@@ -869,6 +1011,7 @@ export const createWidget = (
     closeImportIdentityDialog();
     saveCredentials("aliceAndBotCredentials", creds);
     credentials = creds;
+    conversationId = null;
     subscribeConversation();
     setChatOpen(true);
     showToast("Identity imported successfully");
@@ -915,28 +1058,62 @@ export const createWidget = (
   const subscribeConversation = () => {
     conversationUnsub?.();
     conversationUnsub = null;
+    widgetError = null;
     if (!credentials) return;
     conversationUnsub = getOrCreateConversation(
       credentials,
       participants,
       (id) => {
+        if (destroyed) return;
+        widgetError = null;
         conversationId = id;
+        updateShadowContent();
+      },
+      "",
+      (err) => {
+        if (destroyed) return;
+        widgetError = formatWidgetError(err);
         updateShadowContent();
       },
     );
   };
 
   const loadCredentialsForName = (name: string) => {
+    lastRequestedName = name;
+    loadingCredentials = true;
+    widgetError = null;
     loadOrCreateCredentials(name, "aliceAndBotCredentials")
       .then((creds) => {
+        if (destroyed) return;
+        loadingCredentials = false;
         if (!creds) return;
         credentials = creds;
         subscribeConversation();
         updateShadowContent();
       })
-      .catch((err) =>
-        console.error("Failed to load credentials for name", err)
-      );
+      .catch((err) => {
+        console.error("Failed to load credentials for name", err);
+        if (destroyed) return;
+        loadingCredentials = false;
+        widgetError = formatWidgetError(err);
+        updateShadowContent();
+      });
+  };
+
+  const retryConnection = () => {
+    widgetError = null;
+    if (credentials) {
+      subscribeConversation();
+      updateShadowContent();
+      return;
+    }
+    if (lastRequestedName) {
+      loadCredentialsForName(lastRequestedName);
+      updateShadowContent();
+      return;
+    }
+    setChatOpen(false);
+    openNameDialog();
   };
 
   const escapeHandler = (e: KeyboardEvent) => {
@@ -987,49 +1164,45 @@ export const createWidget = (
   };
   const unsubViewport = setupViewport();
 
-  const existingCreds = loadCredentials("aliceAndBotCredentials");
-  if (existingCreds) {
-    credentials = existingCreds;
-    subscribeConversation();
-  }
-
-  if (defaultName) {
-    loadCredentialsForName(defaultName);
-    if (startOpen) {
-      const waitForCreds = () => {
-        if (credentials) {
-          setChatOpen(true);
-          return;
-        }
-        requestAnimationFrame(waitForCreds);
-      };
-      loadOrCreateCredentials(defaultName, "aliceAndBotCredentials")
-        .then((creds) => {
-          if (!creds) return;
-          credentials = creds;
-          subscribeConversation();
-          setChatOpen(true);
-        })
-        .catch((err) => console.error("Failed to load credentials", err));
-    }
-  } else if (startOpen) {
-    if (credentials) {
-      setChatOpen(true);
-    } else {
-      openNameDialog();
-    }
-  }
+  const cancelBootstrap = bootstrapWidgetIdentity({
+    defaultName,
+    startOpen,
+    loadExisting: () => loadCredentials("aliceAndBotCredentials"),
+    loadOrCreate: (name) => {
+      loadingCredentials = true;
+      return loadOrCreateCredentials(name, "aliceAndBotCredentials").finally(
+        () => {
+          loadingCredentials = false;
+        },
+      );
+    },
+    onCredentials: (creds) => {
+      credentials = creds;
+      subscribeConversation();
+      updateShadowContent();
+    },
+    onOpenChat: () => setChatOpen(true),
+    onOpenNameDialog: openNameDialog,
+    onError: (err) => {
+      console.error("Failed to load credentials", err);
+      widgetError = formatWidgetError(err);
+      updateShadowContent();
+    },
+  });
 
   updateShadowContent();
 
   return {
     element: host,
     destroy: () => {
+      destroyed = true;
+      cancelBootstrap();
       globalThis.removeEventListener("keydown", escapeHandler);
       unsubDark();
       unsubMobile();
       unsubViewport();
       conversationUnsub?.();
+      initialMessageUnsub?.();
       closeNameDialog();
       closeSecretIdentityDialog();
       closeImportIdentityDialog();

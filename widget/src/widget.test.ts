@@ -20,7 +20,7 @@ if (
     .requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(cb, 16);
 }
 
-import { assertMatch, assertNotMatch } from "@std/assert";
+import { assertEquals, assertMatch, assertNotMatch } from "@std/assert";
 import { closeButtonCss, dialogBoxCss } from "./styles.ts";
 
 const dummyColors = {
@@ -127,4 +127,176 @@ Deno.test("resolveAppearance elevates dark input surface and adapts inputText fo
   });
   assertMatch(darkDesktopContainer, /border:1px solid rgba\(255,255,255,/);
   assertMatch(darkDesktopContainer, /border-radius:16px/);
+});
+
+Deno.test("bootstrapWidgetIdentity loads or creates credentials only once when defaultName and startOpen are both set", async () => {
+  const { bootstrapWidgetIdentity } = await import("./widget.ts");
+  const fakeCreds = {
+    publicSignKey: "pub-1",
+    privateSignKey: "priv-1",
+    privateEncryptKey: "enc-1",
+  };
+  const counts = { loadOrCreate: 0, open: 0 };
+  const receivedCreds: string[] = [];
+  const errors: unknown[] = [];
+  const deferred: { resolve?: (creds: typeof fakeCreds) => void } = {};
+
+  bootstrapWidgetIdentity({
+    defaultName: "Visitor",
+    startOpen: true,
+    loadExisting: () => null,
+    loadOrCreate: () => {
+      counts.loadOrCreate += 1;
+      return new Promise((resolve) => {
+        deferred.resolve = resolve;
+      });
+    },
+    onCredentials: (c) => receivedCreds.push(c.publicSignKey),
+    onOpenChat: () => {
+      counts.open += 1;
+    },
+    onOpenNameDialog: () => {
+      throw new Error("should not open name dialog when defaultName is set");
+    },
+    onError: (err) => errors.push(err),
+  });
+
+  assertEquals(counts.loadOrCreate, 1);
+  deferred.resolve?.(fakeCreds);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assertEquals(counts.loadOrCreate, 1);
+  assertEquals(receivedCreds, ["pub-1"]);
+  assertEquals(counts.open, 1);
+  assertEquals(errors, []);
+});
+
+Deno.test("bootstrapWidgetIdentity skips loadOrCreate when existing credentials are already stored", async () => {
+  const { bootstrapWidgetIdentity } = await import("./widget.ts");
+  const existing = {
+    publicSignKey: "existing-pub",
+    privateSignKey: "existing-priv",
+    privateEncryptKey: "existing-enc",
+  };
+  const counts = { loadOrCreate: 0, open: 0 };
+  const receivedCreds: string[] = [];
+
+  bootstrapWidgetIdentity({
+    defaultName: "Visitor",
+    startOpen: true,
+    loadExisting: () => existing,
+    loadOrCreate: () => {
+      counts.loadOrCreate += 1;
+      return Promise.resolve(existing);
+    },
+    onCredentials: (c) => receivedCreds.push(c.publicSignKey),
+    onOpenChat: () => {
+      counts.open += 1;
+    },
+    onOpenNameDialog: () => {
+      throw new Error("should not open name dialog");
+    },
+    onError: () => {
+      throw new Error("should not error");
+    },
+  });
+
+  assertEquals(counts.loadOrCreate, 0);
+  assertEquals(receivedCreds, ["existing-pub"]);
+  assertEquals(counts.open, 1);
+});
+
+Deno.test("bootstrapWidgetIdentity reports error and opens widget when credential creation fails with startOpen", async () => {
+  const { bootstrapWidgetIdentity } = await import("./widget.ts");
+  const failure = new Error("network down");
+  const errors: unknown[] = [];
+  const counts = { open: 0 };
+
+  bootstrapWidgetIdentity({
+    defaultName: "Visitor",
+    startOpen: true,
+    loadExisting: () => null,
+    loadOrCreate: () => Promise.reject(failure),
+    onCredentials: () => {
+      throw new Error("should not emit credentials on failure");
+    },
+    onOpenChat: () => {
+      counts.open += 1;
+    },
+    onOpenNameDialog: () => {
+      throw new Error("should not open name dialog");
+    },
+    onError: (err) => errors.push(err),
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assertEquals(errors, [failure]);
+  assertEquals(counts.open, 1);
+});
+
+Deno.test("bootstrapWidgetIdentity ignores late resolution after cancellation", async () => {
+  const { bootstrapWidgetIdentity } = await import("./widget.ts");
+  const fakeCreds = {
+    publicSignKey: "pub-late",
+    privateSignKey: "priv-late",
+    privateEncryptKey: "enc-late",
+  };
+  const deferred: { resolve?: (creds: typeof fakeCreds) => void } = {};
+  const counts = { calls: 0 };
+
+  const cancel = bootstrapWidgetIdentity({
+    defaultName: "Visitor",
+    startOpen: true,
+    loadExisting: () => null,
+    loadOrCreate: () =>
+      new Promise((resolve) => {
+        deferred.resolve = resolve;
+      }),
+    onCredentials: () => {
+      counts.calls += 1;
+    },
+    onOpenChat: () => {
+      counts.calls += 1;
+    },
+    onOpenNameDialog: () => {
+      counts.calls += 1;
+    },
+    onError: () => {
+      counts.calls += 1;
+    },
+  });
+
+  cancel();
+  deferred.resolve?.(fakeCreds);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assertEquals(counts.calls, 0);
+});
+
+Deno.test("formatWidgetError maps incoming-conversations-disabled and other errors to user-friendly messages", async () => {
+  const { formatWidgetError } = await import("./widget.ts");
+  assertMatch(
+    formatWidgetError("incoming-conversations-disabled"),
+    /not currently accepting new conversations/i,
+  );
+  assertMatch(
+    formatWidgetError({ error: "incoming-conversations-disabled" }),
+    /not currently accepting new conversations/i,
+  );
+  assertMatch(
+    formatWidgetError("invalid-participants"),
+    /could not be found/i,
+  );
+  assertMatch(
+    formatWidgetError(new TypeError("Failed to fetch")),
+    /please try again/i,
+  );
+});
+
+Deno.test("widget.ts does not duplicate loadOrCreateCredentials on defaultName + startOpen", () => {
+  const code = Deno.readTextFileSync(
+    new URL("./widget.ts", import.meta.url),
+  );
+  assertNotMatch(code, /waitForCreds/);
+  assertMatch(code, /bootstrapWidgetIdentity\(/);
+  assertMatch(code, /sendInitialMessageWhenEmpty\(/);
 });

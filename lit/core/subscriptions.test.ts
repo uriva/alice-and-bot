@@ -11,6 +11,8 @@ import {
   decryptKeySafely,
   isConversationPinned,
   makeCreateTypingNotifier,
+  makeGetOrCreateConversation,
+  makeSendInitialMessageWhenEmpty,
   makeSubscribeConversationKey,
   makeSubscribeConversationMessagesStream,
   makeSubscribeDecryptedMessages,
@@ -411,17 +413,165 @@ Deno.test("createConversationSafely does not leak a rejected create promise", as
 
 Deno.test("createConversationSafely reports failure when result carries an error", async () => {
   const settled: boolean[] = [];
+  const errors: unknown[] = [];
   const done = new Promise<void>((resolve) =>
     createConversationSafely(
-      () => Promise.resolve({ error: "boom" }),
-      (result) => {
+      () => Promise.resolve({ error: "incoming-conversations-disabled" }),
+      (result, error) => {
         settled.push(result !== null);
+        errors.push(error);
         resolve();
       },
     )
   );
   await done;
   assertEquals(settled, [false]);
+  assertEquals(errors, ["incoming-conversations-disabled"]);
+});
+
+Deno.test("createConversationSafely passes rejected error to onSettled", async () => {
+  const boom = new TypeError("Failed to fetch");
+  const errors: unknown[] = [];
+  const done = new Promise<void>((resolve) =>
+    createConversationSafely(
+      () => Promise.reject(boom),
+      (_result, error) => {
+        errors.push(error);
+        resolve();
+      },
+    )
+  );
+  await done;
+  assertEquals(errors, [boom]);
+});
+
+Deno.test("makeGetOrCreateConversation surfaces incoming-conversations-disabled and stops retrying", async () => {
+  const creds = {
+    publicSignKey: "user-key",
+    privateSignKey: "priv-sign",
+    privateEncryptKey: "priv-enc",
+  };
+  const emitter: {
+    send?: (
+      convs:
+        | {
+          id: string;
+          title: string;
+          participants: { publicSignKey: string }[];
+        }[]
+        | null,
+    ) => void;
+  } = {};
+  const counts = { createCalls: 0 };
+  const errors: unknown[] = [];
+  const conversations: string[] = [];
+
+  const getOrCreate = makeGetOrCreateConversation({
+    create: () => {
+      counts.createCalls += 1;
+      return Promise.resolve({ error: "incoming-conversations-disabled" });
+    },
+    subscribe: (_credentials, onChange) => {
+      emitter.send = onChange;
+      return () => {};
+    },
+    subscribeActivity: () => () => {},
+    rename: () => Promise.resolve(),
+    register: () => {},
+  });
+
+  const unsub = getOrCreate(
+    creds,
+    ["bot-key"],
+    (id) => conversations.push(id),
+    "",
+    (err) => errors.push(err),
+  );
+
+  emitter.send?.([]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  emitter.send?.([]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  unsub();
+  assertEquals(conversations, []);
+  assertEquals(errors, ["incoming-conversations-disabled"]);
+  assertEquals(counts.createCalls, 1);
+});
+
+Deno.test("makeSendInitialMessageWhenEmpty sends once when empty and unsubscribes", () => {
+  const creds = {
+    publicSignKey: "user-key",
+    privateSignKey: "priv-sign",
+    privateEncryptKey: "priv-enc",
+  };
+  const sent: [string, string, string, number][] = [];
+  const counts = { keyUnsub: 0, msgUnsub: 0 };
+  const emitter: {
+    send?: (s: { messages: unknown[] | null }) => void;
+  } = {};
+
+  const sendWhenEmpty = makeSendInitialMessageWhenEmpty({
+    subscribeKey: (_id, _c, onChange) => {
+      onChange("conv-key");
+      return () => {
+        counts.keyUnsub += 1;
+      };
+    },
+    subscribeMessages: (_id, _k, onChange) => {
+      emitter.send = onChange;
+      return () => {
+        counts.msgUnsub += 1;
+      };
+    },
+    send: (conversationId, conversationKey, _c, text, count) => {
+      sent.push([conversationId, conversationKey, text, count]);
+    },
+  });
+
+  sendWhenEmpty("conv-1", creds, "Hello bot!");
+  emitter.send?.({ messages: null });
+  assertEquals(sent, []);
+  emitter.send?.({ messages: [] });
+  emitter.send?.({ messages: [] });
+
+  assertEquals(sent, [["conv-1", "conv-key", "Hello bot!", 0]]);
+  assertEquals(counts.keyUnsub, 1);
+  assertEquals(counts.msgUnsub, 1);
+});
+
+Deno.test("makeSendInitialMessageWhenEmpty skips sending when conversation already has messages", () => {
+  const creds = {
+    publicSignKey: "user-key",
+    privateSignKey: "priv-sign",
+    privateEncryptKey: "priv-enc",
+  };
+  const sent: string[] = [];
+  const counts = { keyUnsub: 0, msgUnsub: 0 };
+
+  const sendWhenEmpty = makeSendInitialMessageWhenEmpty({
+    subscribeKey: (_id, _c, onChange) => {
+      onChange("conv-key");
+      return () => {
+        counts.keyUnsub += 1;
+      };
+    },
+    subscribeMessages: (_id, _k, onChange) => {
+      onChange({ messages: [{ id: "existing" }] });
+      return () => {
+        counts.msgUnsub += 1;
+      };
+    },
+    send: (_id, _k, _c, text) => {
+      sent.push(text);
+    },
+  });
+
+  sendWhenEmpty("conv-1", creds, "Hello bot!");
+
+  assertEquals(sent, []);
+  assertEquals(counts.keyUnsub, 1);
+  assertEquals(counts.msgUnsub, 1);
 });
 
 Deno.test("createConversationSafely reports success on a clean result", async () => {
