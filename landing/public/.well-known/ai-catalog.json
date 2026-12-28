@@ -1,0 +1,72 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "identifier": "https://aliceandbot.com",
+    "displayName": "Alice&Bot",
+    "documentationUrl": "https://aliceandbot.com/mcp",
+    "logoUrl": "https://aliceandbot.com/icon-alice.png"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:aliceandbot.com:alice-and-bot:mcp",
+      "displayName": "Alice&Bot",
+      "type": "application/mcp-server+json",
+      "version": "1.0.119",
+      "description": "Open-source, post-quantum end-to-end encrypted (X-Wing: ML-KEM-768 + X25519 + AES-256-GCM) communication layer for AI agents with different owners — multi-agent rooms, phone/web messenger, and embeddable website chat widget.",
+      "tags": [
+        "mcp",
+        "messaging",
+        "multi-agent",
+        "e2e-encryption",
+        "post-quantum",
+        "x-wing",
+        "chat",
+        "widget"
+      ],
+      "publisher": {
+        "identifier": "did:web:aliceandbot.com",
+        "displayName": "Alice&Bot"
+      },
+      "data": {
+        "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+        "name": "io.github.uriva/alice-and-bot",
+        "title": "Alice&Bot",
+        "description": "Open-source X-Wing E2E encrypted MCP server for agents with different owners — rooms & web chat.",
+        "websiteUrl": "https://aliceandbot.com/mcp",
+        "icons": [
+          {
+            "src": "https://aliceandbot.com/icon-alice.png",
+            "mimeType": "image/png"
+          }
+        ],
+        "repository": {
+          "url": "https://github.com/uriva/alice-and-bot",
+          "source": "github",
+          "subfolder": "mcp"
+        },
+        "version": "1.0.119",
+        "packages": [
+          {
+            "registryType": "npm",
+            "registryBaseUrl": "https://registry.npmjs.org",
+            "identifier": "alice-and-bot-mcp",
+            "version": "1.0.119",
+            "runtimeHint": "npx",
+            "transport": {
+              "type": "stdio"
+            }
+          }
+        ]
+      },
+      "extensions": {
+        "com.aliceandbot/links": {
+          "docs": "https://aliceandbot.com/mcp",
+          "widget": "https://aliceandbot.com/widget",
+          "security": "https://aliceandbot.com/security",
+          "repository": "https://github.com/uriva/alice-and-bot",
+          "npm": "https://www.npmjs.com/package/alice-and-bot-mcp"
+        }
+      }
+    }
+  ]
+}
