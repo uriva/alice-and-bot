@@ -13,7 +13,11 @@ import {
 } from "./crypto.ts";
 import { type IncomingMessage, listen } from "./listen.ts";
 import { encryptPq, generatePqKeyPair } from "./pqCrypto.ts";
-import { resetSeenWebhookMessages, signWebhookOrigin } from "./webhookAuth.ts";
+import {
+  resetSeenWebhookMessages,
+  signWebhookOrigin,
+  verifyWebhookOrigin,
+} from "./webhookAuth.ts";
 
 const bytesToBase64 = (buffer: ArrayBuffer): string =>
   btoa(
@@ -63,6 +67,7 @@ const makeSignedUpdate = async ({
   symmetricKey,
   message,
   includeSignature = true,
+  timestamp = Date.now(),
 }: {
   serverPrivateKey: string;
   sender: Credentials;
@@ -72,8 +77,8 @@ const makeSignedUpdate = async ({
   symmetricKey: string;
   message: InternalMessage;
   includeSignature?: boolean;
+  timestamp?: number;
 }): Promise<WebhookUpdate> => {
-  const timestamp = Date.now();
   const payloadWithContext = {
     ...message,
     conversationId,
@@ -274,6 +279,88 @@ Deno.test("listen isolates onMessage errors, forwards to onError, and delivers r
   assertEquals(handledTexts, ["survive"]);
   assertEquals(errors.length, 1);
   assertEquals(errors[0] instanceof Error && errors[0].message, "boom");
+});
+
+Deno.test("listen accepts relay updates aged ~30 minutes while rejecting >65-minute stale and >10-minute future timestamps", async () => {
+  resetSeenWebhookMessages();
+  const [serverKeys, alice, bot] = await Promise.all([
+    generateEd25519KeyPair(),
+    makePqIdentity(),
+    makePqIdentity(),
+  ]);
+  const symmetricKey = await generateSymmetricKey();
+  const conversationId = "conv-relay-skew";
+  const now = Date.now();
+  const minute = 60 * 1000;
+
+  const [aged30m, stale66m, future11m] = await Promise.all([
+    makeSignedUpdate({
+      serverPrivateKey: serverKeys.privateKey,
+      sender: alice.credentials,
+      recipientPublicPqEncryptKey: bot.publicPqEncryptKey,
+      conversationId,
+      messageId: "msg-aged-30m",
+      symmetricKey,
+      message: { type: "text", text: "sent while offline" },
+      timestamp: now - 30 * minute,
+    }),
+    makeSignedUpdate({
+      serverPrivateKey: serverKeys.privateKey,
+      sender: alice.credentials,
+      recipientPublicPqEncryptKey: bot.publicPqEncryptKey,
+      conversationId,
+      messageId: "msg-stale-66m",
+      symmetricKey,
+      message: { type: "text", text: "too old" },
+      timestamp: now - 66 * minute,
+    }),
+    makeSignedUpdate({
+      serverPrivateKey: serverKeys.privateKey,
+      sender: alice.credentials,
+      recipientPublicPqEncryptKey: bot.publicPqEncryptKey,
+      conversationId,
+      messageId: "msg-future-11m",
+      symmetricKey,
+      message: { type: "text", text: "too far in future" },
+      timestamp: now + 11 * minute,
+    }),
+  ]);
+
+  assertEquals(
+    await verifyWebhookOrigin(aged30m, {
+      publicKey: serverKeys.publicKey,
+      now,
+    }),
+    false,
+  );
+
+  const received: IncomingMessage[] = [];
+  const queue: WebhookUpdate[] = [stale66m, future11m, aged30m];
+
+  const listener = await listen({
+    credentials: bot.credentials,
+    pollIntervalMs: 60_000,
+    webhookServerPublicKey: serverKeys.publicKey,
+    setWebhookFn: () => Promise.resolve({ success: true }),
+    fetchFn: () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ messages: queue.splice(0) }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    onMessage: (event) => {
+      received.push(event);
+    },
+  });
+
+  const delivered = await listener.pollOnce();
+  listener.stop();
+
+  assertEquals(delivered, 1);
+  assertEquals(received.length, 1);
+  assertEquals(received[0].messageId, "msg-aged-30m");
+  assertEquals(received[0].message.text, "sent while offline");
 });
 
 Deno.test("listen rejects when relay webhook registration fails", async () => {

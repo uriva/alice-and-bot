@@ -16,6 +16,7 @@ import {
 import { encryptPq, generatePqKeyPair } from "./pqCrypto.ts";
 import {
   defaultWebhookServerPublicKey,
+  maxRelayWebhookOriginSkewMs,
   maxWebhookOriginSkewMs,
   resetSeenWebhookMessages,
   signWebhookOrigin,
@@ -224,6 +225,37 @@ Deno.test("signWebhookOrigin, verifyWebhookOrigin, and handleWebhookUpdate enfor
       allowReplay: true,
     }),
     undefined,
+  );
+  assertEquals(
+    await verifyWebhookOrigin(signedUpdate, {
+      publicKey: serverKeys.publicKey,
+      now: now + 30 * 60 * 1000,
+    }),
+    false,
+  );
+  assertEquals(
+    await verifyWebhookOrigin(signedUpdate, {
+      publicKey: serverKeys.publicKey,
+      now: now + 30 * 60 * 1000,
+      maxSkewMs: maxRelayWebhookOriginSkewMs,
+    }),
+    true,
+  );
+  assertEquals(
+    await verifyWebhookOrigin(signedUpdate, {
+      publicKey: serverKeys.publicKey,
+      now: now + maxRelayWebhookOriginSkewMs + 1,
+      maxSkewMs: maxRelayWebhookOriginSkewMs,
+    }),
+    false,
+  );
+  assertEquals(
+    await verifyWebhookOrigin(signedUpdate, {
+      publicKey: serverKeys.publicKey,
+      now: now - maxWebhookOriginSkewMs - 1,
+      maxSkewMs: maxRelayWebhookOriginSkewMs,
+    }),
+    false,
   );
 });
 
