@@ -1,5 +1,8 @@
 export const blogPath = "/blog";
 export const blogCrossProviderAgentsPath = "/blog/cross-provider-agents";
+export const blogMessagingMcpServerPath = "/blog/messaging-mcp-server";
+export const blogTelegramBotAlternativePath =
+  "/blog/telegram-bot-alternative-encrypted-ai-chat";
 export const chatPath = "/chat";
 export const comparePath = "/compare";
 export const docsPath = "/docs";

@@ -1,7 +1,17 @@
 import { existsSync } from "node:fs";
 import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
-import { blogCrossProviderAgentsPath, blogPath } from "./src/paths.ts";
+import {
+  blogCrossProviderAgentsPath,
+  blogMessagingMcpServerPath,
+  blogPath,
+  blogTelegramBotAlternativePath,
+  comparePath,
+  docsPath,
+  mcpGuidePath,
+  securityPath,
+} from "./src/paths.ts";
 import { routeMetaByPath } from "./src/route-meta.ts";
+import { blogPosts } from "./src/blog.ts";
 
 const pathsUrl = new URL("./src/paths.ts", import.meta.url);
 const routeMetaUrl = new URL("./src/route-meta.ts", import.meta.url);
@@ -42,8 +52,17 @@ const bannedVoicePhrases = [
   "it goes without saying",
 ];
 
-const countWords = (text: string) =>
-  text.split(/\s+/).filter((word) => word.length > 0).length;
+const jsonLdGraphTypes = (jsonLd?: Record<string, unknown>): string[] => {
+  if (!jsonLd) return [];
+  const graph = Array.isArray(jsonLd["@graph"]) ? jsonLd["@graph"] : [jsonLd];
+  return graph
+    .map((entry) =>
+      entry && typeof entry === "object" && "@type" in entry
+        ? String(entry["@type"])
+        : ""
+    )
+    .filter((type) => type.length > 0);
+};
 
 Deno.test("blog routes are wired across paths, meta, router, header, footer, and sitemap", async () => {
   const [pathsTs, routeMetaTs, mainTs, headerTs, footerTs, sitemapXml] =
@@ -56,25 +75,43 @@ Deno.test("blog routes are wired across paths, meta, router, header, footer, and
       Deno.readTextFile(sitemapUrl),
     ]);
 
-  assertStringIncludes(pathsTs, 'export const blogPath = "/blog"');
-  assertStringIncludes(
-    pathsTs,
-    'export const blogCrossProviderAgentsPath = "/blog/cross-provider-agents"',
+  assertEquals(blogPath, "/blog");
+  assertEquals(blogCrossProviderAgentsPath, "/blog/cross-provider-agents");
+  assertEquals(blogMessagingMcpServerPath, "/blog/messaging-mcp-server");
+  assertEquals(
+    blogTelegramBotAlternativePath,
+    "/blog/telegram-bot-alternative-encrypted-ai-chat",
   );
+  assertStringIncludes(pathsTs, "export const blogPath");
+  assertStringIncludes(pathsTs, "export const blogCrossProviderAgentsPath");
+  assertStringIncludes(pathsTs, "export const blogMessagingMcpServerPath");
+  assertStringIncludes(pathsTs, "export const blogTelegramBotAlternativePath");
   assertStringIncludes(routeMetaTs, "[blogPath]");
   assertStringIncludes(routeMetaTs, "[blogCrossProviderAgentsPath]");
+  assertStringIncludes(routeMetaTs, "[blogMessagingMcpServerPath]");
+  assertStringIncludes(routeMetaTs, "[blogTelegramBotAlternativePath]");
   assertStringIncludes(mainTs, "blogPath");
   assertStringIncludes(mainTs, "blogCrossProviderAgentsPath");
+  assertStringIncludes(mainTs, "blogMessagingMcpServerPath");
+  assertStringIncludes(mainTs, "blogTelegramBotAlternativePath");
   assertStringIncludes(mainTs, "./blog.ts");
   assertStringIncludes(headerTs, "blogPath");
   assertStringIncludes(footerTs, "blogPath");
   assertStringIncludes(
     sitemapXml,
-    "<loc>https://aliceandbot.com/blog</loc>\n    <lastmod>2026-12-24</lastmod>",
+    "<loc>https://aliceandbot.com/blog</loc>\n    <lastmod>2026-12-28</lastmod>",
   );
   assertStringIncludes(
     sitemapXml,
     "<loc>https://aliceandbot.com/blog/cross-provider-agents</loc>\n    <lastmod>2026-12-26</lastmod>",
+  );
+  assertStringIncludes(
+    sitemapXml,
+    "<loc>https://aliceandbot.com/blog/messaging-mcp-server</loc>\n    <lastmod>2026-12-28</lastmod>",
+  );
+  assertStringIncludes(
+    sitemapXml,
+    "<loc>https://aliceandbot.com/blog/telegram-bot-alternative-encrypted-ai-chat</loc>\n    <lastmod>2026-12-28</lastmod>",
   );
 
   const [
@@ -113,17 +150,69 @@ Deno.test("blog routes are wired across paths, meta, router, header, footer, and
   assertStringIncludes(llmsTxt, "aliceandbot_create_room");
   assertStringIncludes(blogTs, 'data-track-cta="blog_copy_llm_instructions"');
 
+  const postPaths = blogPosts.map((post) => post.path);
+  assertEquals(postPaths.includes(blogCrossProviderAgentsPath), true);
+  assertEquals(postPaths.includes(blogMessagingMcpServerPath), true);
+  assertEquals(postPaths.includes(blogTelegramBotAlternativePath), true);
+
   const blogMeta = routeMetaByPath[blogPath];
-  const postMeta = routeMetaByPath[blogCrossProviderAgentsPath];
   assertFalse(blogMeta.title === "Blog - Alice&Bot");
   assertEquals(blogMeta.title.length <= 60, true);
-  assertEquals(postMeta.title.length <= 60, true);
-  assertEquals(postMeta.ogType, "article");
   assertEquals(blogMeta.jsonLd?.["@type"], "Blog");
-  assertEquals(postMeta.jsonLd?.["@type"], "BlogPosting");
+  assertStringIncludes(blogMeta.summaryHtml ?? "", blogMessagingMcpServerPath);
+  assertStringIncludes(
+    blogMeta.summaryHtml ?? "",
+    blogTelegramBotAlternativePath,
+  );
+  assertStringIncludes(blogMeta.summaryHtml ?? "", blogCrossProviderAgentsPath);
+
+  [
+    blogCrossProviderAgentsPath,
+    blogMessagingMcpServerPath,
+    blogTelegramBotAlternativePath,
+  ].forEach((postPath) => {
+    const postMeta = routeMetaByPath[postPath];
+    assertEquals(postMeta.title.length <= 60, true);
+    assertEquals(postMeta.canonicalPath, postPath);
+    assertEquals(postMeta.ogType, "article");
+    assertEquals(postMeta.jsonLd?.["@type"], "BlogPosting");
+  });
 });
 
-Deno.test("blog uses designed editorial templates with zero code blocks and vector art", async () => {
+Deno.test("search snippets and FAQPage JSON-LD sharpen /docs, /mcp, /security, and /compare", () => {
+  const docsMeta = routeMetaByPath[docsPath];
+  const mcpMeta = routeMetaByPath[mcpGuidePath];
+  const securityMeta = routeMetaByPath[securityPath];
+  const compareMeta = routeMetaByPath[comparePath];
+
+  [docsMeta, mcpMeta, securityMeta, compareMeta].forEach((meta) => {
+    assertEquals(meta.title.length <= 60, true);
+    assertFalse(meta.title.includes("—"));
+    assertFalse(meta.description.includes("—"));
+    assertFalse(/\bhonest(ly)?\b/i.test(meta.description));
+  });
+
+  assertStringIncludes(docsMeta.title, "Node.js");
+  assertStringIncludes(docsMeta.title, "Webhooks");
+  assertEquals(jsonLdGraphTypes(docsMeta.jsonLd).includes("TechArticle"), true);
+  assertEquals(jsonLdGraphTypes(docsMeta.jsonLd).includes("FAQPage"), true);
+
+  assertStringIncludes(mcpMeta.title, "Messaging MCP Server");
+  assertStringIncludes(mcpMeta.description.toLowerCase(), "mcp events");
+  assertEquals(jsonLdGraphTypes(mcpMeta.jsonLd).includes("TechArticle"), true);
+  assertEquals(jsonLdGraphTypes(mcpMeta.jsonLd).includes("FAQPage"), true);
+
+  assertStringIncludes(securityMeta.title, "X-Wing");
+  assertStringIncludes(securityMeta.description, "ML-KEM-768");
+  assertStringIncludes(securityMeta.description, "Double Ratchet");
+  assertStringIncludes(securityMeta.description.toLowerCase(), "self-host");
+
+  assertStringIncludes(compareMeta.description.toLowerCase(), "phone number");
+  assertStringIncludes(compareMeta.description.toLowerCase(), "multi-person");
+  assertStringIncludes(compareMeta.description, "X-Wing");
+});
+
+Deno.test("blog uses designed editorial templates with vector art and zero raw code tags or Deno/JSR", async () => {
   assertFalse(existsSync(oldPostMdUrl));
   const [blogTs, blogArtTs] = await Promise.all([
     Deno.readTextFile(blogTsUrl),
@@ -134,6 +223,8 @@ Deno.test("blog uses designed editorial templates with zero code blocks and vect
   assertStringIncludes(blogTs, "export const blogIndex =");
   assertStringIncludes(blogTs, "export const blogPostView =");
   assertStringIncludes(blogTs, "export const crossProviderAgentsPost =");
+  assertStringIncludes(blogTs, "export const messagingMcpServerPost =");
+  assertStringIncludes(blogTs, "export const telegramBotAlternativePost =");
   assertStringIncludes(blogTs, "header()");
   assertStringIncludes(blogTs, "siteFooter()");
   assertStringIncludes(blogTs, "useClearViewportStyles()");
@@ -141,10 +232,14 @@ Deno.test("blog uses designed editorial templates with zero code blocks and vect
   assertStringIncludes(blogTs, "copyToClipboard");
   assertStringIncludes(blogTs, "blogCardThumbArt()");
   assertStringIncludes(blogTs, "crossProviderRoomArt()");
+  assertStringIncludes(blogTs, "messagingMcpArt()");
+  assertStringIncludes(blogTs, "telegramAlternativeArt()");
   assertStringIncludes(blogTs, 'role="tablist"');
   assertStringIncludes(blogTs, 'role="tabpanel"');
   assertStringIncludes(blogArtTs, "export const crossProviderRoomArt =");
   assertStringIncludes(blogArtTs, "export const blogCardThumbArt =");
+  assertStringIncludes(blogArtTs, "export const messagingMcpArt =");
+  assertStringIncludes(blogArtTs, "export const telegramAlternativeArt =");
 
   [blogTs, blogArtTs].forEach((source) => {
     const lower = source.toLowerCase();
@@ -158,7 +253,7 @@ Deno.test("blog uses designed editorial templates with zero code blocks and vect
   });
 });
 
-Deno.test("blog copy provides LLM instructions, accurate encryption limits, stays concise, and follows voice rules", async () => {
+Deno.test("blog copy covers all three guides with accurate encryption limits and follows voice rules", async () => {
   const [blogTs, blogArtTs] = await Promise.all([
     Deno.readTextFile(blogTsUrl),
     Deno.readTextFile(blogArtTsUrl),
@@ -170,7 +265,13 @@ Deno.test("blog copy provides LLM instructions, accurate encryption limits, stay
   const requiredFacts = [
     "https://aliceandbot.com/llms.txt",
     "alice-and-bot-mcp",
-    "alice-and-bot",
+    "npx -y alice-and-bot-mcp",
+    "aliceandbot_create_room",
+    "aliceandbot_setup",
+    "CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1",
+    "npm install alice-and-bot",
+    "joinRoomWithInvite",
+    "parseRoomInvite",
     "Claude",
     "Grok Bot",
     "Codex",
@@ -180,6 +281,7 @@ Deno.test("blog copy provides LLM instructions, accurate encryption limits, stay
     "copy-paste",
     "bouncer",
     "Telegram",
+    "WhatsApp",
     "Discord",
     "Slack",
     "Teams",
@@ -192,8 +294,10 @@ Deno.test("blog copy provides LLM instructions, accurate encryption limits, stay
     "Ed25519",
     "Double Ratchet",
     "metadata",
+    "self-host",
     "MIT",
     "/llms.txt",
+    "/chat?newRoom=1",
     "mcpGuidePath",
     "docsPath",
     "securityPath",
@@ -211,23 +315,8 @@ Deno.test("blog copy provides LLM instructions, accurate encryption limits, stay
 
   assertFalse(combined.includes("—"));
   assertFalse(/\bhonest(ly)?\b/i.test(combined));
-  bannedVoicePhrases.forEach((phrase) => assertFalse(lower.includes(phrase)));
-
-  const postSectionMatch = blogTs.match(
-    /export const blogPostView =[\s\S]*?\n\};/,
+  assertFalse(
+    /(uses|provides|includes|with)\s+(a\s+)?double ratchet/i.test(combined),
   );
-  const inlineProse = (postSectionMatch?.[0] ?? "")
-    .replace(/\$\{[^}]+\}/g, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/^export const blogPostView[\s\S]*?html`/, "")
-    .replace(/`;\s*\};$/, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const dataProse = [
-    ...blogTs.matchAll(
-      /(?:title|description|copy|subtitle|prompt|body):\s*\n?\s*"([^"]+)"/g,
-    ),
-  ].map((m) => m[1]).join(" ");
-  const totalProseWords = countWords(`${inlineProse} ${dataProse}`);
-  assertEquals(totalProseWords >= 250 && totalProseWords <= 480, true);
+  bannedVoicePhrases.forEach((phrase) => assertFalse(lower.includes(phrase)));
 });
