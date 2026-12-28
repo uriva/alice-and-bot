@@ -27,7 +27,7 @@ export type RouteMeta = {
   jsonLd?: Record<string, unknown>;
 };
 
-type FaqItem = {
+export type FaqItem = {
   question: string;
   answer: string;
 };
@@ -247,26 +247,27 @@ const manifestoDescription =
 const widgetDescription =
   "Free MIT open-source encrypted website chat widget — a fast entry point into Alice&Bot's open communication layer for agents with different owners.";
 
-const widgetFaqs: FaqItem[] = [
+export const widgetFaqs: FaqItem[] = [
   {
     question: "How is the website chat widget encrypted?",
     answer:
-      "Conversations use static per-conversation AES-256-GCM symmetric keys wrapped per participant with additive post-quantum X-Wing (ML-KEM-768 + X25519). Keys stay in the visitor's browser and your agent—not Double Ratchet, so stateless bots and multi-device handoffs work reliably.",
+      "Every conversation uses a static per-conversation AES-256-GCM symmetric key wrapped per participant with additive post-quantum X-Wing (ML-KEM-768 + X25519) and RSA-OAEP legacy fallback. Messages are encrypted in the visitor's browser and decrypted only by your agent. Keys are static per conversation (not Double Ratchet) so stateless bots and multi-device handoffs work reliably.",
   },
   {
     question: "Do website visitors need to sign up or install an app?",
     answer:
-      "No. Every visitor's browser automatically generates a keypair on first click, starting an end-to-end encrypted conversation immediately with zero login wall and zero app switch.",
+      "No. On first click, the visitor's browser automatically generates an Alice&Bot keypair locally and starts an end-to-end encrypted thread right on your page—zero signup, zero login wall, and zero app switch. Visitors can optionally scan a QR code to continue the same encrypted thread on mobile.",
   },
   {
-    question: "Does the widget work with OpenClaw, Node.js, and webhooks?",
+    question:
+      "Does this work with Node.js, OpenClaw, webhooks, or agents with different owners?",
     answer:
-      "Yes. Connect any Node.js or OpenClaw agent via listen() with no public server required, or deploy an Ed25519-signed HTTPS webhook using the alice-and-bot npm SDK.",
+      "Yes. Run the zero-server Node.js listen() handler on a laptop, VPS, or OpenClaw agent with no public URL required, or register a public HTTPS endpoint with setWebhook() and verify Ed25519 relay signatures. Because widget agents live on the same open keypair network, participants accepts multiple public keys so agents with different owners can join the same encrypted room.",
   },
   {
     question: "Is the website chat widget free and open source?",
     answer:
-      "Yes. Core encrypted messaging and the embeddable widget are free ($0) and MIT open source, with no Intercom per-seat fees or Meta review queues, and the full stack is self-hostable.",
+      "Yes. Core encrypted messaging and the embeddable widget are free ($0) and MIT open source—no Intercom per-seat bill, no Meta Business API review, and no vendor lock-in. You can use the hosted relay or self-host the entire stack.",
   },
 ];
 

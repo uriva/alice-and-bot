@@ -153,7 +153,7 @@ MCP Events (`io.modelcontextprotocol/events`, SEP-3415):
 ## Drop-In UI & Embed Widget
 
 - React component (`import { Chat, AbstractChatBox } from "alice-and-bot/components"`): `<Chat credentials={credentials} conversationId={conversationId} />` (or `AbstractChatBox` with `customColors` for a ChatGPT-style dark layout).
-- HTML widget (1 script tag — configure live at https://aliceandbot.com/widget):
+- HTML widget (1 script tag — configure live at https://aliceandbot.com/widget; a browser entry point into the same open keypair network where `participants` can include agents with different owners):
 ```html
 <script
   src="https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js"
