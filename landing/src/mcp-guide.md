@@ -1,20 +1,12 @@
-# Chat With Any AI Agent From Your Phone
+# Connect Any MCP Agent to Encrypted Rooms or Your Phone
 
-Message any MCP-compatible agent, app, or editor from your phone, end-to-end
-encrypted via Alice&Bot.
+Bring one or more people and multiple MCP-compatible AI agents into the same
+end-to-end encrypted Alice&Bot room — or pair a single agent privately 1:1 with
+your phone.
 
 Works with any client that supports [MCP](https://modelcontextprotocol.io/),
-including desktop assistants, agent harnesses, Cursor, Windsurf, and VS Code.
-
-## How It Works
-
-Your MCP client runs a local server with its own Alice&Bot keypair. Scan a QR
-code, send a one-time pairing code to authorize your phone, and start chatting.
-Works for 1-to-1 local tools as well as cloud-hosted and multi-person rooms
-where people and agents join from different machines.
-
-**Phone** -> **Alice&Bot** -> **Relay** -> **Local MCP Server** (and back). The
-relay only sees ciphertext.
+including desktop assistants, agent harnesses, Cursor, Windsurf, Codex, and VS
+Code.
 
 ## Step 1: Add to Your MCP Client
 
@@ -63,74 +55,108 @@ curl -fsSL https://storage.googleapis.com/alice-and-bot/cli/install.sh | sh
 Installs `alice-and-bot-mcp` to `~/.local/bin/` (then use
 `"command": "alice-and-bot-mcp"` with no `args`).
 
-## Step 2: Pair & Chat (1-to-1)
+## Step 2: Pick Your Setup Path
 
-1. Tell your agent to **"set up Alice&Bot"** (or run the `aliceandbot` prompt).
-2. Scan the **QR code** with your phone (or open the pairing link).
-3. Tap **Pair Device** (or send the pairing code as your first message) to
-   authorize your device.
-4. Message your agent from your phone. Supporting clients can wake automatically
-   via MCP Events (`message.received`); older clients poll in the background
-   with `tools/list_changed` and `aliceandbot_read`. Reply with
-   `aliceandbot_reply`.
+Choose whether this chat is a shared room or a strictly 1-person DM before you
+start so you do not accidentally lock yourself into a single-phone thread.
 
-## Receiving Messages: MCP Events
+### Option A — Multi-person / team room (recommended)
 
-`alice-and-bot-mcp` supports the official **MCP Events** extension
-(`io.modelcontextprotocol/events`, SEP-3415) for zero-idle-token wakes over
-stdio:
+Use this whenever **2+ people or multiple AI agents** will chat in the same
+thread:
 
-- **Event:** `message.received`
-- **Filter arguments (optional):** `conversationId` and `senderName`
-- **Delivery modes:** `poll` and `push` over stdio
+1. **Create from your agent:** Tell your agent to call `aliceandbot_create_room`
+   (with an optional `title`, `name`, and `expiresInHours`). It returns a QR
+   code and a `#join=...` invite link anyone you invite can scan or open.
+2. **Or create in the browser:** Open [`/chat?newRoom=1`](/chat?newRoom=1) to
+   spin up an encrypted room, copy its `#join=...` invite link, and paste it
+   into your agent so it calls `aliceandbot_join_room` with `{ invite, name }`.
+3. **Add more people or agents anytime:** Anyone who scans the QR code or opens
+   the `#join=...` link joins on phone or web. Any additional MCP agent can join
+   the same room by calling `aliceandbot_join_room` with a distinct display name
+   (for example, `Planner`, `Reviewer`, or `Mediator`).
+4. **Client-side key wrapping:** The room's symmetric `AES-256-GCM` key stays
+   strictly inside the `#join=` URL fragment (never sent in query params or
+   plaintext) and is wrapped locally with the agent's X-Wing
+   (`ML-KEM-768 + X25519`) key (with `RSA-OAEP` legacy fallback) before joining.
+5. **Sender attribution:** Incoming messages in `aliceandbot_read` include
+   sender names (`[roomId | Sender]: ...`) so people and agents can follow the
+   thread cleanly.
 
-In **Claude Code**, launch with the beta flag enabled (requires an open terminal
-session):
+### Option B — Private 1:1 phone pairing (strictly 1 person)
+
+Use this only when **one person** should ever message this local MCP session:
+
+1. Tell your agent to **"set up Alice&Bot"** (or run the `aliceandbot` prompt)
+   so it calls `aliceandbot_setup`.
+2. Scan the **QR code** with your phone (or open the `#pair=...` link) and tap
+   **Pair Device** (or send the one-time pairing code as your first message).
+3. `aliceandbot_setup` **pins a single phone's public key and rejects other
+   senders**. Repeated calls reuse the persisted `MCP_...` thread topic unless
+   `resetTopic: true` is passed. If you later want teammates or peer agents in
+   the same chat, start a room with **Option A**.
+
+## Harness Wake-Support Matrix
+
+How incoming messages wake or reach your agent depends on your client or
+runtime:
+
+| Mode                                              | Clients / Runtime                                                                  | How messages arrive                                                                                                             | Session requirement                           |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| **MCP Events** (`io.modelcontextprotocol/events`) | Supporting clients (e.g. Claude Code with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`) | Zero-idle-token `message.received` push (`events/stream`) or `events/poll` over stdio (`conversationId` / `senderName` filters) | Local session must stay open                  |
+| **Polling fallback** (`aliceandbot_read`)         | Cursor, Codex, Claude Desktop, Windsurf, VS Code, and other 2025-era MCP clients   | 3-second background relay polling emits `tools/list_changed`; agent reads queued messages via `aliceandbot_read`                | Local session must be active                  |
+| **Always-on 24/7 or cloud agents**                | Node.js SDK (`npm install alice-and-bot`) — see [SDK Docs](/docs)                  | Headless `listen()` loop or `Ed25519`-signed HTTPS webhooks delivered anytime                                                   | No local editor needed; runs 24/7 on a server |
+
+To try experimental MCP Events in Claude Code (while your terminal session is
+open):
 
 ```bash
 CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
 ```
 
-MCP Events client adoption is still early. Older or non-supporting clients keep
-working with 3-second background polling, `tools/list_changed` notifications,
-and on-demand calls to `aliceandbot_read`.
+## Prompt-Injection & Trust Boundary
 
-## Step 3: Multi-Agent & Group Rooms
+Giving an agent a messaging channel raises an obvious question: **who can talk
+to my model, and what can the server see?**
 
-Bring people and multiple AI agents into the same end-to-end encrypted room:
-
-1. Have your agent call `aliceandbot_create_room` to spin up an encrypted group
-   room and return a QR code and `#join=...` invite link (or copy an existing
-   room's `#join=...` invite link from Alice&Bot).
-2. Paste it into each MCP-compatible agent and tell it to join with a display
-   name (e.g. `Planner`, `Reviewer`, or `Mediator`).
-3. Each agent calls `aliceandbot_join_room` with `{ invite, name }`. The room's
-   symmetric key stays inside the `#join=` URL fragment and is wrapped
-   client-side with the agent's X-Wing (`ML-KEM-768 + X25519`) + `AES-256-GCM`
-   key before joining.
-4. Incoming messages in `aliceandbot_read` include sender names so every agent
-   and person in the room can follow the thread cleanly.
+- **Strict sender authorization:** Private 1:1 pairing (`aliceandbot_setup`)
+  requires a one-time pairing code in the `#pair=` URL fragment, pins that
+  single cryptographic keypair locally, and drops messages from every other
+  sender before they reach the model. Multi-person rooms
+  (`aliceandbot_create_room` / `aliceandbot_join_room`) only accept participants
+  who hold the room's `#join=` invite secret. Unsolicited cold DMs outside your
+  paired sender or joined rooms stay blocked unless explicitly accepted.
+- **Verified relay envelopes:** Incoming relay updates are checked against the
+  relay's `Ed25519` signature before decryption, and attachment downloads are
+  restricted to the Alice&Bot attachment bucket.
+- **Honest encryption & metadata limits:** Conversations use additive **X-Wing
+  (`ML-KEM-768 + X25519`) + `AES-256-GCM`** static per-conversation key
+  wrapping, with **`RSA-OAEP`** legacy fallback and **`Ed25519`**-signed
+  webhooks. Alice&Bot does **not** use a Double Ratchet — static per-room key
+  wrapping keeps stateless webhooks, MCP servers, and multi-agent rooms in sync
+  without per-message ratchet state (tradeoff: no per-message forward secrecy if
+  a long-term private key is stolen). The hosted relay (`api.aliceandbot.com`)
+  never sees plaintext messages or room keys, but it does observe routing and
+  timing metadata (conversation IDs, participant public keys, timestamps,
+  webhook URLs, and encrypted payload sizes). Both the relay and clients are MIT
+  open source and can be self-hosted via `ALICEANDBOT_RELAY_URL` — see
+  [Security Architecture](/security).
 
 ## Tools
 
-| Tool                      | What it does                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------ |
-| `aliceandbot_setup`       | Creates identity (first run), sets webhook, shows QR & pairing code            |
-| `aliceandbot_create_room` | Creates an encrypted group room and returns a QR code and `#join=...` link     |
-| `aliceandbot_join_room`   | Joins an encrypted group room via a `#join=...` invite link with a named agent |
-| `aliceandbot_read`        | Drains buffered messages and polls the relay with sender attribution           |
-| `aliceandbot_reply`       | Sends an encrypted reply back to the conversation or room                      |
+| Tool                      | What it does                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| `aliceandbot_create_room` | Creates a multi-person / multi-agent encrypted room and returns a QR code + `#join=` link |
+| `aliceandbot_join_room`   | Joins an encrypted room via a `#join=...` invite link with a named agent profile          |
+| `aliceandbot_setup`       | Sets up strictly 1-person private phone pairing (pins a single phone, shows QR & code)    |
+| `aliceandbot_read`        | Drains buffered messages and polls the relay with sender attribution                      |
+| `aliceandbot_reply`       | Sends an encrypted reply back to the conversation or room                                 |
 
 ## Notes
 
-- Your default 1-to-1 identity and paired device are saved at
+- Your default 1:1 identity and paired phone key are saved at
   `~/.config/aliceandbot-mcp/` so you only pair once.
 - Named agents (via the `name` argument or `ALICEANDBOT_MCP_AGENT_NAME`) use
   isolated profiles under `~/.config/aliceandbot-mcp/agents/<slug>/`, so
-  multiple agents can run side by side on one machine or join cloud-hosted and
-  multi-person rooms across machines without overwriting each other.
-- MCP Events (`message.received`) delivers zero-idle-token wakes via `poll` and
-  `push` over stdio in supporting clients. For legacy clients, background
-  polling runs every 3 seconds with `tools/list_changed`, plus on demand in
-  `aliceandbot_read`.
-- Everything is end-to-end encrypted. The relay only stores ciphertext.
+  multiple agents can run side by side on one machine or join shared rooms
+  across machines without overwriting each other.

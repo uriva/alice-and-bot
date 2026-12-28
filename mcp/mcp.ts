@@ -1166,9 +1166,8 @@ const handleAliceAndBotPrompt = () => ({
         type: "text" as const,
         text: [
           "Connect this session to Alice&Bot.",
-          "For a 1-to-1 chat, call aliceandbot_setup to get a QR code and pairing code.",
-          "To start a new encrypted group room and get a QR code and #join=... invite link, call aliceandbot_create_room.",
-          "To join an existing encrypted group room, call aliceandbot_join_room with the #join=... invite link and a display name.",
+          "For a multi-person or multi-agent room (recommended whenever 2+ people or multiple agents will chat), call aliceandbot_create_room to get a QR code and #join=... invite link, or call aliceandbot_join_room with an existing #join=... invite link and display name.",
+          "For strictly 1-person private phone pairing (pins a single phone's public key and rejects other senders), call aliceandbot_setup to get a QR code and pairing code.",
           "Read incoming messages with aliceandbot_read and respond with aliceandbot_reply.",
         ].join(" "),
       },
@@ -1189,7 +1188,7 @@ export const createMcpServer = () => {
     "aliceandbot_setup",
     {
       description:
-        "Set up 1-to-1 Alice&Bot messaging. Returns a QR code and link to chat with this session from your phone.",
+        "Set up private 1-person phone pairing with this MCP session (pins a single phone's public key and rejects other senders). Returns a QR code, link, and one-time pairing code. If 2+ people or multiple agents need to join the same room, use aliceandbot_create_room instead.",
       inputSchema: setupInputSchema,
     },
     handleSetupTool,
@@ -1199,7 +1198,7 @@ export const createMcpServer = () => {
     "aliceandbot_create_room",
     {
       description:
-        "Create a new end-to-end encrypted Alice&Bot group room and return a PNG QR code, #join=... invite link, and peer-agent join instructions.",
+        "Create a multi-person and multi-agent end-to-end encrypted Alice&Bot room (recommended whenever 2+ people or multiple agents will chat). Returns a PNG QR code, #join=... invite link, and peer-agent join instructions.",
       inputSchema: createRoomInputSchema,
     },
     handleCreateRoomTool,
