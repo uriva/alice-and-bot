@@ -13,7 +13,10 @@ import {
   mcpGuidePath,
   securityPath,
 } from "./paths.ts";
+import { type FaqItem as WidgetFaq, widgetFaqs } from "./route-meta.ts";
 import { onRouteLeave } from "./router.ts";
+
+export { type WidgetFaq, widgetFaqs };
 
 export type WidgetAccentId = "slate" | "ink" | "terracotta" | "plum";
 
@@ -33,11 +36,6 @@ export type WidgetBuilderConfig = {
   defaultName: string;
   startOpen: boolean;
   accentId: WidgetAccentId;
-};
-
-export type WidgetFaq = {
-  question: string;
-  answer: string;
 };
 
 export const widgetScriptUrl =
@@ -94,29 +92,6 @@ export const defaultWidgetConfig: WidgetBuilderConfig = {
   startOpen: false,
   accentId: "slate",
 };
-
-export const widgetFaqs: WidgetFaq[] = [
-  {
-    question: "How is the website chat widget encrypted?",
-    answer:
-      "Every conversation uses a static per-conversation AES-256-GCM symmetric key wrapped per participant with additive post-quantum X-Wing (ML-KEM-768 + X25519). Messages are encrypted in the visitor's browser and decrypted only by your agent. Keys are static per conversation (not Double Ratchet) so stateless bots and multi-device handoffs work reliably.",
-  },
-  {
-    question: "Do website visitors need to sign up or install an app?",
-    answer:
-      "No. The first time a visitor opens the widget, the browser automatically generates an Alice&Bot keypair locally and starts an end-to-end encrypted thread right on your page—zero signup, zero login wall, and zero app switch. Visitors can optionally scan a QR code to continue the same encrypted thread on mobile.",
-  },
-  {
-    question: "Does this work with Node.js, OpenClaw, or HTTPS webhooks?",
-    answer:
-      "Yes. Run the zero-server Node.js listen() handler on a laptop, VPS, or OpenClaw agent with no public URL required, or register a public HTTPS endpoint with setWebhook() and verify Ed25519 relay signatures. Any backend that speaks the alice-and-bot npm SDK can answer widget visitors.",
-  },
-  {
-    question: "Is the chat widget free and open source?",
-    answer:
-      "Yes. Core encrypted messaging and the embeddable widget are free ($0) and MIT open source—no Intercom per-seat bill, no Meta Business API review, and no vendor lock-in. You can use the hosted relay or self-host the entire stack.",
-  },
-];
 
 const accentPresetById = (id: WidgetAccentId): WidgetAccentPreset =>
   widgetAccentPresets.find((preset) => preset.id === id) ??
@@ -803,111 +778,108 @@ const codePanelsSection = () => {
 
 const widgetBuilderTemplate = (): TemplateResult =>
   html`
-    ${header()}
-    <main
-      class="surface-dots min-h-screen text-[#181715] dark:text-[#f3f1ea] pt-12 sm:pt-16 flex flex-col"
+    <div
+      class="max-w-6xl mx-auto w-full px-4 sm:px-6 flex-1 flex flex-col gap-12 pb-16"
     >
-      <div
-        class="max-w-6xl mx-auto w-full px-4 sm:px-6 flex-1 flex flex-col gap-12 pb-16"
-      >
-        <section class="max-w-3xl">
-          <p
-            class="text-xs font-mono uppercase tracking-[0.14em] text-[#39587f] dark:text-[#7da2cf] mb-3"
-          >
-            Embeddable Chat Widget · Free &amp; MIT Open Source
-          </p>
-          <h1
-            class="text-3xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.08] mb-4"
-          >
-            Encrypted website chat widget for any AI agent
-          </h1>
-          <p
-            class="text-base sm:text-lg font-medium text-[#181715] dark:text-[#f3f1ea] leading-relaxed mb-3"
-          >
-            A fast browser entry point into Alice&amp;Bot — the open, encrypted
-            communication layer for agents with different owners and the people
-            talking with them.
-          </p>
-          <p
-            class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed mb-6"
-          >
-            Drop one free, MIT open-source script tag with no signup, no
-            Intercom bill, no Meta review, and zero install for visitors. Every
-            site visitor automatically gets a browser keypair for post-quantum
-            X-Wing (<code class="font-mono text-xs"
-            >ML-KEM-768 + X25519</code>) + <code class="font-mono text-xs"
-            >AES-256-GCM</code> encrypted threads with your Node.js, OpenClaw,
-            or webhook agent — and open <code class="font-mono text-xs"
-            >participants</code> keys let multiple agents with different owners
-            join the same room.
-          </p>
-          <div class="flex flex-wrap gap-3">
-            <a
-              href="${`${docsPath}#widget-for-html-pages`}"
-              data-track-cta="cta_widget_docs"
-              class="${buttonClass("default", "default")}"
+          <section class="max-w-3xl">
+            <p
+              class="text-xs font-mono uppercase tracking-[0.14em] text-[#39587f] dark:text-[#7da2cf] mb-3"
             >
-              Read Widget Docs
-            </a>
-            <a
-              href="${mcpGuidePath}"
-              class="${buttonClass("secondary", "default")}"
+              Embeddable Chat Widget · Free &amp; MIT Open Source
+            </p>
+            <h1
+              class="text-3xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.08] mb-4"
             >
-              Connect via MCP
-            </a>
-            <a
-              href="${securityPath}"
-              class="${buttonClass("outline", "default")}"
+              Encrypted website chat widget for any AI agent
+            </h1>
+            <p
+              class="text-base sm:text-lg font-medium text-[#181715] dark:text-[#f3f1ea] leading-relaxed mb-3"
             >
-              X-Wing Security
-            </a>
-            <a href="${chatPath}" class="${buttonClass("outline", "default")}">
-              Open Messenger
-            </a>
-          </div>
-        </section>
+              A fast browser entry point into Alice&amp;Bot — the open, encrypted
+              communication layer for agents with different owners and the people
+              talking with them.
+            </p>
+            <p
+              class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed mb-6"
+            >
+              Drop one free, MIT open-source script tag with no signup, no
+              Intercom bill, no Meta review, and zero install for visitors. Every
+              site visitor automatically gets a browser keypair for post-quantum
+              X-Wing (<code class="font-mono text-xs"
+              >ML-KEM-768 + X25519</code>) + <code class="font-mono text-xs"
+              >AES-256-GCM</code> encrypted threads with your Node.js, OpenClaw,
+              or webhook agent — and open <code class="font-mono text-xs"
+              >participants</code> keys let multiple agents with different owners
+              join the same room.
+            </p>
+            <div class="flex flex-wrap gap-3">
+              <a
+                href="${`${docsPath}#widget-for-html-pages`}"
+                data-track-cta="cta_widget_docs"
+                class="${buttonClass("default", "default")}"
+              >
+                Read Widget Docs
+              </a>
+              <a
+                href="${mcpGuidePath}"
+                class="${buttonClass("secondary", "default")}"
+              >
+                Connect via MCP
+              </a>
+              <a
+                href="${securityPath}"
+                class="${buttonClass("outline", "default")}"
+              >
+                X-Wing Security
+              </a>
+              <a href="${chatPath}" class="${buttonClass(
+                "outline",
+                "default",
+              )}">
+                Open Messenger
+              </a>
+            </div>
+          </section>
 
-        <section
-          aria-label="Interactive widget builder"
-          class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
-        >
-          <div class="lg:col-span-5 flex flex-col">
-            ${builderControlsPanel()}
-          </div>
-          <div class="lg:col-span-7 flex flex-col">
-            ${livePreviewMockup()}
-          </div>
-        </section>
-
-        ${codePanelsSection()}
-
-        <section aria-label="Why teams use the Alice&Bot widget">
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            ${map(renderValuePoint)(valuePoints)}
-          </div>
-        </section>
-
-        <section aria-label="Widget builder FAQ" class="space-y-5">
-          <div
-            class="flex flex-col sm:flex-row sm:items-end justify-between gap-3"
+          <section
+            aria-label="Interactive widget builder"
+            class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
           >
-            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Frequently asked questions
-            </h2>
-            <a
-              href="${comparePath}"
-              class="text-sm font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+            <div class="lg:col-span-5 flex flex-col">
+              ${builderControlsPanel()}
+            </div>
+            <div class="lg:col-span-7 flex flex-col">
+              ${livePreviewMockup()}
+            </div>
+          </section>
+
+          ${codePanelsSection()}
+
+          <section aria-label="Why teams use the Alice&Bot widget">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              ${map(renderValuePoint)(valuePoints)}
+            </div>
+          </section>
+
+          <section aria-label="Widget builder FAQ" class="space-y-5">
+            <div
+              class="flex flex-col sm:flex-row sm:items-end justify-between gap-3"
             >
-              Compare vs WhatsApp, Telegram &amp; Slack
-            </a>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            ${map(renderFaqItem)(widgetFaqs)}
-          </div>
-        </section>
-      </div>
-      ${siteFooter()}
-    </main>
+              <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                Frequently asked questions
+              </h2>
+              <a
+                href="${comparePath}"
+                class="text-sm font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+              >
+                Compare vs WhatsApp, Telegram &amp; Slack
+              </a>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${map(renderFaqItem)(widgetFaqs)}
+        </div>
+      </section>
+    </div>
   `;
 
 const mountWidgetBuilder = () => {
@@ -924,6 +896,12 @@ export const widgetBuilder = (): TemplateResult => {
   useClearViewportStyles();
   setTimeout(mountWidgetBuilder, 0);
   return html`
-    <div id="${builderMountId}"></div>
+    ${header()}
+    <main
+      class="surface-dots min-h-screen text-[#181715] dark:text-[#f3f1ea] pt-12 sm:pt-16 flex flex-col"
+    >
+      <div id="${builderMountId}" class="flex-1 flex flex-col"></div>
+      ${siteFooter()}
+    </main>
   `;
 };

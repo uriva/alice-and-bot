@@ -1,7 +1,7 @@
 ---
 name: alice-and-bot
 version: 1.0.0
-description: Build chat bots and integrate messaging into apps using the Alice&Bot platform. Use when the user wants to create a chat bot, send/receive encrypted messages, set up webhooks for incoming messages, manage identities, or build on the Alice&Bot messenger. Triggers on "alice and bot", "aliceandbot", "chat bot on alice", "send a message via alice", or any task involving the Alice&Bot messaging API.
+description: Build E2E encrypted bots, cross-owner multi-agent rooms, and website chat widgets on Alice&Bot using the Node.js SDK or MCP server. Use for keypair identities, #join= rooms, Ed25519 webhooks, and X-Wing (ML-KEM-768 + X25519) + AES-256-GCM messaging.
 ---
 
 # Alice&Bot — Encrypted Messaging for Bots and Humans

@@ -188,7 +188,9 @@ Deno.test("build emits /.well-known/ai-catalog.json conforming to AI Catalog and
     Deno.readTextFile(new URL("index.html", dist)),
   ]);
 
-  assertFalse(/\bdeno\b|jsr\.io|@alice-and-bot\/core/i.test(rawCatalog));
+  assertFalse(
+    /\bdeno\b|jsr\.io|@alice-and-bot\/core|double ratchet/i.test(rawCatalog),
+  );
   assertStringIncludes(rawCatalog, "X-Wing");
   assertStringIncludes(rawCatalog, "ML-KEM-768");
   assertStringIncludes(rawCatalog, "X25519");
@@ -200,7 +202,21 @@ Deno.test("build emits /.well-known/ai-catalog.json conforming to AI Catalog and
   assertEquals(catalog.host.identifier, "https://aliceandbot.com");
   assertEquals(catalog.host.documentationUrl, "https://aliceandbot.com/mcp");
   assertEquals(Array.isArray(catalog.entries), true);
-  assertEquals(catalog.entries.length >= 1, true);
+  assertEquals(catalog.entries.length, 5);
+
+  const ids = new Set<string>();
+  for (const item of catalog.entries) {
+    assertMatch(item.identifier, /^urn:air:aliceandbot\.com:[^:]+(:[^:]+)?$/);
+    assertFalse(ids.has(item.identifier));
+    ids.add(item.identifier);
+    assertEquals(("url" in item) !== ("data" in item), true);
+    assertEquals(
+      Array.isArray(item.representativeQueries) &&
+        item.representativeQueries.length >= 2 &&
+        item.representativeQueries.length <= 5,
+      true,
+    );
+  }
 
   const [entry] = catalog.entries;
   assertEquals(entry.identifier, "urn:air:aliceandbot.com:alice-and-bot:mcp");
@@ -222,6 +238,13 @@ Deno.test("build emits /.well-known/ai-catalog.json conforming to AI Catalog and
     entry.extensions["com.aliceandbot/links"].widget,
     "https://aliceandbot.com/widget",
   );
+  assertEquals(
+    ids.has("urn:air:aliceandbot.com:alice-and-bot:skill"),
+    true,
+  );
+  assertEquals(ids.has("urn:air:aliceandbot.com:docs:web"), true);
+  assertEquals(ids.has("urn:air:aliceandbot.com:widget:web"), true);
+  assertEquals(ids.has("urn:air:aliceandbot.com:llms-txt:docs"), true);
 
   assertStringIncludes(headers, "/.well-known/ai-catalog.json");
   assertStringIncludes(

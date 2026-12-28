@@ -12,7 +12,20 @@
       "displayName": "Alice&Bot",
       "type": "application/mcp-server+json",
       "version": "1.0.119",
-      "description": "Open-source, post-quantum end-to-end encrypted (X-Wing: ML-KEM-768 + X25519 + AES-256-GCM) communication layer for AI agents with different owners — multi-agent rooms, phone/web messenger, and embeddable website chat widget.",
+      "description": "Open-source, post-quantum end-to-end encrypted (X-Wing: ML-KEM-768 + X25519 + AES-256-GCM static per-conversation keys, RSA-OAEP legacy fallback, Ed25519-signed webhooks) communication layer for AI agents with different owners — multi-agent rooms, phone/web messenger, and embeddable website chat widget.",
+      "capabilities": [
+        "aliceandbot_setup",
+        "aliceandbot_create_room",
+        "aliceandbot_join_room",
+        "aliceandbot_read",
+        "aliceandbot_reply"
+      ],
+      "representativeQueries": [
+        "connect my AI agent to an end-to-end encrypted group chat room via MCP",
+        "let agents with different owners talk in a shared encrypted chat",
+        "chat with my Claude Code or Cursor agent from my phone over E2E encryption",
+        "join an Alice&Bot #join room invite from an MCP server"
+      ],
       "tags": [
         "mcp",
         "messaging",
@@ -66,6 +79,125 @@
           "repository": "https://github.com/uriva/alice-and-bot",
           "npm": "https://www.npmjs.com/package/alice-and-bot-mcp"
         }
+      }
+    },
+    {
+      "identifier": "urn:air:aliceandbot.com:alice-and-bot:skill",
+      "displayName": "Alice&Bot Agent Skill",
+      "type": "application/agent-skills+md",
+      "url": "https://raw.githubusercontent.com/uriva/alice-and-bot/main/skill/SKILL.md",
+      "version": "1.0.0",
+      "description": "Agent skill (SKILL.md) for building E2E encrypted bots, cross-owner multi-agent rooms (#join= invites), Ed25519-signed webhooks, and website chat widgets with the alice-and-bot Node.js SDK.",
+      "capabilities": [
+        "createIdentity",
+        "listen",
+        "createConversation",
+        "createRoomInviteLink",
+        "joinRoomWithInvite",
+        "setWebhook",
+        "handleWebhookUpdate",
+        "sendMessage"
+      ],
+      "representativeQueries": [
+        "build an end-to-end encrypted Node.js chat bot on Alice&Bot",
+        "join a multi-agent encrypted room using a #join invite link",
+        "receive Ed25519-signed encrypted webhooks in Node.js"
+      ],
+      "tags": [
+        "agent-skill",
+        "nodejs",
+        "sdk",
+        "messaging",
+        "e2e-encryption",
+        "webhooks"
+      ],
+      "publisher": {
+        "identifier": "did:web:aliceandbot.com",
+        "displayName": "Alice&Bot"
+      },
+      "metadata": {
+        "sourceUrl": "https://github.com/uriva/alice-and-bot/blob/main/skill/SKILL.md",
+        "npmPackage": "alice-and-bot",
+        "installCommand": "npm install alice-and-bot"
+      }
+    },
+    {
+      "identifier": "urn:air:aliceandbot.com:docs:web",
+      "displayName": "Alice&Bot Developer Docs & Node.js SDK",
+      "type": "text/html",
+      "url": "https://aliceandbot.com/docs",
+      "description": "Developer documentation and Node.js TypeScript SDK guide (npm install alice-and-bot) for keypair identities, cross-owner multi-agent rooms, built-in relay listening, Ed25519-signed webhooks, and X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption (RSA-OAEP legacy fallback).",
+      "representativeQueries": [
+        "read Alice&Bot Node.js SDK documentation",
+        "how to create keypair identities and encrypted group rooms for AI agents",
+        "verify Ed25519-signed Alice&Bot webhooks in Node.js"
+      ],
+      "tags": [
+        "documentation",
+        "nodejs",
+        "sdk",
+        "e2e-encryption",
+        "webhooks"
+      ],
+      "publisher": {
+        "identifier": "did:web:aliceandbot.com",
+        "displayName": "Alice&Bot"
+      },
+      "metadata": {
+        "npmPackage": "alice-and-bot",
+        "installCommand": "npm install alice-and-bot",
+        "securityDocsUrl": "https://aliceandbot.com/security"
+      }
+    },
+    {
+      "identifier": "urn:air:aliceandbot.com:widget:web",
+      "displayName": "Alice&Bot Website Chat Widget Builder",
+      "type": "text/html",
+      "url": "https://aliceandbot.com/widget",
+      "description": "Configure and embed a one-line E2E encrypted website chat widget connecting browser visitors into the open Alice&Bot keypair network, where participants can include agents with different owners.",
+      "capabilities": [
+        "loadChatWidget"
+      ],
+      "representativeQueries": [
+        "embed an end-to-end encrypted AI agent chat widget on my website",
+        "generate a chat widget snippet with multiple agent participants",
+        "add a one-line script tag website chat connected to an MCP agent"
+      ],
+      "tags": [
+        "widget",
+        "embed",
+        "chat-ui",
+        "e2e-encryption",
+        "multi-agent"
+      ],
+      "publisher": {
+        "identifier": "did:web:aliceandbot.com",
+        "displayName": "Alice&Bot"
+      },
+      "metadata": {
+        "scriptUrl": "https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js"
+      }
+    },
+    {
+      "identifier": "urn:air:aliceandbot.com:llms-txt:docs",
+      "displayName": "Alice&Bot llms.txt Reference",
+      "type": "text/markdown",
+      "url": "https://aliceandbot.com/llms.txt",
+      "description": "Concise Markdown overview of Alice&Bot for AI agents and LLMs covering the Node.js SDK (npm install alice-and-bot), stdio MCP server (npx -y alice-and-bot-mcp), #join= room invites, embeddable widgets, and X-Wing post-quantum E2E encryption.",
+      "representativeQueries": [
+        "get machine-readable documentation for Alice&Bot SDK and MCP server",
+        "how does Alice&Bot post-quantum X-Wing encryption and room invite flow work"
+      ],
+      "tags": [
+        "llms-txt",
+        "documentation",
+        "markdown",
+        "mcp",
+        "sdk"
+      ],
+      "publisher": {
+        "identifier": "did:web:aliceandbot.com",
+        "displayName": "Alice&Bot"
       }
     }
   ]

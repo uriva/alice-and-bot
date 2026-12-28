@@ -1,6 +1,9 @@
 import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
 import { resolveCtaClick } from "./src/cta-tracking.ts";
-import { routeMetaByPath } from "./src/route-meta.ts";
+import {
+  routeMetaByPath,
+  widgetFaqs as routeWidgetFaqs,
+} from "./src/route-meta.ts";
 import {
   buildNodeAgentSnippet,
   buildWidgetEmbedSnippet,
@@ -163,6 +166,15 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
 
   assertEquals(widgetAccentPresets.length >= 3, true);
   assertEquals(widgetFaqs.length >= 4, true);
+  assertEquals(widgetFaqs, routeWidgetFaqs);
+  const faqText = widgetFaqs.map((f) => `${f.question} ${f.answer}`).join(" ");
+  assertStringIncludes(faqText, "ML-KEM-768 + X25519");
+  assertStringIncludes(faqText, "AES-256-GCM");
+  assertStringIncludes(faqText, "RSA-OAEP");
+  assertStringIncludes(faqText, "not Double Ratchet");
+  assertStringIncludes(faqText, "Ed25519");
+  assertStringIncludes(faqText, "agents with different owners");
+  assertStringIncludes(landingTs, "agents with different owners");
 
   assertFalse(forbiddenRuntimePattern.test(widgetBuilderTs));
   assertFalse(forbiddenRuntimePattern.test(docsMd));
