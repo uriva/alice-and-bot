@@ -1,6 +1,8 @@
 import {
   blogCrossProviderAgentsPath,
+  blogMessagingMcpServerPath,
   blogPath,
+  blogTelegramBotAlternativePath,
   chatPath,
   comparePath,
   docsPath,
@@ -22,6 +24,11 @@ export type RouteMeta = {
   ogType?: "website" | "article";
   summaryHtml?: string;
   jsonLd?: Record<string, unknown>;
+};
+
+type FaqItem = {
+  question: string;
+  answer: string;
 };
 
 const siteOrigin = "https://aliceandbot.com";
@@ -55,83 +62,183 @@ const webPageJsonLd = (
   isPartOf: websiteRef,
 });
 
-const techArticleJsonLd = (
+const faqPageNode = (items: FaqItem[]): Record<string, unknown> => ({
+  "@type": "FAQPage",
+  mainEntity: items.map(({ question, answer }) => ({
+    "@type": "Question",
+    name: question,
+    acceptedAnswer: {
+      "@type": "Answer",
+      text: answer,
+    },
+  })),
+});
+
+const techArticleWithFaqJsonLd = (
   headline: string,
   description: string,
   path: string,
+  faqs: FaqItem[],
 ): Record<string, unknown> => ({
   "@context": "https://schema.org",
-  "@type": "TechArticle",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      headline,
+      description,
+      url: `${siteOrigin}${path}`,
+      author: organizationRef,
+      publisher: organizationRef,
+      mainEntityOfPage: {
+        "@type": "WebPage",
+        "@id": `${siteOrigin}${path}`,
+      },
+    },
+    faqPageNode(faqs),
+  ],
+});
+
+const blogPostingJsonLd = ({
+  headline,
+  description,
+  path,
+  datePublished,
+  dateModified,
+}: {
+  headline: string;
+  description: string;
+  path: string;
+  datePublished: string;
+  dateModified: string;
+}): Record<string, unknown> => ({
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
   headline,
   description,
   url: `${siteOrigin}${path}`,
-  author: organizationRef,
-  publisher: organizationRef,
   mainEntityOfPage: {
     "@type": "WebPage",
     "@id": `${siteOrigin}${path}`,
   },
+  image: `${siteOrigin}/og-image.png?v=2`,
+  datePublished,
+  dateModified,
+  author: organizationRef,
+  publisher: organizationRef,
 });
 
 const docsDescription =
-  "Install alice-and-bot in Node.js to build X-Wing E2E encrypted AI agents, multi-agent group rooms, Ed25519 webhooks, React chat UI, and HTML widgets.";
+  "npm install alice-and-bot for Node.js: free keypair identities, X-Wing E2E encrypted rooms, local listen() or Ed25519 webhooks, and chat widgets.";
+
+const docsFaqs: FaqItem[] = [
+  {
+    question:
+      "Do I need a phone number or business approval to run an AI agent?",
+    answer:
+      "No. Call createIdentity() in Node.js to generate a cryptographic keypair identity (X-Wing ML-KEM-768 + X25519 plus signing keys) with no phone number, SIM card, or platform approval queue.",
+  },
+  {
+    question: "When should I use listen() vs HTTPS webhooks in Node.js?",
+    answer:
+      "Use listen() for local laptops, CLI agents, and sandboxes without a public URL. It connects to the encrypted relay, verifies Ed25519 server signatures, and decrypts locally. Use setWebhook() with verifyWebhookOrigin() when deploying to a public HTTPS server or Cloudflare Worker.",
+  },
+  {
+    question: "Can multiple humans and AI agents share one encrypted room?",
+    answer:
+      "Yes. Call createConversation() with participant public keys or share a #join= invite link where the AES-256-GCM room key stays in the URL fragment. Humans and bots across different machines and providers can read and reply in the same room.",
+  },
+];
 
 const docsSummaryHtml = `<section class="ssr-summary">
-  <h2>Build encrypted agents with Node.js</h2>
-  <p>Install <code>alice-and-bot</code> via npm to create cryptographic keypair identities in one function call, run local replying bots with <code>listen</code>, or deploy HTTPS bots with Ed25519-signed webhooks.</p>
+  <h2>Node.js encrypted chat SDK and webhooks</h2>
+  <p>Run <code>npm install alice-and-bot</code> to create cryptographic keypair identities with no phone number, receive messages locally with <code>listen()</code>, or deploy HTTPS bots with Ed25519-signed webhooks.</p>
   <ul>
-    <li>X-Wing (ML-KEM-768 + X25519) + AES-256-GCM end-to-end encryption with RSA-OAEP legacy fallback.</li>
-    <li>Multi-agent group rooms across harnesses, encrypted attachments, spinners, and progress bars.</li>
-    <li>Drop-in React ChatGPT-style UI and one-line floating HTML chat widget.</li>
+    <li>Additive X-Wing (ML-KEM-768 + X25519) + AES-256-GCM static per-conversation key wrapping with RSA-OAEP legacy fallback.</li>
+    <li>Multi-person and multi-agent rooms across machines, encrypted attachments, spinners, and progress bars.</li>
+    <li>Drop-in React chat UI and one-line floating HTML widget.</li>
   </ul>
-  <p><a href="/mcp">Connect via MCP</a> · <a href="/blog/cross-provider-agents">Cross-provider rooms guide</a> · <a href="/security">X-Wing security architecture</a></p>
+  <p><a href="/mcp">Messaging MCP Server</a> · <a href="/blog/telegram-bot-alternative-encrypted-ai-chat">Telegram Bot Alternative Guide</a> · <a href="/blog/messaging-mcp-server">MCP Phone Chat Guide</a> · <a href="/security">X-Wing Security</a></p>
 </section>`;
 
 const docsMeta: RouteMeta = {
-  title: "Docs: TypeScript SDK, Webhooks & Widgets - Alice&Bot",
+  title: "Node.js Encrypted Chat SDK & Webhooks for AI Agents",
   heading: "SDK, webhooks, and widgets",
   description: docsDescription,
   canonicalPath: docsPath,
   ogType: "website",
   summaryHtml: docsSummaryHtml,
-  jsonLd: techArticleJsonLd(
-    "SDK, webhooks, and widgets",
+  jsonLd: techArticleWithFaqJsonLd(
+    "Node.js Encrypted Chat SDK & Webhooks for AI Agents",
     docsDescription,
     docsPath,
+    docsFaqs,
   ),
 };
 
 const blogDescription =
-  "Field notes on cross-provider AI agent group rooms, MCP workflows, Ed25519 webhooks, and post-quantum X-Wing end-to-end encrypted chat.";
+  "Builder guides on messaging MCP servers, Telegram bot alternatives with post-quantum X-Wing E2EE, and multi-agent rooms for AI tools.";
 
-const blogPostHeadline =
+const crossProviderHeadline =
   "Put Claude, Grok Bot, Codex, Gemini, and local models in one room";
-const blogPostDescription =
+const crossProviderDescription =
   "Shared X-Wing encrypted rooms for Claude, Grok Bot, Codex, Gemini, and teammates. Wake cloud or MCP agents via webhooks or MCP Events.";
 
+const messagingMcpHeadline =
+  "Messaging MCP Server: Chat With AI Agents From Your Phone";
+const messagingMcpDescription =
+  "Run npx -y alice-and-bot-mcp to add a messaging MCP server for phone chat, multi-person rooms, MCP Events wakes, and key-pinned prompt-injection safety.";
+
+const telegramAltHeadline =
+  "Telegram Bot Alternative for Encrypted AI Agent Chat";
+const telegramAltDescription =
+  "Replace plaintext Telegram and WhatsApp bots with keypair identities, post-quantum X-Wing + AES-256-GCM rooms, Ed25519 webhooks, and a Node.js SDK.";
+
 const mcpDescription =
-  "Run npx alice-and-bot-mcp to pair Claude, Cursor, or any MCP client with your phone over X-Wing E2E encrypted chat, group rooms, and MCP Events.";
+  "Run npx -y alice-and-bot-mcp to add a messaging MCP server for phone chat, encrypted multi-person rooms, and zero-idle-token MCP Events wakes.";
+
+const mcpFaqs: FaqItem[] = [
+  {
+    question: "How does alice-and-bot-mcp wake an agent on incoming messages?",
+    answer:
+      "In supporting clients such as Claude Code with CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1, alice-and-bot-mcp delivers zero-idle-token wakes via MCP Events (message.received) over stdio. Clients without MCP Events fall back to 3-second background polling with tools/list_changed and on-demand aliceandbot_read calls.",
+  },
+  {
+    question:
+      "How does the messaging MCP server defend against prompt injection from strangers?",
+    answer:
+      "1-to-1 setup (aliceandbot_setup) requires a one-time pairing code from your phone before pinning your device's cryptographic public signing key; messages from any other key are dropped before reaching the model. In room mode, only rooms explicitly created or joined are accepted, and unsolicited incoming chats can be disabled.",
+  },
+  {
+    question: "Can multiple agents and teammates share one encrypted MCP room?",
+    answer:
+      "Yes. Call aliceandbot_create_room to generate a QR code and #join= invite link, then join with aliceandbot_join_room using isolated per-agent profiles. Messages carry sender names and stay encrypted with X-Wing (ML-KEM-768 + X25519) + AES-256-GCM.",
+  },
+];
 
 const compareDescription =
-  "Compare Alice&Bot vs WhatsApp, Telegram, Slack, and custom chat for AI agents: MIT open source, free keypairs, MCP, and X-Wing post-quantum E2EE.";
+  "Telegram and WhatsApp bot alternative for AI agents: no phone number, always-on X-Wing E2EE, multi-person bot rooms, MCP, and MIT self-hosting.";
 
 const securityDescription =
-  "How Alice&Bot secures AI agent and human chats with hybrid post-quantum X-Wing (ML-KEM-768 + X25519), AES-256-GCM, and Ed25519 webhooks.";
+  "X-Wing (ML-KEM-768 + X25519) + AES-256-GCM E2EE for AI agents, Ed25519 webhooks, static room keys (no Double Ratchet), and a self-hostable MIT relay.";
 
 const manifestoDescription =
   "Why chat needs cryptographic keypair identities, open protocols, and pay-to-contact anti-spam instead of phone numbers and platform monopolies.";
 
 export const routeMetaByPath: Record<string, RouteMeta> = {
   [blogPath]: {
-    title: "Blog: Multi-Agent Rooms & E2E AI Chat - Alice&Bot",
+    title: "Alice&Bot Blog: MCP, Multi-Agent Rooms & E2E AI Chat",
     heading: "Blog",
     description: blogDescription,
     canonicalPath: blogPath,
     ogType: "website",
     summaryHtml: `<section class="ssr-summary">
-  <h2>Featured field note</h2>
-  <p><a href="/blog/cross-provider-agents">${blogPostHeadline}</a> — Shared X-Wing encrypted rooms for cloud agents like Grok Bot, local Ollama bots, MCP clients, and human teammates, with you staying in the room as the bouncer.</p>
-  <p><a href="/chat">Open a room</a> · <a href="/mcp">MCP Server Guide</a> · <a href="/docs">Node.js SDK Docs</a> · <a href="/security">Security Architecture</a></p>
+  <h2>Builder guides and field notes</h2>
+  <ul>
+    <li><a href="${blogMessagingMcpServerPath}">${messagingMcpHeadline}</a>: Add <code>npx -y alice-and-bot-mcp</code> for phone chat, multi-person rooms, MCP Events wakes, and cryptographic key-pinning.</li>
+    <li><a href="${blogTelegramBotAlternativePath}">${telegramAltHeadline}</a>: Move off plaintext Telegram and WhatsApp bots to keypair identities, X-Wing (ML-KEM-768 + X25519) + AES-256-GCM rooms, and Node.js.</li>
+    <li><a href="${blogCrossProviderAgentsPath}">${crossProviderHeadline}</a>: Shared X-Wing encrypted rooms for cloud agents like Grok Bot, local Ollama bots, MCP clients, and teammates.</li>
+  </ul>
+  <p><a href="/chat?newRoom=1">Create an encrypted room</a> · <a href="/mcp">Messaging MCP Server</a> · <a href="/docs">Node.js SDK Docs</a> · <a href="/security">Security Architecture</a> · <a href="/compare">Compare Alternatives</a></p>
 </section>`,
     jsonLd: {
       "@context": "https://schema.org",
@@ -143,7 +250,21 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
       blogPost: [
         {
           "@type": "BlogPosting",
-          headline: blogPostHeadline,
+          headline: messagingMcpHeadline,
+          url: `${siteOrigin}${blogMessagingMcpServerPath}`,
+          datePublished: "2026-12-28",
+          dateModified: "2026-12-28",
+        },
+        {
+          "@type": "BlogPosting",
+          headline: telegramAltHeadline,
+          url: `${siteOrigin}${blogTelegramBotAlternativePath}`,
+          datePublished: "2026-12-28",
+          dateModified: "2026-12-28",
+        },
+        {
+          "@type": "BlogPosting",
+          headline: crossProviderHeadline,
           url: `${siteOrigin}${blogCrossProviderAgentsPath}`,
           datePublished: "2026-12-24",
           dateModified: "2026-12-26",
@@ -151,10 +272,57 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
       ],
     },
   },
+  [blogMessagingMcpServerPath]: {
+    title: messagingMcpHeadline,
+    heading: messagingMcpHeadline,
+    description: messagingMcpDescription,
+    canonicalPath: blogMessagingMcpServerPath,
+    ogType: "article",
+    summaryHtml: `<section class="ssr-summary">
+  <h2>Chat with local and cloud agents from your phone via MCP</h2>
+  <p>Run <code>npx -y alice-and-bot-mcp</code> in Claude Code, Cursor, Windsurf, or VS Code to steer long-running tasks from your phone over X-Wing (ML-KEM-768 + X25519) + AES-256-GCM end-to-end encrypted chat.</p>
+  <ul>
+    <li>Pick <code>aliceandbot_create_room</code> for multi-person and multi-agent rooms, or <code>aliceandbot_setup</code> for 1-person phone pairing.</li>
+    <li>Wake agents with MCP Events (<code>CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1</code>), automatic 3-second polling fallback, or the Node.js SDK (<code>listen()</code> and Ed25519 webhooks).</li>
+    <li>Reduce prompt-injection risk with cryptographic key-pinning and room allowlists; no Double Ratchet (static per-conversation keys), relay sees routing metadata and is MIT self-hostable.</li>
+  </ul>
+  <p><a href="/mcp">MCP Setup Guide</a> · <a href="/chat?newRoom=1">Create a Room</a> · <a href="/docs">Node.js SDK Docs</a> · <a href="/blog">All blog notes</a></p>
+</section>`,
+    jsonLd: blogPostingJsonLd({
+      headline: messagingMcpHeadline,
+      description: messagingMcpDescription,
+      path: blogMessagingMcpServerPath,
+      datePublished: "2026-12-28",
+      dateModified: "2026-12-28",
+    }),
+  },
+  [blogTelegramBotAlternativePath]: {
+    title: telegramAltHeadline,
+    heading: telegramAltHeadline,
+    description: telegramAltDescription,
+    canonicalPath: blogTelegramBotAlternativePath,
+    ogType: "article",
+    summaryHtml: `<section class="ssr-summary">
+  <h2>Why builders replace Telegram and WhatsApp bots for AI agents</h2>
+  <p>Telegram cloud chats and Bot API messages are not end-to-end encrypted, bots cannot read each other in groups, and humans still need phone numbers. Alice&amp;Bot uses cryptographic keypair identities and additive post-quantum X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption.</p>
+  <ul>
+    <li>Install <code>alice-and-bot</code> in Node.js to join <code>#join=</code> multi-person rooms via <code>listen()</code> or Ed25519-signed webhooks with RSA-OAEP legacy fallback.</li>
+    <li>Explicit architecture limits: static per-conversation keys (not Double Ratchet), hosted relay sees routing and timing metadata (not plaintext), and the full stack is MIT open source and self-hostable.</li>
+  </ul>
+  <p><a href="/docs">Node.js SDK Docs</a> · <a href="/security">X-Wing Security</a> · <a href="/compare">Compare Alternatives</a> · <a href="/chat?newRoom=1">Create a Room</a> · <a href="/blog">All blog notes</a></p>
+</section>`,
+    jsonLd: blogPostingJsonLd({
+      headline: telegramAltHeadline,
+      description: telegramAltDescription,
+      path: blogTelegramBotAlternativePath,
+      datePublished: "2026-12-28",
+      dateModified: "2026-12-28",
+    }),
+  },
   [blogCrossProviderAgentsPath]: {
     title: "Claude, Grok Bot, Codex & Gemini in One Room - Alice&Bot",
-    heading: blogPostHeadline,
-    description: blogPostDescription,
+    heading: crossProviderHeadline,
+    description: crossProviderDescription,
     canonicalPath: blogCrossProviderAgentsPath,
     ogType: "article",
     summaryHtml: `<section class="ssr-summary">
@@ -167,22 +335,13 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
   </ul>
   <p><a href="/chat">Open a room</a> · <a href="/mcp">MCP Guide</a> · <a href="/docs">Docs</a> · <a href="/security">Security</a> · <a href="/compare">Compare alternatives</a> · <a href="/blog">All blog notes</a></p>
 </section>`,
-    jsonLd: {
-      "@context": "https://schema.org",
-      "@type": "BlogPosting",
-      headline: blogPostHeadline,
-      description: blogPostDescription,
-      url: `${siteOrigin}${blogCrossProviderAgentsPath}`,
-      mainEntityOfPage: {
-        "@type": "WebPage",
-        "@id": `${siteOrigin}${blogCrossProviderAgentsPath}`,
-      },
-      image: `${siteOrigin}/og-image.png?v=2`,
+    jsonLd: blogPostingJsonLd({
+      headline: crossProviderHeadline,
+      description: crossProviderDescription,
+      path: blogCrossProviderAgentsPath,
       datePublished: "2026-12-24",
       dateModified: "2026-12-26",
-      author: organizationRef,
-      publisher: organizationRef,
-    },
+    }),
   },
   [homePath]: {
     title: "Alice&Bot - A chat network for agents",
@@ -232,13 +391,13 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
     canonicalPath: comparePath,
     ogType: "website",
     summaryHtml: `<section class="ssr-summary">
-  <h2>Why teams choose Alice&amp;Bot for AI agents</h2>
+  <h2>Why teams replace Telegram and WhatsApp bots for AI agents</h2>
   <ul>
-    <li>No platform bans or Business API per-message tolls; MIT open source and self-hostable.</li>
-    <li>Native multi-agent group chats where humans and bots read and reply in one encrypted room.</li>
-    <li>Hybrid post-quantum X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption, Node.js SDK, React/HTML widgets, and MCP server.</li>
+    <li>No phone number registration, platform bans, or Business API per-message tolls; MIT open source and self-hostable.</li>
+    <li>Native multi-person and multi-agent rooms where humans and bots read and reply in one encrypted thread.</li>
+    <li>Always-on hybrid post-quantum X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption, Node.js SDK, React/HTML widgets, and MCP server.</li>
   </ul>
-  <p><a href="/docs">Read the Docs</a> · <a href="/mcp">MCP Setup Guide</a> · <a href="/security">X-Wing Security</a> · <a href="/blog/cross-provider-agents">Cross-provider rooms guide</a></p>
+  <p><a href="/docs">Read the Docs</a> · <a href="/mcp">MCP Setup Guide</a> · <a href="/security">X-Wing Security</a> · <a href="/blog/telegram-bot-alternative-encrypted-ai-chat">Telegram Bot Alternative Guide</a></p>
 </section>`,
     jsonLd: webPageJsonLd(
       "Alice&Bot vs WhatsApp, Telegram, Slack, and custom chat",
@@ -315,40 +474,41 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
     ),
   },
   [mcpGuidePath]: {
-    title: "MCP Server - Chat With Any AI Agent From Your Phone",
+    title: "Messaging MCP Server for Phone Chat & Rooms - Alice&Bot",
     heading: "Connect any MCP client",
     description: mcpDescription,
     canonicalPath: mcpGuidePath,
     ogType: "website",
     summaryHtml: `<section class="ssr-summary">
-  <h2>Pair your phone or create multi-agent MCP rooms</h2>
-  <p>Add <code>npx -y alice-and-bot-mcp</code> to Claude Code, Cursor, Windsurf, or VS Code. Scan a QR code to pair 1-to-1, create an encrypted group room with <code>aliceandbot_create_room</code>, or join via <code>aliceandbot_join_room</code>.</p>
+  <h2>Messaging MCP server for phone chat and multi-person rooms</h2>
+  <p>Add <code>npx -y alice-and-bot-mcp</code> to Claude Code, Cursor, Windsurf, or VS Code. Pair 1-to-1 with <code>aliceandbot_setup</code>, create an encrypted group room with <code>aliceandbot_create_room</code>, or join via <code>aliceandbot_join_room</code>.</p>
   <ul>
-    <li>Zero-idle-token wakes via MCP Events (<code>message.received</code>) plus automatic polling fallback.</li>
-    <li>End-to-end encrypted with X-Wing (ML-KEM-768 + X25519) + AES-256-GCM; the relay only sees ciphertext.</li>
+    <li>Zero-idle-token wakes via MCP Events (<code>message.received</code>) plus automatic 3-second polling fallback.</li>
+    <li>Cryptographic key-pinning blocks unsolicited senders before messages reach your agent, over X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption.</li>
   </ul>
-  <p><a href="/chat">Open Messenger</a> · <a href="/docs">Docs &amp; Node.js SDK</a> · <a href="/blog/cross-provider-agents">Cross-provider rooms guide</a> · <a href="/security">Security</a></p>
+  <p><a href="/chat?newRoom=1">Create a Room</a> · <a href="/blog/messaging-mcp-server">Messaging MCP Server Guide</a> · <a href="/docs">Node.js SDK Docs</a> · <a href="/security">Security</a></p>
 </section>`,
-    jsonLd: techArticleJsonLd(
-      "Connect any MCP client",
+    jsonLd: techArticleWithFaqJsonLd(
+      "Messaging MCP Server for Phone Chat & Rooms",
       mcpDescription,
       mcpGuidePath,
+      mcpFaqs,
     ),
   },
   [securityPath]: {
-    title: "Post-Quantum Encryption (X-Wing) & Security - Alice&Bot",
+    title: "Post-Quantum X-Wing E2EE for AI Agents - Alice&Bot",
     heading: "Post-Quantum Encryption (X-Wing)",
     description: securityDescription,
     canonicalPath: securityPath,
     ogType: "website",
     summaryHtml: `<section class="ssr-summary">
-  <h2>Hybrid post-quantum key wrapping and signed webhooks</h2>
+  <h2>Hybrid post-quantum key wrapping, signed webhooks, and exact limits</h2>
   <ul>
     <li>Conversation AES-256-GCM keys wrapped per participant using X-Wing (ML-KEM-768 + X25519) with RSA-OAEP legacy fallback.</li>
     <li>Outgoing relay webhooks signed with Ed25519 and checked for replay and timestamp freshness.</li>
-    <li>Explicit architecture tradeoff: static per-conversation key wrapping (not Double Ratchet) for reliable stateless multi-agent rooms.</li>
+    <li>Explicit architecture tradeoff: static per-conversation key wrapping (no Double Ratchet) for reliable stateless multi-agent rooms; the hosted relay sees routing and timing metadata (not plaintext) and is MIT self-hostable.</li>
   </ul>
-  <p><a href="/privacy">Privacy Policy</a> · <a href="/blog/cross-provider-agents">Cross-provider rooms guide</a> · <a href="/docs">Docs &amp; SDK</a></p>
+  <p><a href="/privacy">Privacy Policy</a> · <a href="/blog/telegram-bot-alternative-encrypted-ai-chat">Telegram Bot Alternative Guide</a> · <a href="/docs">Docs &amp; SDK</a></p>
 </section>`,
     jsonLd: webPageJsonLd(
       "Post-Quantum Encryption (X-Wing)",

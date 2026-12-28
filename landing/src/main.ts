@@ -11,7 +11,9 @@ import { initRouter } from "./router.ts";
 import { initPwaInstall } from "./pwaInstall.ts";
 import {
   blogCrossProviderAgentsPath,
+  blogMessagingMcpServerPath,
   blogPath,
+  blogTelegramBotAlternativePath,
   chatPath,
   comparePath,
   docsPath,
@@ -128,6 +130,18 @@ initRouter({
       component: () =>
         import("./blog.ts").then((m) => m.crossProviderAgentsPost()),
       meta: routeMetaByPath[blogCrossProviderAgentsPath],
+    },
+    {
+      path: blogMessagingMcpServerPath,
+      component: () =>
+        import("./blog.ts").then((m) => m.messagingMcpServerPost()),
+      meta: routeMetaByPath[blogMessagingMcpServerPath],
+    },
+    {
+      path: blogTelegramBotAlternativePath,
+      component: () =>
+        import("./blog.ts").then((m) => m.telegramBotAlternativePost()),
+      meta: routeMetaByPath[blogTelegramBotAlternativePath],
     },
     {
       path: homePath,

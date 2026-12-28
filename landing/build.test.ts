@@ -21,6 +21,33 @@ const extractJsonLd = (html: string): Record<string, unknown> => {
   return JSON.parse(match[1]);
 };
 
+const jsonLdNodes = (
+  jsonLd: Record<string, unknown>,
+): Record<string, unknown>[] => {
+  const raw = Array.isArray(jsonLd["@graph"]) ? jsonLd["@graph"] : [jsonLd];
+  return raw.filter((item): item is Record<string, unknown> =>
+    typeof item === "object" && item !== null
+  );
+};
+
+const articleDatesByRoute: Record<
+  string,
+  { published: string; modified: string }
+> = {
+  "/blog/cross-provider-agents": {
+    published: "2026-12-24",
+    modified: "2026-12-26",
+  },
+  "/blog/messaging-mcp-server": {
+    published: "2026-12-28",
+    modified: "2026-12-28",
+  },
+  "/blog/telegram-bot-alternative-encrypted-ai-chat": {
+    published: "2026-12-28",
+    modified: "2026-12-28",
+  },
+};
+
 Deno.test("build produces a real 404.html Not Found page and deploy workflow preserves it", async () => {
   const [notFoundHtml, workflow] = await Promise.all([
     Deno.readTextFile(new URL("404.html", dist)),
@@ -40,17 +67,24 @@ Deno.test("build generates per-route static HTML with route metadata, structured
   assertStringIncludes(indexHtml, 'href="/blog/cross-provider-agents"');
   assertEquals(extractJsonLd(indexHtml)["@type"], "SoftwareApplication");
 
-  const expectedJsonLdType: Record<string, string> = {
-    "/blog": "Blog",
-    "/blog/cross-provider-agents": "BlogPosting",
-    "/docs": "TechArticle",
-    "/guide": "TechArticle",
-    "/mcp": "TechArticle",
-    "/compare": "WebPage",
-    "/security": "WebPage",
+  const expectedJsonLdTypes: Record<string, string[]> = {
+    "/blog": ["Blog"],
+    "/blog/cross-provider-agents": ["BlogPosting"],
+    "/blog/messaging-mcp-server": ["BlogPosting"],
+    "/blog/telegram-bot-alternative-encrypted-ai-chat": ["BlogPosting"],
+    "/docs": ["TechArticle", "FAQPage"],
+    "/guide": ["TechArticle", "FAQPage"],
+    "/mcp": ["TechArticle", "FAQPage"],
+    "/compare": ["WebPage"],
+    "/security": ["WebPage"],
   };
 
   const routes = Object.entries(routeMetaByPath).filter(([p]) => p !== "/");
+  assertEquals(
+    Object.keys(articleDatesByRoute).every((path) => path in routeMetaByPath),
+    true,
+  );
+
   await Promise.all(
     routes.map(async ([routePath, meta]) => {
       assertEquals(
@@ -69,32 +103,44 @@ Deno.test("build generates per-route static HTML with route metadata, structured
           meta.canonicalPath ?? routePath
         }" />`,
       );
-      const expectedOgType = routePath === "/blog/cross-provider-agents"
-        ? "article"
-        : "website";
+      const articleDates = articleDatesByRoute[routePath];
+      const expectedOgType = articleDates ? "article" : "website";
       assertStringIncludes(
         html,
         `<meta property="og:type" content="${expectedOgType}" />`,
       );
       const jsonLd = extractJsonLd(html);
+      const nodes = jsonLdNodes(jsonLd);
+      const types = nodes.map((node) => String(node["@type"] ?? ""));
       assertFalse(
-        jsonLd["@type"] === "SoftwareApplication",
+        types.includes("SoftwareApplication"),
         `Inner route ${routePath} must not ship SoftwareApplication JSON-LD`,
       );
-      if (expectedJsonLdType[routePath]) {
-        assertEquals(jsonLd["@type"], expectedJsonLdType[routePath]);
+      if (expectedJsonLdTypes[routePath]) {
+        expectedJsonLdTypes[routePath].forEach((expectedType) => {
+          assertEquals(
+            types.includes(expectedType),
+            true,
+            `Expected ${expectedType} JSON-LD on ${routePath}, got ${
+              types.join(", ")
+            }`,
+          );
+        });
       }
-      if (routePath === "/blog/cross-provider-agents") {
+      if (types.includes("FAQPage")) {
+        const faq = nodes.find((node) => node["@type"] === "FAQPage");
+        const mainEntity = Array.isArray(faq?.mainEntity) ? faq.mainEntity : [];
+        assertEquals(mainEntity.length >= 2, true);
+      }
+      if (articleDates) {
         assertEquals(typeof jsonLd.headline, "string");
         assertEquals(typeof jsonLd.description, "string");
-        assertEquals(jsonLd.datePublished, "2026-12-24");
-        assertEquals(jsonLd.dateModified, "2026-12-26");
-        assertEquals(
-          jsonLd.url,
-          "https://aliceandbot.com/blog/cross-provider-agents",
-        );
+        assertEquals(jsonLd.datePublished, articleDates.published);
+        assertEquals(jsonLd.dateModified, articleDates.modified);
+        assertEquals(jsonLd.url, `https://aliceandbot.com${routePath}`);
         assertEquals(typeof jsonLd.author, "object");
         assertEquals(typeof jsonLd.publisher, "object");
+        assertFalse(/\bdeno\b|jsr\.io|@alice-and-bot\/core/i.test(html));
       }
       if (routePath === "/chat") {
         assertStringIncludes(html, 'data-testid="app-splash"');
