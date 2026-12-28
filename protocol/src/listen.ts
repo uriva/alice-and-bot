@@ -9,6 +9,7 @@ import {
   type WebhookUpdate,
 } from "./clientApi.ts";
 import { serverBaseUrl } from "./serverUrl.ts";
+import { maxRelayWebhookOriginSkewMs } from "./webhookAuth.ts";
 
 export type IncomingMessage = {
   conversationId: string;
@@ -30,6 +31,7 @@ export type ListenOptions = {
   ignoreSelf?: boolean;
   requireServerSignature?: boolean;
   webhookServerPublicKey?: string;
+  maxWebhookOriginSkewMs?: number;
   signal?: AbortSignal;
   fetchFn?: typeof fetch;
   setWebhookFn?: typeof setWebhook;
@@ -69,6 +71,7 @@ const deliverUpdate = ({
   ignoreSelf,
   requireServerSignature,
   webhookServerPublicKey,
+  maxWebhookOriginSkewMs,
   onMessage,
   reportError,
   sendWithKey,
@@ -77,6 +80,7 @@ const deliverUpdate = ({
   ignoreSelf: boolean;
   requireServerSignature: boolean;
   webhookServerPublicKey?: string;
+  maxWebhookOriginSkewMs: number;
   onMessage: (event: IncomingMessage) => void | Promise<void>;
   reportError: (error: unknown) => void;
   sendWithKey: typeof sendMessageWithKey;
@@ -86,6 +90,7 @@ async (update: WebhookUpdate): Promise<boolean> => {
     const decoded = await handleWebhookUpdate(update, credentials, {
       requireServerSignature,
       webhookServerPublicKey,
+      maxWebhookOriginSkewMs,
     });
     if (!decoded) return false;
     if (
@@ -151,6 +156,7 @@ export const listen = async ({
   ignoreSelf = true,
   requireServerSignature = true,
   webhookServerPublicKey,
+  maxWebhookOriginSkewMs = maxRelayWebhookOriginSkewMs,
   signal,
   fetchFn = globalThis.fetch.bind(globalThis),
   setWebhookFn = setWebhook,
@@ -183,6 +189,7 @@ export const listen = async ({
     ignoreSelf,
     requireServerSignature,
     webhookServerPublicKey,
+    maxWebhookOriginSkewMs,
     onMessage,
     reportError,
     sendWithKey: sendMessageWithKeyFn,

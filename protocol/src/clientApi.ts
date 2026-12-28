@@ -427,6 +427,7 @@ export const handleWebhookUpdate = async (
   options?: {
     requireServerSignature?: boolean;
     webhookServerPublicKey?: string;
+    maxWebhookOriginSkewMs?: number;
     allowReplay?: boolean;
     now?: number;
   },
@@ -445,6 +446,7 @@ export const handleWebhookUpdate = async (
   ) {
     const originOk = await verifyWebhookOrigin(whUpdate, {
       publicKey: options?.webhookServerPublicKey,
+      maxSkewMs: options?.maxWebhookOriginSkewMs,
       now: options?.now,
     });
     if (!originOk) return undefined;

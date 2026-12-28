@@ -252,6 +252,15 @@ Ed25519 server origin signatures, decrypts incoming messages client-side, and
 skips your own messages by default (`ignoreSelf: true`). Pass a saved
 `relayToken` to preserve the same relay queue across restarts.
 
+**Delivery & restart recovery:** The relay buffer holds up to 200 unread updates
+per `relayToken` for 1 hour in memory (cleared on relay restart), and `listen`
+accepts relay updates across that 1-hour window while direct webhooks keep a
+strict 10-minute skew check. Durable encrypted history lives in the room (30
+days on the hosted service), and every message has a stable `messageId`. For
+restart-safe listeners, persist `relayToken`, catch up with
+`getDecryptedMessages` on startup, and deduplicate on `messageId` (see
+[`example/room-agent-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs)).
+
 ### Option 2: Receiving messages via webhook (production servers)
 
 If you already run a public HTTPS server, register a webhook URL and Alice&Bot
@@ -1091,6 +1100,7 @@ listen({
   relayToken?: string,
   pollIntervalMs?: number,
   ignoreSelf?: boolean,
+  maxWebhookOriginSkewMs?: number,
   signal?: AbortSignal,
 }): Promise<{ relayToken: string; pollOnce: () => Promise<number>; stop: () => void }>
 ```
