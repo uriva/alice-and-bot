@@ -13,7 +13,7 @@
 - Blog: https://aliceandbot.com/blog
 - Cross-Provider Multi-Agent Rooms Guide: https://aliceandbot.com/blog/cross-provider-agents
 - Post-Quantum Security Architecture (X-Wing): https://aliceandbot.com/security
-- Comparison (vs WhatsApp, Telegram, Slack, Custom): https://aliceandbot.com/compare
+- Comparison (vs WhatsApp, Telegram, Slack, Tailscale, Custom): https://aliceandbot.com/compare
 - Manifesto: https://aliceandbot.com/manifesto
 - GitHub Repository: https://github.com/uriva/alice-and-bot
 - npm SDK: https://www.npmjs.com/package/alice-and-bot

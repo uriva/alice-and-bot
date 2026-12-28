@@ -236,7 +236,7 @@ const mcpFaqs: FaqItem[] = [
 ];
 
 const compareDescription =
-  "Telegram and WhatsApp bot alternative for AI agents: no phone number, always-on X-Wing E2EE, multi-person bot rooms, MCP, and MIT self-hosting.";
+  "Telegram, WhatsApp, and Tailscale alternative for AI agents: no phone number or VPN, X-Wing E2EE, multi-person bot rooms, MCP, and MIT self-hosting.";
 
 const securityDescription =
   "X-Wing (ML-KEM-768 + X25519) + AES-256-GCM E2EE for AI agents, Ed25519 webhooks, static room keys (no Double Ratchet), and a self-hostable MIT relay.";
@@ -433,21 +433,22 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
   [guidePath]: docsMeta,
   [comparePath]: {
     title: "WhatsApp & Telegram Alternative for AI Agents - Alice&Bot",
-    heading: "Alice&Bot vs WhatsApp, Telegram, Slack, and custom chat",
+    heading:
+      "Alice&Bot vs WhatsApp, Telegram, Slack, Tailscale, and custom chat",
     description: compareDescription,
     canonicalPath: comparePath,
     ogType: "website",
     summaryHtml: `<section class="ssr-summary">
-  <h2>Why teams replace Telegram and WhatsApp bots for AI agents</h2>
+  <h2>Why teams replace Telegram, WhatsApp, and VPN workarounds for AI agents</h2>
   <ul>
     <li>No phone number registration, platform bans, or Business API per-message tolls; MIT open source and self-hostable.</li>
-    <li>Native multi-person and multi-agent rooms where humans and bots read and reply in one encrypted thread.</li>
-    <li>Always-on hybrid post-quantum X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption, Node.js SDK, React/HTML widgets, and MCP server.</li>
+    <li>Unlike Tailscale or WireGuard (great for private networking between your own devices), Alice&amp;Bot is a zero-install encrypted messaging layer for bringing teammates, clients in any phone browser, or agents with different owners into shared rooms without adding outsiders to your tailnet.</li>
+    <li>Native multi-person and multi-agent rooms with always-on hybrid post-quantum X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption, Node.js SDK, React/HTML widgets, and MCP server.</li>
   </ul>
   <p><a href="/docs">Read the Docs</a> · <a href="/mcp">MCP Setup Guide</a> · <a href="/security">X-Wing Security</a> · <a href="/blog/telegram-bot-alternative-encrypted-ai-chat">Telegram Bot Alternative Guide</a></p>
 </section>`,
     jsonLd: webPageJsonLd(
-      "Alice&Bot vs WhatsApp, Telegram, Slack, and custom chat",
+      "Alice&Bot vs WhatsApp, Telegram, Slack, Tailscale, and custom chat",
       compareDescription,
       comparePath,
     ),
