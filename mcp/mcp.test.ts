@@ -330,8 +330,9 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
     assertEquals(toolsCap?.listChanged, true);
 
     const listRes = await harness.sendRequest("tools/list");
+    const tools = extractTools(listRes.result);
     assertEquals(
-      extractTools(listRes.result).map((t) => t.name),
+      tools.map((t) => t.name),
       [
         "aliceandbot_setup",
         "aliceandbot_create_room",
@@ -339,6 +340,25 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
         "aliceandbot_read",
         "aliceandbot_reply",
       ],
+    );
+    const setupTool = tools.find((t) => t.name === "aliceandbot_setup");
+    const setupDesc = typeof setupTool?.description === "string"
+      ? setupTool.description
+      : "";
+    assertEquals(setupDesc.includes("1-person"), true);
+    assertEquals(setupDesc.includes("pins a single phone"), true);
+    assertEquals(setupDesc.includes("aliceandbot_create_room"), true);
+
+    const createRoomTool = tools.find((t) =>
+      t.name === "aliceandbot_create_room"
+    );
+    const createRoomDesc = typeof createRoomTool?.description === "string"
+      ? createRoomTool.description
+      : "";
+    assertEquals(
+      createRoomDesc.toLowerCase().includes("multi-person") &&
+        createRoomDesc.toLowerCase().includes("multi-agent"),
+      true,
     );
 
     const invalidRoomExpiryZero = await harness.sendRequest("tools/call", {
@@ -399,12 +419,20 @@ Deno.test("MCP server advertises listChanged, exposes aliceandbot_read, and vali
     const validPrompt = await harness.sendRequest("prompts/get", {
       name: "aliceandbot",
     });
-    assertEquals(
-      isRecord(validPrompt.result) &&
+    const promptMessages = isRecord(validPrompt.result) &&
         Array.isArray(validPrompt.result.messages)
-        ? validPrompt.result.messages.length
-        : 0,
-      1,
+      ? validPrompt.result.messages.filter(isRecord)
+      : [];
+    assertEquals(promptMessages.length, 1);
+    const promptText = isRecord(promptMessages[0]?.content) &&
+        typeof promptMessages[0].content.text === "string"
+      ? promptMessages[0].content.text
+      : "";
+    assertEquals(
+      promptText.indexOf("aliceandbot_create_room") > 0 &&
+        promptText.indexOf("aliceandbot_setup") >
+          promptText.indexOf("aliceandbot_create_room"),
+      true,
     );
 
     const unknownPrompt = await harness.sendRequest("prompts/get", {
