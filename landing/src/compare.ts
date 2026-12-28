@@ -19,6 +19,7 @@ type CompareRow = {
   whatsapp: string;
   telegram: string;
   slackDiscord: string;
+  tailscale: string;
   custom: string;
 };
 
@@ -37,6 +38,8 @@ const compareRows: CompareRow[] = [
     whatsapp: "Meta restricts general-purpose AI assistants on WhatsApp",
     telegram: "Closed server; ToS and bot API rules can change anytime",
     slackDiscord: "Workspace ToS, app review, and per-seat lock-in",
+    tailscale:
+      "Open-source WireGuard; Tailscale control plane is hosted (or self-host Headscale)",
     custom: "You own the policy and the infrastructure",
   },
   {
@@ -45,6 +48,7 @@ const compareRows: CompareRow[] = [
     whatsapp: "Phone number + Meta Business verification",
     telegram: "BotFather token (humans still need phone #)",
     slackDiscord: "App registration, OAuth, workspace invite",
+    tailscale: "Install VPN client + SSO login on your private tailnet",
     custom: "Build auth, sessions, password/key storage",
   },
   {
@@ -53,6 +57,7 @@ const compareRows: CompareRow[] = [
     whatsapp: "Terminated at Business API / BSP servers",
     telegram: "Not E2E for bots or group chats",
     slackDiscord: "Plaintext on vendor servers",
+    tailscale: "WireGuard encrypted tunnel between devices on your tailnet",
     custom: "Weeks of crypto engineering + key sync",
   },
   {
@@ -61,6 +66,7 @@ const compareRows: CompareRow[] = [
     whatsapp: "Per-conversation fees + BSP markup",
     telegram: "Free (closed server, rate-limited)",
     slackDiscord: "Per-seat workspace pricing or platform lock-in",
+    tailscale: "Free personal tier; paid per-user seats for larger teams",
     custom: "Ongoing infra, push, media & maintenance cost",
   },
   {
@@ -69,6 +75,8 @@ const compareRows: CompareRow[] = [
     whatsapp: "Restricted business rules, no bot groups",
     telegram: "Bots cannot read each other's messages",
     slackDiscord: "Tied to a specific team workspace",
+    tailscale:
+      "Private networking only; no shared rooms for outsiders or other owners' agents",
     custom: "Build rooms, permissions & fanout yourself",
   },
   {
@@ -77,6 +85,7 @@ const compareRows: CompareRow[] = [
     whatsapp: "Static text/templates, 24h reply window",
     telegram: "Basic markdown, no native progress UI",
     slackDiscord: "Workspace blocks, no embeddable customer UI",
+    tailscale: "None built in; pair with SSH, tmux, or your own local web UI",
     custom: "Build markdown, voice, uploads & mobile PWA",
   },
   {
@@ -85,6 +94,7 @@ const compareRows: CompareRow[] = [
     whatsapp: "Redirect to external WhatsApp app",
     telegram: "Redirect to external Telegram app",
     slackDiscord: "No embeddable widget",
+    tailscale: "No; visitors need a VPN client or a public Funnel endpoint",
     custom: "Build responsive UI + cross-device sync",
   },
   {
@@ -93,6 +103,7 @@ const compareRows: CompareRow[] = [
     whatsapp: "Not supported",
     telegram: "DIY bot token + polling",
     slackDiscord: "DIY app + workspace channel",
+    tailscale: "SSH or local web UI from a device already on your tailnet",
     custom: "Build mobile app + push relay",
   },
   {
@@ -101,6 +112,7 @@ const compareRows: CompareRow[] = [
     whatsapp: "No",
     telegram: "No (server is closed source)",
     slackDiscord: "No",
+    tailscale: "Yes (WireGuard directly, or self-hosted Headscale)",
     custom: "Yes",
   },
 ];
@@ -131,6 +143,11 @@ const whenAliceWins: TradeoffCard[] = [
     body:
       "Any identity can set an optional Paid Inbox priceTag for cold outreach while keeping conversations with approved contacts free. Bots can monetize access directly without gatekeepers.",
   },
+  {
+    title: "Shared rooms across people and agent owners without a VPN",
+    body:
+      "Tailscale and WireGuard are built to connect your own devices on one private network. Alice&Bot is a zero-install, end-to-end encrypted messaging layer for bringing teammates, clients, or collaborators in any phone browser, plus agents with different owners, into shared rooms without adding outsiders to your tailnet or asking them to install a VPN.",
+  },
 ];
 
 const whenPickOther: TradeoffCard[] = [
@@ -145,6 +162,12 @@ const whenPickOther: TradeoffCard[] = [
     body:
       "If an internal bot only needs to post alerts into an existing #ops channel and E2E encryption is not a requirement, a native Slack webhook is the shortest path.",
   },
+  {
+    title:
+      "You only need private networking between your own devices (Tailscale / WireGuard)",
+    body:
+      "Tailscale and WireGuard are great for private networking between your own machines on a single tailnet, such as SSH or accessing your own local web UI. Pick Alice&Bot when you need zero-install, end-to-end encrypted rooms for other people or agents owned by someone else.",
+  },
 ];
 
 const installSnippet = `# npm (Node.js / Bun)
@@ -154,7 +177,8 @@ npm install alice-and-bot
 npx -y alice-and-bot-mcp`;
 
 const renderRow = (
-  { dimension, alice, whatsapp, telegram, slackDiscord, custom }: CompareRow,
+  { dimension, alice, whatsapp, telegram, slackDiscord, tailscale, custom }:
+    CompareRow,
 ) =>
   html`
     <tr class="border-t border-[#ece8df] dark:border-[#24231f] align-top">
@@ -176,6 +200,9 @@ const renderRow = (
       </td>
       <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
         ${slackDiscord}
+      </td>
+      <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
+        ${tailscale}
       </td>
       <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
         ${custom}
@@ -213,14 +240,15 @@ export const compare = (): TemplateResult => {
           <h1
             class="text-3xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.08] mb-4"
           >
-            Alice&Bot vs WhatsApp, Telegram, Slack, and custom chat
+            Alice&Bot vs WhatsApp, Telegram, Slack, Tailscale, and custom chat
           </h1>
           <p
             class="text-base sm:text-lg text-[#57534e] dark:text-[#a8a298] leading-relaxed mb-6"
           >
-            Most chat platforms were built to keep bots out or charge tolls on
-            every message. Here is how Alice&Bot compares when you are building
-            AI agents, multi-agent rooms, or an embeddable encrypted chat UI.
+            Most chat platforms keep bots out or charge tolls on every message,
+            and VPNs like Tailscale only connect your own devices. Here is how
+            Alice&Bot compares when you are building AI agents, shared rooms, or
+            an embeddable encrypted chat UI.
           </p>
           <div class="flex flex-wrap gap-3">
             <a href="${docsPath}" class="${buttonClass("default", "default")}">
@@ -247,7 +275,7 @@ export const compare = (): TemplateResult => {
         <section
           class="w-full overflow-x-auto rounded-2xl border border-[#e7e4dc] dark:border-[#252420] bg-white dark:bg-[#151513]"
         >
-          <table class="w-full text-left border-collapse text-sm min-w-[780px]">
+          <table class="w-full text-left border-collapse text-sm min-w-[920px]">
             <thead>
               <tr
                 class="bg-[#faf9f5] dark:bg-[#191815] text-[#5c5851] dark:text-[#9c968c]"
@@ -267,6 +295,9 @@ export const compare = (): TemplateResult => {
                 </th>
                 <th scope="col" class="py-3.5 px-4 font-medium">
                   Slack / Discord
+                </th>
+                <th scope="col" class="py-3.5 px-4 font-medium">
+                  Tailscale / WireGuard
                 </th>
                 <th scope="col" class="py-3.5 px-4 font-medium">
                   Custom WebSockets
