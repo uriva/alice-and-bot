@@ -1949,3 +1949,87 @@ dbTest("rewrapConversationKey enforces signed auth, PQ ciphertext format, partic
     tx.identities[stranger.identityId].delete(),
   ]);
 });
+
+const withEnvVar = (
+  key: string,
+  value: string | undefined,
+  fn: () => Promise<void>,
+): Promise<void> => {
+  const original = Deno.env.get(key);
+  if (value === undefined) Deno.env.delete(key);
+  else Deno.env.set(key, value);
+  return fn().finally(() => {
+    if (original === undefined) Deno.env.delete(key);
+    else Deno.env.set(key, original);
+  });
+};
+
+dbTest(
+  "POST /stats/real-conversations/recompute strictly enforces server secret and method",
+  async () => {
+    const { weekStartMs, writeWeekStats } = await import(
+      "./conversationStats.ts"
+    );
+    const currentWeek = weekStartMs();
+    await writeWeekStats({
+      weekStart: currentWeek,
+      conversations: 42,
+      conversationsWithAgent: 7,
+      computedAt: currentWeek + 1000,
+    });
+
+    await withEnvVar("RELAY_WEBHOOK_SECRET", undefined, async () => {
+      const noSecretRes = await handleRequest(
+        new Request("http://localhost/stats/real-conversations/recompute", {
+          method: "POST",
+          headers: { Authorization: "Bearer anything" },
+        }),
+      );
+      assertEquals(noSecretRes.status, 401);
+    });
+
+    await withEnvVar("RELAY_WEBHOOK_SECRET", "audit-stats-secret", async () => {
+      const missingAuth = await handleRequest(
+        new Request("http://localhost/stats/real-conversations/recompute", {
+          method: "POST",
+        }),
+      );
+      assertEquals(missingAuth.status, 401);
+
+      const wrongSecret = await handleRequest(
+        new Request("http://localhost/stats/real-conversations/recompute", {
+          method: "POST",
+          headers: { Authorization: "Bearer wrong-secret" },
+        }),
+      );
+      assertEquals(wrongSecret.status, 401);
+
+      const wrongMethod = await handleRequest(
+        new Request("http://localhost/stats/real-conversations/recompute", {
+          method: "GET",
+          headers: { Authorization: "Bearer audit-stats-secret" },
+        }),
+      );
+      assertEquals(wrongMethod.status, 405);
+
+      const { conversationStats: beforeAuthed } = await query({
+        conversationStats: { $: { where: { weekStart: currentWeek } } },
+      });
+      assertEquals(beforeAuthed[0]?.conversations, 42);
+
+      const authed = await handleRequest(
+        new Request(
+          "http://localhost/stats/real-conversations/recompute?weeks=1",
+          {
+            method: "POST",
+            headers: { Authorization: "Bearer audit-stats-secret" },
+          },
+        ),
+      );
+      assertEquals(authed.status, 200);
+      const body = await authed.json();
+      assertEquals(body.ok, true);
+      assertEquals(body.weeks.length, 1);
+    });
+  },
+);

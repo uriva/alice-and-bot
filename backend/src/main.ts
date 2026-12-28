@@ -36,7 +36,14 @@ import {
   chooseOptimalParticipantKey,
   conversationHasExactParticipants,
 } from "./conversationParticipants.ts";
-import { maxWeeks, readRecentStats, weeksShown } from "./conversationStats.ts";
+import {
+  maxRecomputeWeeks,
+  maxWeeks,
+  readRecentStats,
+  rollUpDefaultWeeks,
+  rollUpRecentWeeks,
+  weeksShown,
+} from "./conversationStats.ts";
 import { createConversation } from "./createConversation.ts";
 import { auth, query, transact, tx } from "./db.ts";
 import {
@@ -1868,8 +1875,8 @@ const MAX_UI_UPDATE_BODY_BYTES = 65_536;
 const totalRelaySockets = (): number =>
   Array.from(relaySockets.values()).reduce((sum, s) => sum + s.size, 0);
 
-// One shared server secret guards every server-to-server read: the relay
-// webhook and the aggregate conversation counts.
+// One shared server secret guards internal endpoints: the relay webhook and
+// aggregate conversation stats.
 const hasValidServerSecret = (req: Request): boolean => {
   const secret = Deno.env.get("RELAY_WEBHOOK_SECRET") ?? "";
   if (!secret) return false;
@@ -1968,12 +1975,16 @@ const readme = Deno.readTextFileSync(
   new URL("../../README.md", import.meta.url),
 );
 
-const statsWeeksParam = (url: URL): number => {
+const statsWeeksParam = (
+  url: URL,
+  defaultWeeks = weeksShown,
+  limitWeeks = maxWeeks,
+): number => {
   const raw = url.searchParams.get("weeks");
-  if (raw === null) return weeksShown;
+  if (raw === null) return defaultWeeks;
   const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return weeksShown;
-  return Math.min(parsed, maxWeeks);
+  if (!Number.isInteger(parsed) || parsed < 1) return defaultWeeks;
+  return Math.min(parsed, limitWeeks);
 };
 
 export const handleRequest = async (req: Request): Promise<Response> => {
@@ -2063,6 +2074,21 @@ export const handleRequest = async (req: Request): Promise<Response> => {
       return jsonCorsResponse(
         await readRecentStats({ weeks: statsWeeksParam(url) }),
       );
+    }
+    if (url.pathname === "/stats/real-conversations/recompute") {
+      if (req.method !== "POST") {
+        return jsonCorsResponse({ error: "Method not allowed" }, 405);
+      }
+      if (!hasValidServerSecret(req)) {
+        return jsonCorsResponse({ error: "forbidden" }, 401);
+      }
+      const weeks = await rollUpRecentWeeks({
+        weeks: statsWeeksParam(url, rollUpDefaultWeeks, maxRecomputeWeeks),
+      });
+      return jsonCorsResponse({
+        ok: true,
+        weeks: [...weeks].sort((a, b) => a.weekStart - b.weekStart),
+      });
     }
     if (url.pathname === "/llms.txt") {
       return respondCors(readme, {

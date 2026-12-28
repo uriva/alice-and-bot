@@ -1180,3 +1180,214 @@ dbTest(
     assertEquals(JSON.stringify(conversationStats).includes("Alice"), false);
   },
 );
+
+const withServerSecret = (
+  secret: string | undefined,
+  fn: () => Promise<void>,
+): Promise<void> => {
+  const original = Deno.env.get("RELAY_WEBHOOK_SECRET");
+  if (secret === undefined) Deno.env.delete("RELAY_WEBHOOK_SECRET");
+  else Deno.env.set("RELAY_WEBHOOK_SECRET", secret);
+  return fn().finally(() => {
+    if (original === undefined) Deno.env.delete("RELAY_WEBHOOK_SECRET");
+    else Deno.env.set("RELAY_WEBHOOK_SECRET", original);
+  });
+};
+
+dbTest(
+  "default rollUpRecentWeeks covers 5 weeks and recomputes stale independentMultiPersonAgents cleanly",
+  async () => {
+    const fourWeeksAgo = testWeekStart;
+    const threeWeeksAgo = testWeekStart + weekMs;
+    const currentWeek = testWeekStart + 4 * weekMs;
+    const nowMs = currentWeek + 3600 * 1000;
+
+    await writeWeekStats({
+      weekStart: fourWeeksAgo,
+      conversations: 1,
+      conversationsWithAgent: 1,
+      people: 2,
+      agents: 1,
+      multiPersonAgentConversations: 1,
+      multiPersonAgents: 1,
+      independentAgents: 1,
+      independentMultiPersonAgents: 3,
+      independentAgentPeople: 2,
+      computedAt: fourWeeksAgo + 1000,
+    });
+    await writeWeekStats({
+      weekStart: threeWeeksAgo,
+      conversations: 1,
+      conversationsWithAgent: 1,
+      people: 2,
+      agents: 1,
+      multiPersonAgentConversations: 1,
+      multiPersonAgents: 1,
+      independentAgents: 1,
+      independentMultiPersonAgents: 3,
+      independentAgentPeople: 2,
+      computedAt: threeWeeksAgo + 1000,
+    });
+
+    const helperAgent = await makeStatsIdentity("HelperBot 1", {
+      kind: "agent",
+      webhook: "https://api.aliceandbot.com/relay/webhook/h1",
+    });
+    const helperPeer = await makeStatsIdentity("HelperBot 2", {
+      kind: "person",
+    });
+    const soloBot = await makeStatsIdentity("SoloBot", {
+      kind: "agent",
+      webhook: "https://api.aliceandbot.com/relay/webhook/solo",
+    });
+    const alice = await makeStatsIdentity("Alice", { kind: "person" });
+    const bob = await makeStatsIdentity("Bob", { kind: "person" });
+    const symKey = await generateSymmetricKey();
+
+    const fourWeeksAgoRoom = await makeStatsConversation(
+      "Bot peer room",
+      fourWeeksAgo + 3600 * 1000,
+      [helperAgent.identityId, helperPeer.identityId, alice.identityId],
+    );
+    await makeStatsMessage(
+      fourWeeksAgoRoom,
+      fourWeeksAgo + 3600 * 1000,
+      alice.signKeyPair,
+      symKey,
+    );
+
+    const threeWeeksAgoRoom = await makeStatsConversation(
+      "Genuine group room",
+      threeWeeksAgo + 3600 * 1000,
+      [soloBot.identityId, alice.identityId, bob.identityId],
+    );
+    await makeStatsMessage(
+      threeWeeksAgoRoom,
+      threeWeeksAgo + 3600 * 1000,
+      alice.signKeyPair,
+      symKey,
+    );
+
+    const queriesBefore = getActiveTestDb().counts.queries;
+    const rows = await rollUpRecentWeeks({ nowMs });
+    const queriesUsed = getActiveTestDb().counts.queries - queriesBefore;
+
+    assertEquals(rows.length, 5);
+    assertEquals(queriesUsed, 2);
+
+    const stored = await readRecentStats({ nowMs, weeks: 5 });
+    assertEquals(stored.map(({ weekStart }) => weekStart), [
+      fourWeeksAgo,
+      threeWeeksAgo,
+      testWeekStart + 2 * weekMs,
+      testWeekStart + 3 * weekMs,
+      currentWeek,
+    ]);
+    assertEquals(stored[0].independentMultiPersonAgents, 0);
+    assertEquals(stored[0].independentAgents, 1);
+    assertEquals(stored[0].independentAgentPeople, 1);
+    assertEquals(stored[1].independentMultiPersonAgents, 1);
+    assertEquals(stored[1].independentAgents, 1);
+    assertEquals(stored[1].independentAgentPeople, 2);
+  },
+);
+
+dbTest(
+  "POST /stats/real-conversations/recompute recomputes recent weeks with valid secret and clamps weeks param",
+  () =>
+    withServerSecret("recompute-test-secret", async () => {
+      const threeWeeksAgo = weekStartMs() - 3 * weekMs;
+      await writeWeekStats({
+        weekStart: threeWeeksAgo,
+        conversations: 1,
+        conversationsWithAgent: 1,
+        people: 2,
+        agents: 1,
+        multiPersonAgentConversations: 1,
+        multiPersonAgents: 1,
+        independentAgents: 1,
+        independentMultiPersonAgents: 9,
+        independentAgentPeople: 2,
+        computedAt: threeWeeksAgo + 1000,
+      });
+
+      const helperAgent = await makeStatsIdentity("HelperBot 1", {
+        kind: "agent",
+        webhook: "https://api.aliceandbot.com/relay/webhook/h1",
+      });
+      const helperPeer = await makeStatsIdentity("HelperBot 2", {
+        kind: "person",
+      });
+      const alice = await makeStatsIdentity("Alice", { kind: "person" });
+      const symKey = await generateSymmetricKey();
+      const conversationId = await makeStatsConversation(
+        "Recompute room",
+        threeWeeksAgo + 3600 * 1000,
+        [helperAgent.identityId, helperPeer.identityId, alice.identityId],
+      );
+      await makeStatsMessage(
+        conversationId,
+        threeWeeksAgo + 3600 * 1000,
+        alice.signKeyPair,
+        symKey,
+      );
+
+      const authHeaders = { Authorization: "Bearer recompute-test-secret" };
+
+      const defaultRes = await handleRequest(
+        new Request("http://localhost/stats/real-conversations/recompute", {
+          method: "POST",
+          headers: authHeaders,
+        }),
+      );
+      assertEquals(defaultRes.status, 200);
+      const defaultBody = await defaultRes.json();
+      assertEquals(defaultBody.ok, true);
+      assertEquals(defaultBody.weeks.length, 5);
+      assertEquals(JSON.stringify(defaultBody).includes("HelperBot"), false);
+      assertEquals(JSON.stringify(defaultBody).includes("Alice"), false);
+      const recomputedRow = defaultBody.weeks.find(
+        (row: WeeklyConversationCount) => row.weekStart === threeWeeksAgo,
+      );
+      assertEquals(recomputedRow?.independentMultiPersonAgents, 0);
+      assertEquals(recomputedRow?.independentAgents, 1);
+
+      const clampedRes = await handleRequest(
+        new Request(
+          "http://localhost/stats/real-conversations/recompute?weeks=999",
+          { method: "POST", headers: authHeaders },
+        ),
+      );
+      assertEquals(clampedRes.status, 200);
+      const clampedBody = await clampedRes.json();
+      assertEquals(clampedBody.ok, true);
+      assertEquals(clampedBody.weeks.length, 12);
+
+      const explicitRes = await handleRequest(
+        new Request(
+          "http://localhost/stats/real-conversations/recompute?weeks=2",
+          { method: "POST", headers: authHeaders },
+        ),
+      );
+      assertEquals(explicitRes.status, 200);
+      assertEquals((await explicitRes.json()).weeks.length, 2);
+
+      const invalidZeroRes = await handleRequest(
+        new Request(
+          "http://localhost/stats/real-conversations/recompute?weeks=0",
+          { method: "POST", headers: authHeaders },
+        ),
+      );
+      assertEquals(invalidZeroRes.status, 200);
+      assertEquals((await invalidZeroRes.json()).weeks.length, 5);
+
+      const invalidTextRes = await handleRequest(
+        new Request(
+          "http://localhost/stats/real-conversations/recompute?weeks=abc",
+          { method: "POST", headers: authHeaders },
+        ),
+      );
+      assertEquals(invalidTextRes.status, 200);
+      assertEquals((await invalidTextRes.json()).weeks.length, 5);
+    }),
+);
