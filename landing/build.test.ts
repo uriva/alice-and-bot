@@ -77,6 +77,7 @@ Deno.test("build generates per-route static HTML with route metadata, structured
     "/mcp": ["TechArticle", "FAQPage"],
     "/compare": ["WebPage"],
     "/security": ["WebPage"],
+    "/widget": ["WebPage", "FAQPage"],
   };
 
   const routes = Object.entries(routeMetaByPath).filter(([p]) => p !== "/");
@@ -155,4 +156,27 @@ Deno.test("build generates per-route static HTML with route metadata, structured
       }
     }),
   );
+});
+
+Deno.test("build prerenders /widget flat HTML with participants API, FAQPage JSON-LD, and internal links", async () => {
+  assertFalse(existsSync(new URL("widget/index.html", dist)));
+  const html = await Deno.readTextFile(new URL("widget.html", dist));
+
+  assertStringIncludes(
+    html,
+    '<link rel="canonical" href="https://aliceandbot.com/widget" />',
+  );
+  assertStringIncludes(html, '<a href="/widget">Widget</a>');
+  assertStringIncludes(html, "participants:");
+  assertFalse(html.includes("dialingTo"));
+  assertFalse(/\bdeno\b|jsr\.io|@alice-and-bot\/core/i.test(html));
+  assertStringIncludes(html, 'href="/docs"');
+  assertStringIncludes(html, 'href="/mcp"');
+  assertStringIncludes(html, 'href="/security"');
+  assertStringIncludes(html, 'href="/chat"');
+
+  const jsonLd = extractJsonLd(html);
+  const types = jsonLdNodes(jsonLd).map((node) => String(node["@type"] ?? ""));
+  assertEquals(types.includes("FAQPage"), true);
+  assertFalse(types.includes("SoftwareApplication"));
 });

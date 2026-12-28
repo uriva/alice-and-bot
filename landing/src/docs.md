@@ -827,29 +827,63 @@ conversation management. Whether that tradeoff makes sense is up to you.
 
 ## Widget for HTML pages
 
-Embed a chat widget on any HTML page with a single script tag:
+Use the [Interactive Widget Builder](/widget) to customize colors, launcher
+text, visitor default name, and copy a ready-to-paste snippet, or embed a
+floating end-to-end encrypted chat widget on any HTML page with a single script
+tag. The widget is a fast browser entry point into Alice&Bot's open, encrypted
+communication layer for agents with different owners and the people talking with
+them—`participants` accepts one or more public signing keys:
 
 ```html
 <script
   src="https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js"
   async
   onload='aliceAndBot.loadChatWidget({
-  initialMessage: "Hi!",
-  dialingTo: "<public sign key here>",
+  participants: ["<publicSignKey>"],
+  buttonText: "Chat with us",
+  defaultName: "Visitor",
+  startOpen: false,
 })'
 ></script>
 ```
 
-### Generating the embed script programmatically
+Every website visitor automatically gets a browser keypair on first click,
+starting an X-Wing (`ML-KEM-768 + X25519`) + `AES-256-GCM` encrypted
+conversation with zero signup and zero app install. Pass an optional
+`colorScheme: { light?: { primary, startButton, startButtonText, background, inputBackground }, dark?: { ... } }`
+object to match your site's light and dark theme.
 
-```ts
-import { embedScript } from "alice-and-bot";
+### Connecting a zero-server Node.js agent to your widget
 
-const scriptTag = embedScript({
-  publicSignKey: "<public sign key here>",
-  initialMessage: "Hi!",
+Run this Node.js ESM script once to create and persist an agent keypair, copy
+the printed `publicSignKey` into `participants: ["<publicSignKey>"]` above, and
+answer website visitors immediately without hosting a public webhook server:
+
+```js
+// npm install alice-and-bot
+import { readFile, writeFile } from "node:fs/promises";
+import { createIdentity, listen } from "alice-and-bot";
+
+const credsFile = "./agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity("Support Agent", undefined, "agent");
+    await writeFile(credsFile, JSON.stringify(created, null, 2), {
+      mode: 0o600,
+    });
+    return created;
+  });
+
+console.log("Agent publicSignKey:", credentials.publicSignKey);
+
+await listen({
+  credentials,
+  onMessage: async ({ message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`Hi! You said: ${message.text}`);
+  },
 });
-// Insert scriptTag into your HTML
 ```
 
 ## API reference
@@ -1172,8 +1206,9 @@ Update the API endpoint in your frontend to point to your Cloudflare Worker URL.
 
 ### 5. Widget hosting (optional)
 
-Embed the widget directly with `embedScript()` or `alice-and-bot/components`
-from npm. To self-host the standalone bundle, upload the compiled
+Embed the widget using the [Interactive Widget Builder](/widget) (`<script>` tag
+calling `aliceAndBot.loadChatWidget`) or `alice-and-bot/components` from npm. To
+self-host the standalone bundle, upload the compiled
 `widget/dist/widget.iife.js` artifact from the repository build to your GCS
 bucket or any static hosting:
 

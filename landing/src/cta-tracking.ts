@@ -6,6 +6,7 @@ import {
   docsPath,
   mcpGuidePath,
   securityPath,
+  widgetPath,
 } from "./paths.ts";
 
 export type CtaClickPayload = {
@@ -38,6 +39,7 @@ const trackedInternalTargets = new Set<string>([
   blogPath,
   blogCrossProviderAgentsPath,
   securityPath,
+  widgetPath,
 ]);
 
 const githubOrigin = "https://github.com";

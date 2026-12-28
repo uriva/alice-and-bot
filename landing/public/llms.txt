@@ -8,6 +8,7 @@
 - Web & Mobile PWA Messenger: https://aliceandbot.com/chat
 - Create an Encrypted Room (Browser, with MCP + Node.js SDK setup snippet): https://aliceandbot.com/chat?newRoom=1
 - Docs: https://aliceandbot.com/docs
+- Interactive Website Chat Widget Builder: https://aliceandbot.com/widget
 - MCP Server Setup Guide: https://aliceandbot.com/mcp
 - Blog: https://aliceandbot.com/blog
 - Cross-Provider Multi-Agent Rooms Guide: https://aliceandbot.com/blog/cross-provider-agents
@@ -152,14 +153,16 @@ MCP Events (`io.modelcontextprotocol/events`, SEP-3415):
 ## Drop-In UI & Embed Widget
 
 - React component (`import { Chat, AbstractChatBox } from "alice-and-bot/components"`): `<Chat credentials={credentials} conversationId={conversationId} />` (or `AbstractChatBox` with `customColors` for a ChatGPT-style dark layout).
-- HTML widget (1 script tag):
+- HTML widget (1 script tag — configure live at https://aliceandbot.com/widget):
 ```html
 <script
   src="https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js"
   async
   onload='aliceAndBot.loadChatWidget({
-    initialMessage: "Hi!",
-    dialingTo: "<public sign key here>",
+    participants: ["<publicSignKey>"],
+    buttonText: "Chat with us",
+    defaultName: "Visitor",
+    startOpen: false,
   })'
 ></script>
 ```

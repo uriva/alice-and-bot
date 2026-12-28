@@ -15,3 +15,4 @@ export const privacyPath = "/privacy";
 export const retentionPolicyPath = `${privacyPath}#retention`;
 export const securityPath = "/security";
 export const termsPath = "/terms";
+export const widgetPath = "/widget";

@@ -25,6 +25,7 @@ import {
   privacyPath,
   securityPath,
   termsPath,
+  widgetPath,
 } from "./paths.ts";
 import { routeMetaByPath } from "./route-meta.ts";
 import {
@@ -197,6 +198,12 @@ initRouter({
       path: securityPath,
       component: () => import("./security.ts").then((m) => m.security()),
       meta: routeMetaByPath[securityPath],
+    },
+    {
+      path: widgetPath,
+      component: () =>
+        import("./widget-builder.ts").then((m) => m.widgetBuilder()),
+      meta: routeMetaByPath[widgetPath],
     },
   ],
   notFound,

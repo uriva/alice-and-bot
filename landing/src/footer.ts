@@ -10,6 +10,7 @@ import {
   privacyPath,
   securityPath,
   termsPath,
+  widgetPath,
 } from "./paths.ts";
 
 const footerLinkClass =
@@ -87,6 +88,9 @@ export const siteFooter = (): TemplateResult =>
                 </li>
                 <li>
                   <a href="${mcpGuidePath}" class="${footerLinkClass}">MCP</a>
+                </li>
+                <li>
+                  <a href="${widgetPath}" class="${footerLinkClass}">Widget</a>
                 </li>
                 <li>
                   <a href="${comparePath}" class="${footerLinkClass}"

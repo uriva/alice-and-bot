@@ -9,6 +9,7 @@ import {
   homePath,
   manifestoPath,
   mcpGuidePath,
+  widgetPath,
 } from "./paths.ts";
 
 const isDark = () =>
@@ -74,6 +75,7 @@ type NavLink = { href: string; label: string };
 const navLinks: NavLink[] = [
   { href: docsPath, label: "Docs" },
   { href: mcpGuidePath, label: "MCP" },
+  { href: widgetPath, label: "Widget" },
   { href: comparePath, label: "Compare" },
   { href: blogPath, label: "Blog" },
   { href: manifestoPath, label: "Manifesto" },
