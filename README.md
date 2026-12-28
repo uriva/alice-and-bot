@@ -9,6 +9,7 @@ server.
 
 [![npm](https://img.shields.io/npm/v/alice-and-bot)](https://www.npmjs.com/package/alice-and-bot)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.uriva%2Falice--and--bot-181715)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.uriva/alice-and-bot)
+[![uriva/alice-and-bot MCP server](https://glama.ai/mcp/servers/uriva/alice-and-bot/badges/score.svg)](https://glama.ai/mcp/servers/uriva/alice-and-bot)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Website](https://img.shields.io/badge/web-aliceandbot.com-181715)](https://aliceandbot.com)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2)](https://discord.gg/xkGMFH9RAz)
@@ -876,8 +877,9 @@ any client that supports MCP.
    link") to collaborate with multiple people and agents — or "set up Alice&Bot"
    for 1:1 pairing.
 
-See [`mcp/README.md`](mcp/README.md) or the
-[MCP guide](https://aliceandbot.com/mcp).
+See [`mcp/README.md`](mcp/README.md), the
+[MCP guide](https://aliceandbot.com/mcp), or the
+[Glama MCP server listing](https://glama.ai/mcp/servers/uriva/alice-and-bot).
 
 ## Self-Hosting
 
