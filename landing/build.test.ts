@@ -180,3 +180,57 @@ Deno.test("build prerenders /widget flat HTML with participants API, FAQPage JSO
   assertEquals(types.includes("FAQPage"), true);
   assertFalse(types.includes("SoftwareApplication"));
 });
+
+Deno.test("build emits /.well-known/ai-catalog.json conforming to AI Catalog and PulseMCP schema", async () => {
+  const [rawCatalog, headers, indexHtml] = await Promise.all([
+    Deno.readTextFile(new URL(".well-known/ai-catalog.json", dist)),
+    Deno.readTextFile(new URL("_headers", dist)),
+    Deno.readTextFile(new URL("index.html", dist)),
+  ]);
+
+  assertFalse(/\bdeno\b|jsr\.io|@alice-and-bot\/core/i.test(rawCatalog));
+  assertStringIncludes(rawCatalog, "X-Wing");
+  assertStringIncludes(rawCatalog, "ML-KEM-768");
+  assertStringIncludes(rawCatalog, "X25519");
+  assertStringIncludes(rawCatalog, "AES-256-GCM");
+
+  const catalog = JSON.parse(rawCatalog);
+  assertEquals(catalog.specVersion, "1.0");
+  assertEquals(catalog.host.displayName, "Alice&Bot");
+  assertEquals(catalog.host.identifier, "https://aliceandbot.com");
+  assertEquals(catalog.host.documentationUrl, "https://aliceandbot.com/mcp");
+  assertEquals(Array.isArray(catalog.entries), true);
+  assertEquals(catalog.entries.length >= 1, true);
+
+  const [entry] = catalog.entries;
+  assertEquals(entry.identifier, "urn:air:aliceandbot.com:alice-and-bot:mcp");
+  assertEquals(entry.type, "application/mcp-server+json");
+  assertEquals("url" in entry, false);
+  assertEquals(typeof entry.data, "object");
+  assertEquals(entry.version, entry.data.version);
+  assertEquals(entry.data.name, "io.github.uriva/alice-and-bot");
+  assertEquals(entry.data.websiteUrl, "https://aliceandbot.com/mcp");
+  assertEquals(
+    entry.data.repository.url,
+    "https://github.com/uriva/alice-and-bot",
+  );
+  assertEquals(entry.data.description.length <= 100, true);
+  assertEquals(entry.data.packages[0].registryType, "npm");
+  assertEquals(entry.data.packages[0].identifier, "alice-and-bot-mcp");
+  assertEquals(entry.data.packages[0].transport.type, "stdio");
+  assertEquals(
+    entry.extensions["com.aliceandbot/links"].widget,
+    "https://aliceandbot.com/widget",
+  );
+
+  assertStringIncludes(headers, "/.well-known/ai-catalog.json");
+  assertStringIncludes(
+    headers,
+    "Content-Type: application/ai-catalog+json; charset=utf-8",
+  );
+  assertStringIncludes(headers, "Access-Control-Allow-Origin: *");
+  assertStringIncludes(
+    indexHtml,
+    'rel="ai-catalog"',
+  );
+});
