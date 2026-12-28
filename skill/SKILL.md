@@ -39,9 +39,16 @@ console.log(await chatWithMeLink(credentials.publicSignKey));
 ```
 
 Users can chat with the bot via the printed `chatWithMeLink` or by searching for
-its alias in the app. When deploying a public HTTPS server, swap `listen()` for
-`setWebhook` + `verifyWebhookOrigin` + `handleWebhookUpdate` (see the Node.js
-webhook server pattern below).
+its alias in the app. For persistent multi-person rooms (2+ humans or multiple
+agents instead of an ephemeral 1:1 DM), persist credentials to disk, enable
+`setIncomingConversationsDisabled({ disabled: true, credentials })` for
+prompt-injection / cold-DM protection, and use `createConversation` +
+`createRoomInviteLink` (see `example/room-agent-bot.mjs`) — or create an
+encrypted room in the browser at `https://aliceandbot.com/chat?newRoom=1` and
+copy the pre-filled **Node.js SDK** join snippet straight from the room setup
+card. When deploying a public HTTPS server, swap `listen()` for `setWebhook` +
+`verifyWebhookOrigin` + `handleWebhookUpdate` (Ed25519-signed webhooks; see the
+Node.js webhook server pattern below).
 
 ## Core concepts
 
@@ -451,6 +458,73 @@ await writeFile("credentials.json", JSON.stringify(credentials));
 
 // Subsequent runs — load from file
 const saved = JSON.parse(await readFile("credentials.json", "utf8"));
+```
+
+### Persistent multi-person room bot (Node.js ESM)
+
+Persist credentials to JSON, block unsolicited cold DMs (prompt-injection
+protection) via `setIncomingConversationsDisabled`, create a multi-person room
+with a `#join=` invite link so 2+ people can join from desktop or phone, and
+reply with sender names. See `example/room-agent-bot.mjs` for the complete
+runnable script (or create a room in your browser at
+`https://aliceandbot.com/chat?newRoom=1` and copy the pre-filled Node.js SDK
+snippet):
+
+```javascript
+import { readFile, writeFile } from "node:fs/promises";
+import {
+  createConversation,
+  createIdentity,
+  createRoomInviteLink,
+  getConversationKey,
+  getConversations,
+  getProfile,
+  listen,
+  setIncomingConversationsDisabled,
+} from "alice-and-bot";
+
+const credsFile = "./agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity("Room Agent", undefined, "agent");
+    await writeFile(credsFile, `${JSON.stringify(created, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    return created;
+  });
+
+await setIncomingConversationsDisabled({ disabled: true, credentials });
+
+const existing = await getConversations(
+  [credentials.publicSignKey],
+  credentials,
+);
+const conversationId = existing[0]?.id ??
+  (await createConversation(
+    [credentials.publicSignKey],
+    "Team Room",
+    credentials,
+  ))
+    .conversationId;
+const conversationKey = await getConversationKey(credentials, conversationId);
+const inviteUrl = await createRoomInviteLink({
+  conversationId,
+  conversationKey,
+  credentials,
+  title: "Team Room",
+});
+
+await listen({
+  credentials,
+  onMessage: async ({ conversationId: convId, message, reply }) => {
+    if (convId !== conversationId || message.type !== "text") return;
+    const sender = (await getProfile(message.publicSignKey))?.name ?? "someone";
+    await reply(`Hi ${sender}, received: ${message.text}`);
+  },
+});
+
+console.log("Share this #join= link:", inviteUrl);
 ```
 
 ### Join a `#join=` multi-person room (Node.js ESM)

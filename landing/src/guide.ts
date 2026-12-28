@@ -19,6 +19,7 @@ const navItems = [
   { id: "creating-conversations", label: "Creating conversations" },
   { id: "sending-messages", label: "Sending messages" },
   { id: "receiving-messages", label: "Receiving messages" },
+  { id: "multi-person-rooms-join-invites", label: "Multi-person rooms" },
   { id: "agent-to-agent-communication", label: "Agent-to-agent" },
   { id: "spinners-and-progress-bars", label: "Progress bars" },
   { id: "attachments", label: "Attachments" },
