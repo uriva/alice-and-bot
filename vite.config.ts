@@ -60,6 +60,7 @@ const routeShellMarkup = (meta: RouteMeta) =>
             <nav class="ssr-nav" aria-label="Primary">
               <a href="/docs">Docs</a>
               <a href="/mcp">MCP</a>
+              <a href="/widget">Widget</a>
               <a href="/compare">Compare</a>
               <a href="/blog">Blog</a>
               <a href="/security">Security</a>

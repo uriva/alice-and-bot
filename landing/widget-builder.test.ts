@@ -1,0 +1,219 @@
+import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
+import { resolveCtaClick } from "./src/cta-tracking.ts";
+import { routeMetaByPath } from "./src/route-meta.ts";
+import {
+  buildNodeAgentSnippet,
+  buildWidgetEmbedSnippet,
+  defaultWidgetConfig,
+  widgetAccentPresets,
+  widgetFaqs,
+  widgetScriptUrl,
+} from "./src/widget-builder.ts";
+
+const forbiddenRuntimePattern = /\bdeno\b|jsr\.io|@alice-and-bot\/core/i;
+
+Deno.test("buildWidgetEmbedSnippet emits real participants API, safe quoting, and theme presets without dialingTo", () => {
+  const defaultSnippet = buildWidgetEmbedSnippet(defaultWidgetConfig);
+  assertStringIncludes(defaultSnippet, `src="${widgetScriptUrl}"`);
+  assertStringIncludes(defaultSnippet, "aliceAndBot.loadChatWidget({");
+  assertStringIncludes(
+    defaultSnippet,
+    'participants: ["<your-agent-publicSignKey>"],',
+  );
+  assertStringIncludes(defaultSnippet, 'buttonText: "Chat with us",');
+  assertStringIncludes(defaultSnippet, 'defaultName: "Visitor",');
+  assertStringIncludes(defaultSnippet, "startOpen: false,");
+  assertFalse(defaultSnippet.includes("dialingTo"));
+  assertFalse(defaultSnippet.includes("colorScheme"));
+
+  const customSnippet = buildWidgetEmbedSnippet({
+    publicSignKey: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A-test",
+    buttonText: "Ask Uri's Bot",
+    defaultName: "Guest's Browser",
+    startOpen: true,
+    accentId: "terracotta",
+  });
+  assertStringIncludes(
+    customSnippet,
+    'participants: ["MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A-test"],',
+  );
+  assertStringIncludes(customSnippet, 'buttonText: "Ask Uri\\u0027s Bot",');
+  assertStringIncludes(
+    customSnippet,
+    'defaultName: "Guest\\u0027s Browser",',
+  );
+  assertStringIncludes(customSnippet, "startOpen: true,");
+  assertStringIncludes(customSnippet, "colorScheme: {");
+  assertStringIncludes(customSnippet, 'primary: "#9a5b38"');
+  assertStringIncludes(customSnippet, 'primary: "#b86f46"');
+  assertFalse(customSnippet.includes("dialingTo"));
+
+  const iconOnlySnippet = buildWidgetEmbedSnippet({
+    ...defaultWidgetConfig,
+    buttonText: "   ",
+  });
+  assertFalse(iconOnlySnippet.includes("buttonText:"));
+});
+
+Deno.test("buildNodeAgentSnippet provides zero-server Node.js listen() handler with zero Deno/JSR references", () => {
+  const snippet = buildNodeAgentSnippet();
+  assertStringIncludes(snippet, "npm install alice-and-bot");
+  assertStringIncludes(snippet, 'from "node:fs/promises"');
+  assertStringIncludes(snippet, 'from "alice-and-bot"');
+  assertStringIncludes(snippet, "createIdentity(");
+  assertStringIncludes(snippet, "credentials.publicSignKey");
+  assertStringIncludes(snippet, "await listen({");
+  assertStringIncludes(snippet, "mode: 0o600");
+  assertFalse(forbiddenRuntimePattern.test(snippet));
+});
+
+Deno.test("CTA tracking records /widget navigation and widget copy/docs clicks while excluding /chat", () => {
+  const origin = "https://aliceandbot.com";
+
+  assertEquals(
+    resolveCtaClick({
+      href: "/widget",
+      sourcePath: "/",
+      origin,
+    }),
+    {
+      cta: "cta_widget",
+      source_path: "/",
+      target_path: "/widget",
+    },
+  );
+
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "cta_widget_copy_embed",
+      sourcePath: "/widget",
+      origin,
+    }),
+    {
+      cta: "cta_widget_copy_embed",
+      source_path: "/widget",
+      target_path: "/widget",
+    },
+  );
+
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "cta_widget_copy_bot",
+      sourcePath: "/widget",
+      origin,
+    }),
+    {
+      cta: "cta_widget_copy_bot",
+      source_path: "/widget",
+      target_path: "/widget",
+    },
+  );
+
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "cta_widget_docs",
+      href: "/docs#widget-for-html-pages",
+      sourcePath: "/widget",
+      origin,
+    }),
+    {
+      cta: "cta_widget_docs",
+      source_path: "/widget",
+      target_path: "/docs",
+    },
+  );
+
+  assertEquals(
+    resolveCtaClick({
+      href: "/widget",
+      sourcePath: "/chat",
+      origin,
+    }),
+    null,
+  );
+
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "cta_widget_copy_embed",
+      sourcePath: "/chat/room-1",
+      origin,
+    }),
+    null,
+  );
+});
+
+Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette, and API invariants", async () => {
+  const [
+    widgetBuilderTs,
+    docsMd,
+    llmsTxt,
+    sitemapXml,
+    headerTs,
+    footerTs,
+    landingTs,
+  ] = await Promise.all([
+    Deno.readTextFile(new URL("./src/widget-builder.ts", import.meta.url)),
+    Deno.readTextFile(new URL("./src/docs.md", import.meta.url)),
+    Deno.readTextFile(new URL("./public/llms.txt", import.meta.url)),
+    Deno.readTextFile(new URL("./public/sitemap.xml", import.meta.url)),
+    Deno.readTextFile(new URL("./src/header.ts", import.meta.url)),
+    Deno.readTextFile(new URL("./src/footer.ts", import.meta.url)),
+    Deno.readTextFile(new URL("./src/landing.ts", import.meta.url)),
+  ]);
+
+  assertEquals(widgetAccentPresets.length >= 3, true);
+  assertEquals(widgetFaqs.length >= 4, true);
+
+  assertFalse(forbiddenRuntimePattern.test(widgetBuilderTs));
+  assertFalse(forbiddenRuntimePattern.test(docsMd));
+  assertFalse(forbiddenRuntimePattern.test(llmsTxt));
+
+  [widgetBuilderTs, docsMd, llmsTxt].forEach((content) => {
+    assertFalse(content.includes("dialingTo"));
+    assertFalse(content.includes("embedScript("));
+  });
+
+  assertStringIncludes(docsMd, "[Interactive Widget Builder](/widget)");
+  assertStringIncludes(docsMd, 'participants: ["<publicSignKey>"]');
+  assertStringIncludes(llmsTxt, "https://aliceandbot.com/widget");
+  assertStringIncludes(llmsTxt, 'participants: ["<publicSignKey>"]');
+  assertStringIncludes(sitemapXml, "<loc>https://aliceandbot.com/widget</loc>");
+
+  assertStringIncludes(headerTs, '{ href: widgetPath, label: "Widget" }');
+  assertStringIncludes(footerTs, 'href="${widgetPath}"');
+  assertStringIncludes(landingTs, 'href="${widgetPath}"');
+
+  assertStringIncludes(
+    widgetBuilderTs,
+    'data-track-cta="cta_widget_copy_embed"',
+  );
+  assertStringIncludes(widgetBuilderTs, 'data-track-cta="cta_widget_copy_bot"');
+  assertStringIncludes(widgetBuilderTs, 'data-track-cta="cta_widget_docs"');
+  assertStringIncludes(widgetBuilderTs, "ML-KEM-768 + X25519");
+  assertStringIncludes(widgetBuilderTs, "AES-256-GCM");
+  assertStringIncludes(widgetBuilderTs, "agents with different owners");
+  assertStringIncludes(widgetBuilderTs, "subscribeDarkMode");
+
+  assertFalse(widgetBuilderTs.includes("emerald-"));
+  assertFalse(widgetBuilderTs.includes("green-"));
+  assertFalse(widgetBuilderTs.includes("#1ea952"));
+  assertFalse(widgetBuilderTs.includes("text-[#78736a]"));
+  assertFalse(widgetBuilderTs.includes("text-[#8c867c]"));
+  assertFalse(widgetBuilderTs.includes("#b06d3b"));
+  assertFalse(widgetBuilderTs.includes("text-[#71717a]"));
+
+  const meta = routeMetaByPath["/widget"];
+  assertEquals(meta !== undefined, true);
+  assertEquals(meta.title.length <= 60, true);
+  assertEquals(
+    meta.description.length >= 120 && meta.description.length <= 160,
+    true,
+  );
+  assertStringIncludes(meta.description, "agents with different owners");
+  assertEquals(meta.canonicalPath, "/widget");
+  assertStringIncludes(meta.summaryHtml ?? "", "agents with different owners");
+  assertStringIncludes(meta.summaryHtml ?? "", 'href="/docs"');
+  assertStringIncludes(meta.summaryHtml ?? "", 'href="/mcp"');
+  assertStringIncludes(meta.summaryHtml ?? "", 'href="/security"');
+  assertStringIncludes(meta.summaryHtml ?? "", 'href="/chat"');
+});

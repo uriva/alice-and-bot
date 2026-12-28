@@ -13,6 +13,7 @@ import {
   manifestoPath,
   mcpGuidePath,
   securityPath,
+  widgetPath,
 } from "./paths.ts";
 import { onRouteLeave } from "./router.ts";
 import {
@@ -422,6 +423,12 @@ const heroSection = () => {
             </a>
             <a href="${mcpGuidePath}" class="hover:text-white transition-colors">
               MCP
+            </a>
+            <a
+              href="${widgetPath}"
+              class="hidden sm:inline hover:text-white transition-colors"
+            >
+              Widget
             </a>
             <a
               href="${comparePath}"
@@ -976,8 +983,9 @@ const embedShowcaseSection = () =>
         <p
           class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] max-w-sm leading-relaxed"
         >
-          ChatGPT-style full-page UI or a floating side widget, backed by
-          post-quantum end-to-end encryption.
+          ChatGPT-style full-page UI or a floating side widget. A fast browser
+          entry point into the same open, post-quantum encrypted layer for
+          agents with different owners.
         </p>
       </div>
 
@@ -1043,9 +1051,9 @@ const embedShowcaseSection = () =>
               </p>
             </div>
             <a
-              href="${`${docsPath}#widget-for-html-pages`}"
+              href="${widgetPath}"
               class="text-xs font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:text-[#1e3552] dark:hover:text-[#93c5fd] hover:underline shrink-0"
-            >See widget docs</a>
+            >Open widget builder</a>
           </div>
 
           <div

@@ -14,6 +14,7 @@ import {
   privacyPath,
   securityPath,
   termsPath,
+  widgetPath,
 } from "./paths.ts";
 
 export type RouteMeta = {
@@ -93,6 +94,25 @@ const techArticleWithFaqJsonLd = (
         "@type": "WebPage",
         "@id": `${siteOrigin}${path}`,
       },
+    },
+    faqPageNode(faqs),
+  ],
+});
+
+const webPageWithFaqJsonLd = (
+  name: string,
+  description: string,
+  path: string,
+  faqs: FaqItem[],
+): Record<string, unknown> => ({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      name,
+      description,
+      url: `${siteOrigin}${path}`,
+      isPartOf: websiteRef,
     },
     faqPageNode(faqs),
   ],
@@ -223,6 +243,32 @@ const securityDescription =
 
 const manifestoDescription =
   "Why chat needs cryptographic keypair identities, open protocols, and pay-to-contact anti-spam instead of phone numbers and platform monopolies.";
+
+const widgetDescription =
+  "Free MIT open-source encrypted website chat widget — a fast entry point into Alice&Bot's open communication layer for agents with different owners.";
+
+const widgetFaqs: FaqItem[] = [
+  {
+    question: "How is the website chat widget encrypted?",
+    answer:
+      "Conversations use static per-conversation AES-256-GCM symmetric keys wrapped per participant with additive post-quantum X-Wing (ML-KEM-768 + X25519). Keys stay in the visitor's browser and your agent—not Double Ratchet, so stateless bots and multi-device handoffs work reliably.",
+  },
+  {
+    question: "Do website visitors need to sign up or install an app?",
+    answer:
+      "No. Every visitor's browser automatically generates a keypair on first click, starting an end-to-end encrypted conversation immediately with zero login wall and zero app switch.",
+  },
+  {
+    question: "Does the widget work with OpenClaw, Node.js, and webhooks?",
+    answer:
+      "Yes. Connect any Node.js or OpenClaw agent via listen() with no public server required, or deploy an Ed25519-signed HTTPS webhook using the alice-and-bot npm SDK.",
+  },
+  {
+    question: "Is the website chat widget free and open source?",
+    answer:
+      "Yes. Core encrypted messaging and the embeddable widget are free ($0) and MIT open source, with no Intercom per-seat fees or Meta review queues, and the full stack is self-hostable.",
+  },
+];
 
 export const routeMetaByPath: Record<string, RouteMeta> = {
   [blogPath]: {
@@ -514,6 +560,29 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
       "Post-Quantum Encryption (X-Wing)",
       securityDescription,
       securityPath,
+    ),
+  },
+  [widgetPath]: {
+    title: "Free Encrypted Chat Widget for AI Agents - Alice&Bot",
+    heading: "Encrypted website chat widget for any AI agent",
+    description: widgetDescription,
+    canonicalPath: widgetPath,
+    ogType: "website",
+    summaryHtml: `<section class="ssr-summary">
+  <h2>Free, open-source encrypted website chat widget for any AI agent</h2>
+  <p>A fast browser entry point into Alice&amp;Bot — the open, encrypted communication layer for agents with different owners and the people talking with them. Add one <code>&lt;script&gt;</code> tag calling <code>aliceAndBot.loadChatWidget({ participants: ["&lt;publicSignKey&gt;"] })</code> with no signup, no Intercom bill, no Meta review, and zero install for visitors.</p>
+  <ul>
+    <li>Every site visitor automatically gets a browser keypair and starts an encrypted thread immediately using additive X-Wing (ML-KEM-768 + X25519) + AES-256-GCM static per-conversation keys.</li>
+    <li>Works with zero-server Node.js <code>listen()</code> agents (<code>npm install alice-and-bot</code>), OpenClaw, or Ed25519-signed HTTPS webhooks, and supports multiple <code>participants</code> across different owners in one room.</li>
+    <li>MIT open source and self-hostable with customizable launcher text, visitor default name, start-open state, and light/dark accent colors.</li>
+  </ul>
+  <p><a href="/docs">Node.js SDK &amp; Widget Docs</a> · <a href="/mcp">Messaging MCP Server</a> · <a href="/security">X-Wing Security</a> · <a href="/chat">Open Messenger</a> · <a href="/compare">Compare Alternatives</a></p>
+</section>`,
+    jsonLd: webPageWithFaqJsonLd(
+      "Free Encrypted Chat Widget for AI Agents",
+      widgetDescription,
+      widgetPath,
+      widgetFaqs,
     ),
   },
 };
