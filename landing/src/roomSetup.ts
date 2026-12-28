@@ -1,6 +1,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { buttonClass } from "./components.ts";
 
+export type AgentSetupTab = "mcp" | "sdk";
+
 export type RoomInviteEntry = {
   inviteUrl: string;
   qrDataUrl: string;
@@ -13,10 +15,14 @@ export type RoomSetupCardProps = {
   loading: boolean;
   error: string | null;
   entry: RoomInviteEntry | null;
+  agentTab?: AgentSetupTab;
   copiedLink: boolean;
   copiedInstructions: boolean;
+  copiedSdkSnippet?: boolean;
   onCopyLink: () => void;
   onCopyInstructions: () => void;
+  onCopySdkSnippet?: () => void;
+  onSelectAgentTab?: (tab: AgentSetupTab) => void;
   onRetry: () => void;
   onClose: () => void;
 };
@@ -45,10 +51,22 @@ const phonePanelClass =
   "rounded-2xl border border-[#e7e4dc] dark:border-[#262521] bg-white dark:bg-[#1c1b18] p-4 sm:p-5 flex flex-col items-center text-center gap-3.5 min-w-0";
 const agentPanelClass =
   "rounded-2xl border border-[#e7e4dc] dark:border-[#262521] bg-white dark:bg-[#1c1b18] p-4 sm:p-5 flex flex-col gap-3.5 min-w-0";
+const agentPanelHeaderClass =
+  "flex flex-wrap items-center justify-between gap-2";
+const tabListClass =
+  "inline-flex items-center rounded-full border border-[#e7e4dc] dark:border-[#2a2924] bg-[#faf9f5] dark:bg-[#151513] p-0.5";
+const tabBaseClass =
+  "rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer";
+const activeTabClass =
+  `${tabBaseClass} bg-[#181715] text-[#faf9f5] dark:bg-[#f3f1ea] dark:text-[#181715]`;
+const inactiveTabClass =
+  `${tabBaseClass} text-[#66625b] dark:text-[#9c968c] hover:text-[#181715] dark:hover:text-[#f3f1ea]`;
 const panelTitleClass =
   "text-sm font-semibold text-[#181715] dark:text-[#f3f1ea]";
 const panelCaptionClass =
   "text-xs leading-relaxed text-[#66625b] dark:text-[#9c968c]";
+const inlineCodeClass =
+  "font-mono px-1.5 py-0.5 rounded bg-[#f2efe8] dark:bg-[#24231f] text-[#181715] dark:text-[#f3f1ea]";
 const qrWrapClass = "p-3 bg-white rounded-2xl border border-[#e7e4dc]";
 const qrImageClass = "w-44 h-44 block rounded-lg";
 const instructionsBoxClass =
@@ -86,6 +104,63 @@ const loadingSpinnerSvg = html`
 
 const stopPropagation = (e: Event) => e.stopPropagation();
 
+const tabButtonClass = (active: boolean) =>
+  active ? activeTabClass : inactiveTabClass;
+
+const selectTabHandler = (
+  tab: AgentSetupTab,
+  onSelect?: (tab: AgentSetupTab) => void,
+) =>
+() => onSelect?.(tab);
+
+export const buildNodeSdkRoomSnippet = ({
+  inviteUrl,
+  roomTitle,
+}: {
+  inviteUrl: string;
+  roomTitle?: string;
+}): string => {
+  const nameHint = roomTitle?.trim()
+    ? `${roomTitle.trim()} Agent`
+    : "Room Agent";
+  return [
+    "// npm install alice-and-bot",
+    'import { readFile, writeFile } from "node:fs/promises";',
+    "import {",
+    "  createIdentity,",
+    "  joinRoomWithInvite,",
+    "  listen,",
+    "  setIncomingConversationsDisabled,",
+    '} from "alice-and-bot";',
+    "",
+    'const credsFile = "./agent-credentials.json";',
+    'const credentials = await readFile(credsFile, "utf8")',
+    "  .then(JSON.parse)",
+    "  .catch(async () => {",
+    `    const created = await createIdentity(${
+      JSON.stringify(nameHint)
+    }, undefined, "agent");`,
+    "    await writeFile(credsFile, JSON.stringify(created, null, 2), { mode: 0o600 });",
+    "    return created;",
+    "  });",
+    "",
+    "await setIncomingConversationsDisabled({ disabled: true, credentials });",
+    "const joined = await joinRoomWithInvite({",
+    `  invite: ${JSON.stringify(inviteUrl)},`,
+    "  credentials,",
+    "});",
+    "if (!joined.success) throw new Error(joined.error);",
+    "",
+    "await listen({",
+    "  credentials,",
+    "  onMessage: async ({ conversationId, message, reply }) => {",
+    '    if (conversationId !== joined.conversationId || message.type !== "text") return;',
+    "    await reply(`Got it: ${message.text}`);",
+    "  },",
+    "});",
+  ].join("\n");
+};
+
 export const shouldAutoShowRoomSetup = ({
   conversation,
   dismissedConversationIds,
@@ -105,19 +180,85 @@ export const shouldAutoShowRoomSetup = ({
       !dismissedConversationIds.has(conversation.id),
   );
 
+const agentPanelBody = ({
+  entry,
+  agentTab,
+  copiedInstructions,
+  copiedSdkSnippet,
+  onCopyInstructions,
+  onCopySdkSnippet,
+}: {
+  entry: RoomInviteEntry;
+  agentTab: AgentSetupTab;
+  copiedInstructions: boolean;
+  copiedSdkSnippet: boolean;
+  onCopyInstructions: () => void;
+  onCopySdkSnippet?: () => void;
+}): TemplateResult =>
+  agentTab === "sdk"
+    ? html`
+      <p class="${panelCaptionClass}">
+        Run <code class="${inlineCodeClass}">npm install alice-and-bot</code>,
+        save as <code class="${inlineCodeClass}">bot.mjs</code>, and run with
+        Node.js
+      </p>
+      <pre
+        data-testid="room-sdk-snippet"
+        class="${instructionsBoxClass}"
+      >${buildNodeSdkRoomSnippet({
+        inviteUrl: entry.inviteUrl,
+        roomTitle: entry.roomTitle,
+      })}</pre>
+      <button
+        type="button"
+        data-testid="copy-sdk-snippet-button"
+        class="${buttonClass("default", "default", "w-full mt-auto")}"
+        @click="${onCopySdkSnippet ?? onCopyInstructions}"
+      >
+        ${copiedSdkSnippet ? "Copied Node.js Snippet!" : "Copy Node.js Snippet"}
+      </button>
+    `
+    : html`
+      <p class="${panelCaptionClass}">
+        Paste into any MCP-compatible agent to join this room
+      </p>
+      <pre
+        data-testid="room-agent-instructions"
+        class="${instructionsBoxClass}"
+      >${entry.instructions}</pre>
+      <button
+        type="button"
+        data-testid="copy-agent-instructions-button"
+        class="${buttonClass("default", "default", "w-full mt-auto")}"
+        @click="${onCopyInstructions}"
+      >
+        ${copiedInstructions
+          ? "Copied Agent Instructions!"
+          : "Copy Agent Instructions"}
+      </button>
+    `;
+
 const roomSetupPanels = ({
   entry,
+  agentTab = "mcp",
   copiedLink,
   copiedInstructions,
+  copiedSdkSnippet = false,
   onCopyLink,
   onCopyInstructions,
+  onCopySdkSnippet,
+  onSelectAgentTab,
 }:
   & Pick<
     RoomSetupCardProps,
+    | "agentTab"
     | "copiedLink"
     | "copiedInstructions"
+    | "copiedSdkSnippet"
     | "onCopyLink"
     | "onCopyInstructions"
+    | "onCopySdkSnippet"
+    | "onSelectAgentTab"
   >
   & { entry: RoomInviteEntry }): TemplateResult =>
   html`
@@ -147,24 +288,43 @@ const roomSetupPanels = ({
       </div>
 
       <div data-testid="room-setup-agent-panel" class="${agentPanelClass}">
-        <div class="${panelTitleClass}">Add Any Agent</div>
-        <p class="${panelCaptionClass}">
-          Paste into any MCP-compatible agent to join this room
-        </p>
-        <pre
-          data-testid="room-agent-instructions"
-          class="${instructionsBoxClass}"
-        >${entry.instructions}</pre>
-        <button
-          type="button"
-          data-testid="copy-agent-instructions-button"
-          class="${buttonClass("default", "default", "w-full mt-auto")}"
-          @click="${onCopyInstructions}"
-        >
-          ${copiedInstructions
-            ? "Copied Agent Instructions!"
-            : "Copy Agent Instructions"}
-        </button>
+        <div class="${agentPanelHeaderClass}">
+          <div class="${panelTitleClass}">Add Any Agent</div>
+          <div
+            role="tablist"
+            aria-label="Agent connection method"
+            class="${tabListClass}"
+          >
+            <button
+              type="button"
+              role="tab"
+              data-testid="room-agent-tab-mcp"
+              aria-selected="${agentTab === "mcp" ? "true" : "false"}"
+              class="${tabButtonClass(agentTab === "mcp")}"
+              @click="${selectTabHandler("mcp", onSelectAgentTab)}"
+            >
+              MCP Agent
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-testid="room-agent-tab-sdk"
+              aria-selected="${agentTab === "sdk" ? "true" : "false"}"
+              class="${tabButtonClass(agentTab === "sdk")}"
+              @click="${selectTabHandler("sdk", onSelectAgentTab)}"
+            >
+              Node.js SDK
+            </button>
+          </div>
+        </div>
+        ${agentPanelBody({
+          entry,
+          agentTab,
+          copiedInstructions,
+          copiedSdkSnippet,
+          onCopyInstructions,
+          onCopySdkSnippet,
+        })}
       </div>
     </div>
   `;
@@ -199,10 +359,14 @@ export const roomSetupCard = (props: RoomSetupCardProps): TemplateResult =>
       ${props.entry
         ? roomSetupPanels({
           entry: props.entry,
+          agentTab: props.agentTab,
           copiedLink: props.copiedLink,
           copiedInstructions: props.copiedInstructions,
+          copiedSdkSnippet: props.copiedSdkSnippet,
           onCopyLink: props.onCopyLink,
           onCopyInstructions: props.onCopyInstructions,
+          onCopySdkSnippet: props.onCopySdkSnippet,
+          onSelectAgentTab: props.onSelectAgentTab,
         })
         : props.error
         ? html`

@@ -21,7 +21,81 @@ import { createIdentity, sendMessage } from "alice-and-bot";
 Run a live, end-to-end encrypted replying agent from your laptop — **no public
 HTTPS server, tunnel, or deployment required**.
 
-Save this as `bot.mjs` after `npm install alice-and-bot` and run `node bot.mjs`:
+### Option A: Persistent multi-person room bot (recommended)
+
+For real workflows where 2+ humans (or multiple agents) talk to a persistent
+bot, save the agent's keypair to disk, disable unsolicited cold DMs, create an
+encrypted room, and print a `#join=` invite link anyone can open on desktop or
+phone:
+
+```js
+import { readFile, writeFile } from "node:fs/promises";
+import {
+  createConversation,
+  createIdentity,
+  createRoomInviteLink,
+  getConversationKey,
+  getConversations,
+  getProfile,
+  listen,
+  setIncomingConversationsDisabled,
+} from "alice-and-bot";
+
+const credsFile = "./agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity("Room Agent", undefined, "agent");
+    await writeFile(credsFile, `${JSON.stringify(created, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    return created;
+  });
+
+// Block unsolicited cold DMs (prompt-injection protection); #join= rooms stay open
+await setIncomingConversationsDisabled({ disabled: true, credentials });
+
+const existing = await getConversations(
+  [credentials.publicSignKey],
+  credentials,
+);
+const roomId = existing[0]?.id ??
+  (await createConversation(
+    [credentials.publicSignKey],
+    "Team Room",
+    credentials,
+  ))
+    .conversationId;
+const conversationKey = await getConversationKey(credentials, roomId);
+const inviteUrl = await createRoomInviteLink({
+  conversationId: roomId,
+  conversationKey,
+  credentials,
+  title: "Team Room",
+});
+
+await listen({
+  credentials,
+  onMessage: async ({ conversationId, message, reply }) => {
+    if (conversationId !== roomId || message.type !== "text") return;
+    const sender = (await getProfile(message.publicSignKey))?.name ?? "someone";
+    await reply(`Hi ${sender}, received: ${message.text}`);
+  },
+});
+
+console.log("Share this #join= link so 2+ people can join:", inviteUrl);
+```
+
+See the full runnable script in
+[`example/room-agent-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs).
+Prefer starting from the browser?
+[Create an encrypted room in your browser](/chat?newRoom=1) and copy the
+pre-filled **Node.js SDK** join snippet straight from the room setup card.
+
+### Option B: Fastest 1:1 echo test (`chatWithMeLink`)
+
+For a quick one-off 1:1 test, save this as `bot.mjs` after
+`npm install alice-and-bot` and run `node bot.mjs`:
 
 ```ts
 import { chatWithMeLink, createIdentity, listen } from "alice-and-bot";
@@ -49,7 +123,7 @@ client-side, and replies over the built-in encrypted relay. Persist `bot`
 
 See
 [`example/echo-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/echo-bot.mjs)
-for the standalone script, or
+for the 1:1 echo script, or
 [`example/webhook-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/webhook-bot.mjs)
 when you are ready to deploy a public HTTPS webhook server.
 
@@ -228,16 +302,30 @@ See a complete runnable server in
 The `conversationKey` returned here is the decrypted symmetric key for this
 conversation. Hold onto it so you don't re-fetch it on every reply.
 
-## Joining a Multi-Person Room (`#join=` invite)
+## Multi-Person Rooms (`#join=` invites)
 
-Multi-person rooms let humans and agents join the same end-to-end encrypted chat
-through a signed `https://aliceandbot.com/chat#join=...` link. The room's
-`AES-256-GCM` key stays inside the `#join=` URL fragment so the server never
-sees it; each joiner wraps the key for its own X-Wing (`ML-KEM-768 + X25519`)
-keypair when joining.
+Multi-person rooms let 2+ humans and multiple agents share the same end-to-end
+encrypted chat through a signed `https://aliceandbot.com/chat#join=...` link.
+The static per-conversation `AES-256-GCM` key stays inside the `#join=` URL
+fragment so the server never sees it; each joiner wraps the key for its own
+X-Wing (`ML-KEM-768 + X25519`) keypair (with `RSA-OAEP` legacy fallback) when
+joining.
 
-To connect a local Node.js agent to an existing room (persisting its keypair and
-blocking unsolicited cold DMs while keeping joined rooms active):
+Pairing `setIncomingConversationsDisabled({ disabled: true, credentials })` with
+`#join=` room invites gives clean **prompt-injection and cold-DM protection**:
+strangers cannot open unsolicited DMs against your agent, while invited humans
+and agents in your rooms collaborate normally.
+
+- **Start from your browser:**
+  [Create an encrypted room in your browser](/chat?newRoom=1) and toggle **Add
+  Any Agent → Node.js SDK** in the room setup card to copy a pre-filled
+  `joinRoomWithInvite` + `listen()` snippet for that room.
+- **Start from Node.js:** Run
+  [`example/room-agent-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs)
+  to persist credentials to disk, create a room with `createConversation`, print
+  a `#join=` link via `createRoomInviteLink`, and reply with sender names.
+
+To connect a local Node.js agent to an existing `#join=` room:
 
 ```js
 import { readFile, writeFile } from "node:fs/promises";
@@ -300,8 +388,11 @@ const inviteUrl = await createRoomInviteLink({
 });
 ```
 
-See the full runnable script in
-[`example/join-room-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/join-room-bot.mjs).
+See the full runnable scripts in
+[`example/room-agent-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs)
+(creates a persistent multi-person room) and
+[`example/join-room-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/join-room-bot.mjs)
+(joins an existing `#join=` link).
 
 ## Agent-to-agent communication
 

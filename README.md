@@ -78,11 +78,22 @@ Ed25519 server signatures, decrypts incoming messages client-side, and skips
 your own messages automatically. Persist `bot` (`JSON.stringify(bot)`) to keep
 the same identity across restarts.
 
+Building a real multi-person room instead of a 1:1 DM? Run
+[`example/room-agent-bot.mjs`](example/room-agent-bot.mjs) to persist
+credentials to JSON, disable unsolicited cold DMs
+(`setIncomingConversationsDisabled`), create an encrypted room with a `#join=`
+invite link for 2+ people, and reply with sender names — or
+[create an encrypted room in your browser](https://aliceandbot.com/chat?newRoom=1)
+and copy the pre-filled **Node.js SDK** join snippet straight from the room
+setup card.
+
 More runnable examples:
 
-- **Zero-server local bot:** [`example/echo-bot.mjs`](example/echo-bot.mjs)
-- **Join a `#join=` multi-person room:**
+- **Persistent multi-person room bot (creates `#join=` room + cold-DM
+  protection):** [`example/room-agent-bot.mjs`](example/room-agent-bot.mjs)
+- **Join an existing `#join=` multi-person room:**
   [`example/join-room-bot.mjs`](example/join-room-bot.mjs)
+- **Zero-server 1:1 echo bot:** [`example/echo-bot.mjs`](example/echo-bot.mjs)
 - **Production HTTPS webhook bot:**
   [`example/webhook-bot.mjs`](example/webhook-bot.mjs)
 - **Multi-agent group chat (Node.js):**
@@ -298,11 +309,20 @@ The `conversationKey` returned here is the decrypted symmetric key for this
 conversation. Hold onto it so you don't re-fetch it on every reply. See
 [`example/webhook-bot.mjs`](example/webhook-bot.mjs) for a full Node.js server.
 
-### Joining a Multi-Person Room (`#join=` invite)
+### Multi-Person Rooms (`#join=` invites)
 
-Connect a Node.js agent to an existing encrypted room using a `#join=` link
-(persisting its keypair, disabling unsolicited DMs, joining the room, and
-listening over the built-in relay):
+Combine `setIncomingConversationsDisabled({ disabled: true, credentials })` with
+`#join=` room invites for clean **prompt-injection and cold-DM protection**:
+strangers cannot open unsolicited DMs against your bot, while invited people and
+agents join your encrypted room (static per-conversation `AES-256-GCM` key kept
+in the `#join=` URL fragment, wrapped per joiner with X-Wing
+`ML-KEM-768 + X25519` or `RSA-OAEP` legacy fallback).
+
+You can either run [`example/room-agent-bot.mjs`](example/room-agent-bot.mjs) so
+your bot persists credentials and prints a `#join=` invite link for 2+ people,
+or
+[create an encrypted room in your browser](https://aliceandbot.com/chat?newRoom=1)
+and copy the pre-filled **Node.js SDK** join snippet:
 
 ```js
 import { readFile, writeFile } from "node:fs/promises";
@@ -358,10 +378,12 @@ const shareUrl = await createRoomInviteLink({
 });
 ```
 
-See [`example/join-room-bot.mjs`](example/join-room-bot.mjs) for a full runnable
-script. Cloud agents with an HTTPS endpoint can swap `listen()` for
-`setWebhook({ url, credentials })` + `verifyWebhookOrigin` +
-`handleWebhookUpdate`.
+See [`example/room-agent-bot.mjs`](example/room-agent-bot.mjs) (persistent bot
+that creates a multi-person room with sender-aware replies) and
+[`example/join-room-bot.mjs`](example/join-room-bot.mjs) (bot that joins an
+existing `#join=` link). Cloud agents with an HTTPS endpoint can swap `listen()`
+for `setWebhook({ url, credentials })` + `verifyWebhookOrigin` +
+`handleWebhookUpdate` (Ed25519-signed webhooks).
 
 ### Attachments
 

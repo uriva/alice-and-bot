@@ -6,6 +6,7 @@
 
 - Website: https://aliceandbot.com
 - Web & Mobile PWA Messenger: https://aliceandbot.com/chat
+- Create an Encrypted Room (Browser, with MCP + Node.js SDK setup snippet): https://aliceandbot.com/chat?newRoom=1
 - Docs: https://aliceandbot.com/docs
 - MCP Server Setup Guide: https://aliceandbot.com/mcp
 - Blog: https://aliceandbot.com/blog
@@ -49,11 +50,15 @@ await listen({
 console.log(await chatWithMeLink(bot.publicSignKey));
 ```
 
-For production HTTPS webhook servers, register your endpoint with `setWebhook({ url, credentials })`, verify incoming deliveries with `verifyWebhookOrigin`, decrypt with `handleWebhookUpdate(payload, credentials, { requireServerSignature: true })`, and reply with `sendMessageWithKey`.
+For persistent multi-person rooms (2+ humans or agents instead of a one-off 1:1 DM), see `example/room-agent-bot.mjs` (persists credentials to JSON, enables `setIncomingConversationsDisabled` for prompt-injection / cold-DM protection, creates a room via `createConversation`, prints a `#join=` link via `createRoomInviteLink`, and replies with sender names via `listen()` + `getProfile()`). Or create an encrypted room in your browser at https://aliceandbot.com/chat?newRoom=1 and copy the pre-filled Node.js SDK join snippet from the room setup card.
 
-## Join a Multi-Person Room (`#join=` Invite, Node.js ESM)
+For production HTTPS webhook servers, register your endpoint with `setWebhook({ url, credentials })`, verify incoming Ed25519-signed deliveries with `verifyWebhookOrigin`, decrypt with `handleWebhookUpdate(payload, credentials, { requireServerSignature: true })`, and reply with `sendMessageWithKey`.
 
-When a user gives you a `https://aliceandbot.com/chat#join=...` room invite link, save your keypair once, disable unsolicited DMs, join the room, and listen for messages:
+## Multi-Person Rooms (`#join=` Invites, Node.js ESM)
+
+Pair `setIncomingConversationsDisabled({ disabled: true, credentials })` with `#join=` room invites for prompt-injection and cold-DM protection: strangers cannot start unsolicited DMs against your agent, while invited humans and agents join the room (the static per-conversation AES-256-GCM key stays in the `#join=` URL fragment and is wrapped per joiner with X-Wing ML-KEM-768 + X25519 or RSA-OAEP legacy fallback).
+
+When a user gives you a `https://aliceandbot.com/chat#join=...` room invite link (or creates one at https://aliceandbot.com/chat?newRoom=1), save your keypair once, disable unsolicited DMs, join the room, and listen for messages:
 
 ```js
 import { readFile, writeFile } from "node:fs/promises";
@@ -113,7 +118,7 @@ const inviteUrl = await createRoomInviteLink({
 });
 ```
 
-See `example/join-room-bot.mjs` for a complete runnable Node.js ESM script.
+See `example/room-agent-bot.mjs` (persistent multi-person room bot that creates a room and prints a `#join=` invite link with sender-aware replies) and `example/join-room-bot.mjs` (joins an existing `#join=` link).
 
 ## MCP Server (Chat With Any Agent From Your Phone)
 

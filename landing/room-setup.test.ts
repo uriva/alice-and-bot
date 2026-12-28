@@ -2,6 +2,7 @@ import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
 import type { TemplateResult } from "lit";
 import { buildAgentRoomInstructions } from "../protocol/src/roomInvite.ts";
 import {
+  buildNodeSdkRoomSnippet,
   type RoomInviteEntry,
   roomSetupCard,
   roomSetupModal,
@@ -201,4 +202,138 @@ Deno.test("room setup UI wiring preserves New Chat button and exposes room invit
   assertStringIncludes(chatBoxTs, 'data-testid="header-invite-button"');
   assertStringIncludes(chatBoxTs, "Invite / Add Agent");
   assertStringIncludes(chatBoxTs, "roomBanner");
+  assertStringIncludes(chatTs, "buildNodeSdkRoomSnippet");
+  assertStringIncludes(chatTs, "onSelectAgentTab");
+  assertStringIncludes(chatTs, "onCopySdkSnippet");
+  assertFalse(chatTs.includes("data-track-cta"));
+  assertFalse(chatTs.includes("posthog"));
+});
+
+Deno.test("buildNodeSdkRoomSnippet produces a copy-paste Node.js ESM join snippet pre-filled with the invite link", () => {
+  const snippet = buildNodeSdkRoomSnippet({
+    inviteUrl: syntheticInviteUrl,
+    roomTitle: "Demo Room",
+  });
+
+  assertStringIncludes(snippet, "npm install alice-and-bot");
+  assertStringIncludes(snippet, "joinRoomWithInvite");
+  assertStringIncludes(snippet, "listen");
+  assertStringIncludes(snippet, "setIncomingConversationsDisabled");
+  assertStringIncludes(snippet, syntheticInviteUrl);
+  assertFalse(/\bdeno\b|jsr\.io|@alice-and-bot\/core/i.test(snippet));
+});
+
+Deno.test("roomSetupCard toggles between MCP Agent and Node.js SDK panels with light and dark styles", () => {
+  const mcpRendered = flattenTemplate(
+    roomSetupCard({
+      mode: "inline",
+      loading: false,
+      error: null,
+      entry: syntheticEntry,
+      agentTab: "mcp",
+      copiedLink: false,
+      copiedInstructions: false,
+      copiedSdkSnippet: false,
+      onCopyLink: noop,
+      onCopyInstructions: noop,
+      onCopySdkSnippet: noop,
+      onSelectAgentTab: noop,
+      onRetry: noop,
+      onClose: noop,
+    }),
+  );
+
+  assertStringIncludes(mcpRendered, 'data-testid="room-agent-tab-mcp"');
+  assertStringIncludes(mcpRendered, 'data-testid="room-agent-tab-sdk"');
+  assertStringIncludes(mcpRendered, "MCP Agent");
+  assertStringIncludes(mcpRendered, "Node.js SDK");
+  assertStringIncludes(mcpRendered, 'data-testid="room-agent-instructions"');
+  assertStringIncludes(mcpRendered, "aliceandbot_join_room");
+
+  const sdkRendered = flattenTemplate(
+    roomSetupCard({
+      mode: "inline",
+      loading: false,
+      error: null,
+      entry: syntheticEntry,
+      agentTab: "sdk",
+      copiedLink: false,
+      copiedInstructions: false,
+      copiedSdkSnippet: false,
+      onCopyLink: noop,
+      onCopyInstructions: noop,
+      onCopySdkSnippet: noop,
+      onSelectAgentTab: noop,
+      onRetry: noop,
+      onClose: noop,
+    }),
+  );
+
+  assertStringIncludes(sdkRendered, 'data-testid="room-sdk-snippet"');
+  assertStringIncludes(sdkRendered, 'data-testid="copy-sdk-snippet-button"');
+  assertStringIncludes(sdkRendered, "Copy Node.js Snippet");
+  assertStringIncludes(sdkRendered, "npm install alice-and-bot");
+  assertStringIncludes(sdkRendered, "joinRoomWithInvite");
+  assertStringIncludes(sdkRendered, "listen");
+  assertStringIncludes(sdkRendered, syntheticInviteUrl);
+  assertFalse(sdkRendered.includes("emerald-"));
+  assertFalse(sdkRendered.includes("green-"));
+  assertFalse(sdkRendered.includes("data-track-cta"));
+
+  const sdkCopied = flattenTemplate(
+    roomSetupModal({
+      loading: false,
+      error: null,
+      entry: syntheticEntry,
+      agentTab: "sdk",
+      copiedLink: false,
+      copiedInstructions: false,
+      copiedSdkSnippet: true,
+      onCopyLink: noop,
+      onCopyInstructions: noop,
+      onCopySdkSnippet: noop,
+      onSelectAgentTab: noop,
+      onRetry: noop,
+      onClose: noop,
+    }),
+  );
+  assertStringIncludes(sdkCopied, "Copied Node.js Snippet!");
+});
+
+Deno.test("multi-person SDK quickstart example and docs wire sidebar nav, /chat?newRoom=1, and stay Node.js-only", async () => {
+  const [guideTs, docsMd, readmeMd, llmsTxt, skillMd, roomBotMjs, roomSetupTs] =
+    await Promise.all([
+      Deno.readTextFile(new URL("./src/guide.ts", import.meta.url)),
+      Deno.readTextFile(new URL("./src/docs.md", import.meta.url)),
+      Deno.readTextFile(new URL("../README.md", import.meta.url)),
+      Deno.readTextFile(new URL("./public/llms.txt", import.meta.url)),
+      Deno.readTextFile(new URL("../skill/SKILL.md", import.meta.url)),
+      Deno.readTextFile(
+        new URL("../example/room-agent-bot.mjs", import.meta.url),
+      ),
+      Deno.readTextFile(new URL("./src/roomSetup.ts", import.meta.url)),
+    ]);
+
+  assertStringIncludes(guideTs, '"multi-person-rooms-join-invites"');
+  assertStringIncludes(docsMd, "## Multi-Person Rooms (`#join=` invites)");
+
+  assertStringIncludes(roomBotMjs, "createConversation");
+  assertStringIncludes(roomBotMjs, "createRoomInviteLink");
+  assertStringIncludes(roomBotMjs, "setIncomingConversationsDisabled");
+  assertStringIncludes(roomBotMjs, "listen");
+  assertStringIncludes(roomBotMjs, "getProfile");
+  assertStringIncludes(roomBotMjs, "agent-credentials.json");
+
+  [docsMd, readmeMd, llmsTxt, skillMd].forEach((doc) => {
+    assertStringIncludes(doc, "room-agent-bot.mjs");
+    assertStringIncludes(doc, "/chat?newRoom=1");
+    assertStringIncludes(doc, "setIncomingConversationsDisabled");
+  });
+
+  const forbidden = /\bdeno\b|jsr\.io|@alice-and-bot\/core/i;
+  [docsMd, readmeMd, llmsTxt, skillMd, roomBotMjs, roomSetupTs].forEach(
+    (src) => {
+      assertFalse(forbidden.test(src));
+    },
+  );
 });

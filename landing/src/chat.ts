@@ -94,6 +94,8 @@ import {
   type RoomInvitePayload,
 } from "../../protocol/src/roomInvite.ts";
 import {
+  type AgentSetupTab,
+  buildNodeSdkRoomSnippet,
   type RoomInviteEntry,
   roomSetupCard,
   roomSetupModal,
@@ -634,7 +636,8 @@ const dismissedRoomBannerIds = new Set<string>();
 
 const roomInviteState: {
   modalConvId: string | null;
-  copiedField: "link" | "instructions" | null;
+  agentTab: AgentSetupTab;
+  copiedField: "link" | "instructions" | "sdk" | null;
   copiedTimer: ReturnType<typeof setTimeout> | null;
   pendingJoin: { rawInvite: string; payload: RoomInvitePayload } | null;
   joinInFlight: boolean;
@@ -642,6 +645,7 @@ const roomInviteState: {
   handledNewRoomSearch: string | null;
 } = {
   modalConvId: null,
+  agentTab: "mcp",
   copiedField: null,
   copiedTimer: null,
   pendingJoin: null,
@@ -660,6 +664,7 @@ const resetRoomInviteState = () => {
     roomInviteState.copiedTimer = null;
   }
   roomInviteState.modalConvId = null;
+  roomInviteState.agentTab = "mcp";
   roomInviteState.copiedField = null;
   roomInviteState.pendingJoin = null;
   roomInviteState.joinInFlight = false;
@@ -1972,7 +1977,7 @@ const ensureRoomInvite = async (
   }
 };
 
-const markRoomInviteCopied = (field: "link" | "instructions") => {
+const markRoomInviteCopied = (field: "link" | "instructions" | "sdk") => {
   roomInviteState.copiedField = field;
   if (roomInviteState.copiedTimer !== null) {
     clearTimeout(roomInviteState.copiedTimer);
@@ -2005,6 +2010,27 @@ const copyRoomAgentInstructions = async (conversationId: string) => {
   } else {
     showToast("Failed to copy instructions", "error");
   }
+};
+
+const copyRoomSdkSnippet = async (conversationId: string) => {
+  const entry = roomInviteCache.get(conversationId);
+  if (!entry) return;
+  const snippet = buildNodeSdkRoomSnippet({
+    inviteUrl: entry.inviteUrl,
+    roomTitle: entry.roomTitle,
+  });
+  if (await copyToClipboard(snippet)) {
+    markRoomInviteCopied("sdk");
+    showToast("Node.js snippet copied", "success");
+  } else {
+    showToast("Failed to copy Node.js snippet", "error");
+  }
+};
+
+const setRoomAgentTab = (tab: AgentSetupTab) => {
+  if (roomInviteState.agentTab === tab) return;
+  roomInviteState.agentTab = tab;
+  rerenderChat();
 };
 
 const openRoomInviteModal = (conversationId: string) => {
@@ -2200,10 +2226,14 @@ const roomSetupPropsFor = (
     (!roomInviteCache.has(convId) && !roomInviteErrors.has(convId)),
   error: roomInviteErrors.get(convId) ?? null,
   entry: roomInviteCache.get(convId) ?? null,
+  agentTab: roomInviteState.agentTab,
   copiedLink: roomInviteState.copiedField === "link",
   copiedInstructions: roomInviteState.copiedField === "instructions",
+  copiedSdkSnippet: roomInviteState.copiedField === "sdk",
   onCopyLink: () => copyRoomInviteLink(convId),
   onCopyInstructions: () => copyRoomAgentInstructions(convId),
+  onCopySdkSnippet: () => copyRoomSdkSnippet(convId),
+  onSelectAgentTab: setRoomAgentTab,
   onRetry: () => ensureRoomInvite(convId, undefined, true),
   onClose,
 });
