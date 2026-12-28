@@ -5,6 +5,8 @@ export const dayMs = 24 * 3600 * 1000;
 export const weekMs = 7 * dayMs;
 export const weeksShown = 12;
 export const maxWeeks = 26;
+export const rollUpDefaultWeeks = 5;
+export const maxRecomputeWeeks = 12;
 
 const messagePageSize = 10_000;
 const participantChunkSize = 200;
@@ -458,9 +460,12 @@ export const rollUpWeek = async (
   return row;
 };
 
-// Each run refreshes the running week and finalizes the week that just closed.
+// Each run refreshes the running week and recent weeks covering the 30-day rolling window.
 export const rollUpRecentWeeks = (
-  { nowMs = Date.now(), weeks = 2 }: { nowMs?: number; weeks?: number } = {},
+  { nowMs = Date.now(), weeks = rollUpDefaultWeeks }: {
+    nowMs?: number;
+    weeks?: number;
+  } = {},
 ): Promise<WeeklyConversationCount[]> => {
   const currentWeekStart = weekStartMs(nowMs);
   const weekStarts = Array.from(
