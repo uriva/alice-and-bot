@@ -1387,13 +1387,15 @@ export const pickBestConversation = <
 
 export const createConversationSafely = <T extends object>(
   create: () => Promise<T | { error: unknown }>,
-  onSettled: (result: T | null) => void,
+  onSettled: (result: T | null, error?: unknown) => void,
 ): void => {
   create()
-    .then((result) => onSettled("error" in result ? null : result))
+    .then((result) =>
+      "error" in result ? onSettled(null, result.error) : onSettled(result)
+    )
     .catch((error) => {
       console.error("Error creating conversation:", error);
-      onSettled(null);
+      onSettled(null, error);
     });
 };
 
@@ -1432,34 +1434,86 @@ const subscribeConversationsActivity = (
   return () => unsubs.forEach((u) => u());
 };
 
-export const getOrCreateConversation = (
+const nonRetryableConversationErrors = new Set([
+  "incoming-conversations-disabled",
+  "invalid-participants",
+  "must-own-an-identity",
+  "invalid-auth",
+  "insufficient-balance",
+]);
+
+type GetOrCreateConversationDeps = {
+  create: (
+    participants: string[],
+    title: string,
+    credentials: Credentials,
+  ) => Promise<{ conversationId: string } | { error: unknown }>;
+  subscribe: (
+    credentials: Credentials,
+    onChange: (conversations: Conversation[] | null) => void,
+  ) => () => void;
+  subscribeActivity: (
+    conversationIds: string[],
+    onChange: (activity: Record<string, ConversationActivity>) => void,
+    credentials?: Credentials,
+  ) => () => void;
+  rename: (args: {
+    conversationId: string;
+    title: string;
+    credentials: Credentials;
+  }) => Promise<unknown>;
+  register: (credentials: Credentials) => unknown;
+};
+
+export const makeGetOrCreateConversation = ({
+  create,
+  subscribe,
+  subscribeActivity,
+  rename,
+  register,
+}: GetOrCreateConversationDeps) =>
+(
   credentials: Credentials,
   participants: string[],
   onConversation: (id: string) => void,
   title = "",
+  onError?: (error: unknown) => void,
 ): () => void => {
   const fixedParticipants = sort(
     unique([credentials.publicSignKey, ...participants]),
   );
-  let inFlight = false;
-  let activityUnsub: (() => void) | null = null;
+  const state: {
+    inFlight: boolean;
+    stopped: boolean;
+    terminalError: boolean;
+    activityUnsub: (() => void) | null;
+  } = {
+    inFlight: false,
+    stopped: false,
+    terminalError: false,
+    activityUnsub: null,
+  };
   const teardown = () => {
-    activityUnsub?.();
-    activityUnsub = null;
+    state.activityUnsub?.();
+    state.activityUnsub = null;
   };
   const createIfNeeded = () => {
-    if (inFlight) return;
-    inFlight = true;
+    if (state.inFlight || state.stopped || state.terminalError) return;
+    state.inFlight = true;
     createConversationSafely(
-      () =>
-        createConversation(accessAdminDb)(
-          fixedParticipants,
-          title,
-          credentials,
-        ),
-      (result) => {
-        if (!result) inFlight = false;
-        else if (
+      () => create(fixedParticipants, title, credentials),
+      (result, error) => {
+        if (state.stopped) return;
+        if (!result) {
+          state.inFlight = false;
+          if (
+            typeof error === "string" &&
+            nonRetryableConversationErrors.has(error)
+          ) {
+            state.terminalError = true;
+          }
+          onError?.(error);
+        } else if (
           "conversationId" in result &&
           typeof result.conversationId === "string"
         ) {
@@ -1468,11 +1522,11 @@ export const getOrCreateConversation = (
       },
     );
   };
-  registerCredentials(credentials);
-  const unsub = subscribeConversations(
+  register(credentials);
+  const unsub = subscribe(
     credentials,
     (conversations) => {
-      if (!conversations) return;
+      if (!conversations || state.stopped) return;
       const matches = conversations.filter(
         matchesParticipants(fixedParticipants),
       );
@@ -1481,7 +1535,7 @@ export const getOrCreateConversation = (
       if (title && title !== "Chat") {
         matches.forEach((conv) => {
           if (conv.title !== title) {
-            renameConversation({
+            rename({
               conversationId: conv.id,
               title,
               credentials,
@@ -1490,9 +1544,10 @@ export const getOrCreateConversation = (
         });
       }
       if (matches.length === 1) return onConversation(matches[0].id);
-      activityUnsub = subscribeConversationsActivity(
+      state.activityUnsub = subscribeActivity(
         matches.map((c) => c.id),
         (activity) => {
+          if (state.stopped) return;
           const best = pickBestConversation(matches, (id) => activity[id]);
           if (best) onConversation(best.id);
         },
@@ -1501,10 +1556,25 @@ export const getOrCreateConversation = (
     },
   );
   return () => {
+    state.stopped = true;
     teardown();
     unsub();
   };
 };
+
+export const getOrCreateConversation: (
+  credentials: Credentials,
+  participants: string[],
+  onConversation: (id: string) => void,
+  title?: string,
+  onError?: (error: unknown) => void,
+) => () => void = makeGetOrCreateConversation({
+  create: createConversation(accessAdminDb),
+  subscribe: subscribeConversations,
+  subscribeActivity: subscribeConversationsActivity,
+  rename: renameConversation,
+  register: registerCredentials,
+});
 
 export const sendInitialMessage = (
   conversationId: string,
@@ -1525,3 +1595,83 @@ export const sendInitialMessage = (
     message: { type: "text", text: initialMessage },
   }).catch((e) => console.error("failed sending initial message", e));
 };
+
+export const makeSendInitialMessageWhenEmpty = ({
+  subscribeKey,
+  subscribeMessages,
+  send,
+}: {
+  subscribeKey: (
+    conversationId: string,
+    credentials: Credentials,
+    onChange: (key: string | null) => void,
+  ) => () => void;
+  subscribeMessages: (
+    conversationId: string,
+    conversationKey: string,
+    onChange: (state: { messages: unknown[] | null }) => void,
+  ) => () => void;
+  send: (
+    conversationId: string,
+    conversationKey: string,
+    credentials: Credentials,
+    initialMessage: string,
+    messageCount: number,
+  ) => void;
+}) =>
+(
+  conversationId: string,
+  credentials: Credentials,
+  initialMessage: string,
+): () => void => {
+  if (!conversationId || !initialMessage.trim()) return () => {};
+  const state: {
+    disposed: boolean;
+    settled: boolean;
+    unsubMessages: (() => void) | null;
+    unsubKey: (() => void) | null;
+  } = {
+    disposed: false,
+    settled: false,
+    unsubMessages: null,
+    unsubKey: null,
+  };
+  const cleanup = () => {
+    state.disposed = true;
+    state.unsubMessages?.();
+    state.unsubMessages = null;
+    state.unsubKey?.();
+    state.unsubKey = null;
+  };
+  const unsubKey = subscribeKey(conversationId, credentials, (key) => {
+    if (state.disposed || state.settled || !key) return;
+    state.unsubMessages?.();
+    const unsubMessages = subscribeMessages(
+      conversationId,
+      key,
+      ({ messages }) => {
+        if (state.disposed || state.settled || messages === null) return;
+        state.settled = true;
+        if (messages.length === 0) {
+          send(conversationId, key, credentials, initialMessage, 0);
+        }
+        cleanup();
+      },
+    );
+    if (state.disposed) unsubMessages();
+    else state.unsubMessages = unsubMessages;
+  });
+  if (state.disposed) unsubKey();
+  else state.unsubKey = unsubKey;
+  return cleanup;
+};
+
+export const sendInitialMessageWhenEmpty: (
+  conversationId: string,
+  credentials: Credentials,
+  initialMessage: string,
+) => () => void = makeSendInitialMessageWhenEmpty({
+  subscribeKey: subscribeConversationKey,
+  subscribeMessages: subscribeDecryptedMessages,
+  send: sendInitialMessage,
+});
