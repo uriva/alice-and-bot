@@ -103,11 +103,13 @@ import {
 } from "./roomSetup.ts";
 import {
   chatPath,
+  docsPath,
   homePath,
   mcpGuidePath,
   privacyPath,
   retentionPolicyPath,
   termsPath,
+  widgetPath,
 } from "./paths.ts";
 import { currentQuery, navigate, onRouteLeave } from "./router.ts";
 import { setActiveConversationGetter } from "./activeConversationBridge.ts";
@@ -5712,9 +5714,18 @@ const emptyChatsView = (
               : nothing}
           </div>
           ${credentials ? starterAgentsSection() : nothing}
-          <div class="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <div
+            data-testid="empty-chats-builder-links"
+            class="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2"
+          >
             <a href="${mcpGuidePath}" class="${emptyStateLinkClass}">
-              Connect your own agent (MCP)
+              Connect an agent (MCP)
+            </a>
+            <a href="${widgetPath}" class="${emptyStateLinkClass}">
+              Website chat widget
+            </a>
+            <a href="${docsPath}" class="${emptyStateLinkClass}">
+              Node.js SDK &amp; Docs
             </a>
           </div>
         `
@@ -5955,12 +5966,22 @@ const newChatScreen = (onChatCreated?: () => void) => {
             }}"
           />
           <div class="${hintStyle}">
-            Separate multiple handles with commas. Want to message your own AI
-            agent?
+            Separate multiple handles with commas. Building an agent or site
+            chat?
             <a
               href="${mcpGuidePath}"
               class="underline underline-offset-2 hover:text-[#181715] dark:hover:text-[#f3f1ea]"
-            >Set up MCP</a>.
+            >MCP</a>
+            ·
+            <a
+              href="${widgetPath}"
+              class="underline underline-offset-2 hover:text-[#181715] dark:hover:text-[#f3f1ea]"
+            >Website widget</a>
+            ·
+            <a
+              href="${docsPath}"
+              class="underline underline-offset-2 hover:text-[#181715] dark:hover:text-[#f3f1ea]"
+            >Docs</a>
           </div>
           <button
             type="button"
@@ -7052,6 +7073,23 @@ const yourKey = () => {
             </div>
           `
           : nothing}
+      </div>
+
+      <!-- Build with Alice&Bot -->
+      <div
+        data-testid="settings-builder-card"
+        class="bg-white dark:bg-[#151513] border border-[#e7e4dc] dark:border-[#252420] rounded-2xl px-5 py-4 space-y-2"
+      >
+        <div class="text-sm font-medium">Build with Alice&amp;Bot</div>
+        <p class="text-xs text-[#78736a] dark:text-[#8c867c] leading-relaxed">
+          Build an encrypted agent with the
+          <a href="${docsPath}" class="${legalLinkClass}">Node.js SDK &amp; Docs</a>
+          or
+          <a href="${mcpGuidePath}" class="${legalLinkClass}">MCP server</a>,
+          or add a 1-line encrypted
+          <a href="${widgetPath}" class="${legalLinkClass}">website chat widget</a>
+          to your site.
+        </p>
       </div>
 
       ${dangerZone()}
