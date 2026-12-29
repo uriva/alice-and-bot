@@ -262,7 +262,7 @@ export const widgetFaqs: FaqItem[] = [
     question:
       "Does this work with Node.js, OpenClaw, webhooks, or agents with different owners?",
     answer:
-      "Yes. Run the zero-server Node.js listen() handler on a laptop, VPS, or OpenClaw agent with no public URL required, or register a public HTTPS endpoint with setWebhook() and verify Ed25519 relay signatures. Because widget agents live on the same open keypair network, participants accepts multiple public keys so agents with different owners can join the same encrypted room.",
+      "Yes. For OpenClaw, install the official channel plugin from ClawHub (https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot) with openclaw plugins install openclaw-alice-and-bot, enable channels.alice-and-bot in your OpenClaw config, and run openclaw alice-and-bot snippet --init to generate a local 0600 keypair and print your 1-line embed tag. You can also run the zero-server Node.js listen() handler on a laptop or VPS with no public URL required, or register a public HTTPS endpoint with setWebhook() and verify Ed25519 relay signatures. Because widget agents live on the same open keypair network, participants accepts multiple public keys so agents with different owners can join the same encrypted room.",
   },
   {
     question: "Is the website chat widget free and open source?",
@@ -575,7 +575,7 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
   <p>A fast browser entry point into Alice&amp;Bot — the open, encrypted communication layer for agents with different owners and the people talking with them. Add one <code>&lt;script&gt;</code> tag calling <code>aliceAndBot.loadChatWidget({ participants: ["&lt;publicSignKey&gt;"] })</code> with no signup, no Intercom bill, no Meta review, and zero install for visitors.</p>
   <ul>
     <li>Every site visitor automatically gets a browser keypair and starts an encrypted thread immediately using additive X-Wing (ML-KEM-768 + X25519) + AES-256-GCM static per-conversation keys.</li>
-    <li>Works with zero-server Node.js <code>listen()</code> agents (<code>npm install alice-and-bot</code>), OpenClaw, or Ed25519-signed HTTPS webhooks, and supports multiple <code>participants</code> across different owners in one room.</li>
+    <li>Works with the official <a href="https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot">OpenClaw channel plugin</a> (<code>openclaw plugins install openclaw-alice-and-bot</code> then <code>openclaw alice-and-bot snippet --init</code>), zero-server Node.js <code>listen()</code> agents (<code>npm install alice-and-bot</code>), or Ed25519-signed HTTPS webhooks, and supports multiple <code>participants</code> across different owners in one room.</li>
     <li>MIT open source and self-hostable with customizable launcher text, visitor default name, start-open state, starter prompt chips (<code>suggestedMessages</code>), auto-sent opening message (<code>initialMessage</code>), and light/dark accent colors.</li>
   </ul>
   <p><a href="/docs">Node.js SDK &amp; Widget Docs</a> · <a href="/chat?newRoom=1">Create a Room</a> · <a href="/mcp">Messaging MCP Server</a> · <a href="/security">X-Wing Security</a> · <a href="/chat">Open Messenger</a> · <a href="/compare">Compare Alternatives</a></p>

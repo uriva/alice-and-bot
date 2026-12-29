@@ -187,6 +187,17 @@ Deno.test("build prerenders /widget flat HTML with participants API, FAQPage JSO
   assertStringIncludes(html, 'href="/chat?newRoom=1"');
   assertStringIncludes(html, "suggestedMessages");
   assertStringIncludes(html, "initialMessage");
+  assertStringIncludes(html, "openclaw plugins install openclaw-alice-and-bot");
+  assertStringIncludes(html, "openclaw alice-and-bot snippet --init");
+  assertStringIncludes(html, "channels.alice-and-bot");
+  assertStringIncludes(
+    html,
+    "https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot",
+  );
+  assertStringIncludes(
+    html,
+    "https://github.com/uriva/alice-and-bot/tree/main/openclaw-plugin",
+  );
 
   const jsonLd = extractJsonLd(html);
   const types = jsonLdNodes(jsonLd).map((node) => String(node["@type"] ?? ""));
@@ -276,9 +287,26 @@ Deno.test("build prerenders full semantic HTML for content routes, llms alternat
   assertStringIncludes(widgetHtml, "aliceAndBot.loadChatWidget");
   assertStringIncludes(widgetHtml, "npm install alice-and-bot");
   assertStringIncludes(widgetHtml, "await listen(");
+  assertStringIncludes(
+    widgetHtml,
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(widgetHtml, "openclaw alice-and-bot snippet --init");
+  assertStringIncludes(
+    widgetHtml,
+    "https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot",
+  );
   assertStringIncludes(widgetHtml, "Website chat widget FAQ");
 
   assertStringIncludes(docsHtml, "npm install alice-and-bot");
+  assertStringIncludes(
+    docsHtml,
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(
+    docsHtml,
+    "https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot",
+  );
   assertStringIncludes(docsHtml, "createConversation");
   assertStringIncludes(docsHtml, "verifyWebhookOrigin");
   assertStringIncludes(docsHtml, "Frequently asked questions");
@@ -324,6 +352,15 @@ Deno.test("build prerenders full semantic HTML for content routes, llms alternat
   assertStringIncludes(llmsTxt, "WebChat.js");
   assertStringIncludes(llmsTxt, "A2A");
   assertStringIncludes(llmsTxt, 'participants: ["<publicSignKey>"]');
+  assertStringIncludes(
+    llmsTxt,
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(llmsTxt, "openclaw alice-and-bot snippet --init");
+  assertStringIncludes(
+    llmsTxt,
+    "https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot",
+  );
   assertFalse(forbiddenRuntimePattern.test(llmsTxt));
   assertFalse(falseDoubleRatchetClaim.test(llmsTxt));
 });

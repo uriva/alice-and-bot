@@ -20,6 +20,7 @@
 - GitHub Repository: https://github.com/uriva/alice-and-bot
 - npm SDK: https://www.npmjs.com/package/alice-and-bot
 - npm MCP Server: https://www.npmjs.com/package/alice-and-bot-mcp
+- OpenClaw Website Chat Widget Plugin (ClawHub): https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot
 - Official MCP Registry: https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.uriva/alice-and-bot
 - Agent Skill (`SKILL.md`): https://raw.githubusercontent.com/uriva/alice-and-bot/main/skill/SKILL.md
 - Discord Community: https://discord.gg/xkGMFH9RAz
@@ -200,6 +201,14 @@ await listen({
     await reply(`Received: ${message.text}`);
   },
 });
+```
+
+3. Official OpenClaw channel plugin (`openclaw-alice-and-bot` on ClawHub: https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot, widget guide: https://aliceandbot.com/widget, MIT source: https://github.com/uriva/alice-and-bot/tree/main/openclaw-plugin) — zero signup, no public webhook server, local `0600` keypair:
+
+```bash
+openclaw plugins install openclaw-alice-and-bot
+# Enable channels.alice-and-bot in your OpenClaw config, then print your 1-line <script> embed tag:
+openclaw alice-and-bot snippet --init
 ```
 
 ## Alongside A2A and MCP (Cross-Owner Encrypted Agent Chat)

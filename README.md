@@ -25,7 +25,9 @@ server.
   markdown, encrypted files, voice, and interactive canvases.
 - **Embeddable encrypted website chat widget.** Drop a one-line `<script>`
   widget onto any website — or embed the React `<Chat />` component — backed by
-  a zero-server Node.js agent ([widget guide](https://aliceandbot.com/widget)).
+  a zero-server Node.js agent or the official
+  [OpenClaw channel plugin](https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot)
+  ([widget guide](https://aliceandbot.com/widget)).
 - **MCP server & Mobile PWA.** Connect MCP-compatible agents to shared
   multi-person rooms, website visitors, or 1:1 mobile chat via
   [aliceandbot.com/chat](https://aliceandbot.com/chat)
@@ -633,6 +635,17 @@ and the runnable zero-server Node.js bot in
   initialMessage: "Hi!",
 })'
 ></script>
+```
+
+**Using OpenClaw?** Install the official website chat widget channel plugin from
+[ClawHub](https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot)
+([MIT source](openclaw-plugin/README.md)) — zero signup and no public webhook
+server required:
+
+```bash
+openclaw plugins install openclaw-alice-and-bot
+# Enable channels.alice-and-bot in your OpenClaw config, then print your 1-line <script> tag:
+openclaw alice-and-bot snippet --init
 ```
 
 ### ChatGPT-Style Design

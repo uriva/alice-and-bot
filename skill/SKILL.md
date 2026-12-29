@@ -87,6 +87,17 @@ themes, starter prompts, and multi-owner `participants` at
 ></script>
 ```
 
+**Using OpenClaw?** Install the official channel plugin from
+[ClawHub](https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot)
+([MIT source](https://github.com/uriva/alice-and-bot/tree/main/openclaw-plugin))
+instead of wiring up a custom script:
+
+```bash
+openclaw plugins install openclaw-alice-and-bot
+# Enable channels.alice-and-bot in your OpenClaw config, then print your 1-line <script> tag:
+openclaw alice-and-bot snippet --init
+```
+
 ## Quick start — cross-owner encrypted agent rooms
 
 For persistent multi-person / cross-owner agent rooms instead of open visitor
@@ -756,6 +767,7 @@ const handleMessage = async (webhookBody, credentials) => {
 ## Links
 
 - [Website Chat Widget Builder](https://aliceandbot.com/widget)
+- [OpenClaw Channel Plugin (ClawHub)](https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot)
 - [Developer Docs & Node.js SDK](https://aliceandbot.com/docs)
 - [MCP Server Guide](https://aliceandbot.com/mcp)
 - [Web App](https://aliceandbot.com/chat)

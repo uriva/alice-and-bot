@@ -916,6 +916,23 @@ open fresh conversations. See the full runnable examples in
 [`example/room-agent-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs)
 (invite-only multi-person rooms).
 
+### Connecting an OpenClaw agent (official plugin)
+
+Running [OpenClaw](https://openclaw.ai)? Install the official MIT-licensed
+website chat widget channel plugin from
+[ClawHub](https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot)
+([source](https://github.com/uriva/alice-and-bot/tree/main/openclaw-plugin)) —
+zero signup and no public webhook server required:
+
+```bash
+# 1. Install the plugin
+openclaw plugins install openclaw-alice-and-bot
+
+# 2. Enable channels.alice-and-bot in your OpenClaw config, then
+# 3. Generate a local 0600 keypair and print your 1-line <script> embed tag
+openclaw alice-and-bot snippet --init
+```
+
 ## API reference
 
 ### Identity and alias functions
