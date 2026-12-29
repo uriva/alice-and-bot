@@ -30,6 +30,16 @@ const jsonLdNodes = (
   );
 };
 
+const mainWordCount = (html: string): number => {
+  const match = html.match(/<main[^>]*>([\s\S]*?)<\/main>/);
+  const text = (match?.[1] ?? "").replace(/<[^>]+>/g, " ");
+  return text.trim().split(/\s+/).filter(Boolean).length;
+};
+
+const forbiddenRuntimePattern = /\bdeno\b|jsr\.io|@alice-and-bot\/core/i;
+const falseDoubleRatchetClaim =
+  /(uses|provides|includes|with)\s+(a\s+)?double ratchet/i;
+
 const articleDatesByRoute: Record<
   string,
   { published: string; modified: string }
@@ -182,6 +192,140 @@ Deno.test("build prerenders /widget flat HTML with participants API, FAQPage JSO
   const types = jsonLdNodes(jsonLd).map((node) => String(node["@type"] ?? ""));
   assertEquals(types.includes("FAQPage"), true);
   assertFalse(types.includes("SoftwareApplication"));
+});
+
+Deno.test("build prerenders full semantic HTML for content routes, llms alternate link, zero cloaking, and zero Deno/JSR or Double Ratchet claims", async () => {
+  const [
+    indexHtml,
+    widgetHtml,
+    docsHtml,
+    mcpHtml,
+    compareHtml,
+    securityHtml,
+    manifestoHtml,
+    blogIndexHtml,
+    blogCrossHtml,
+    blogMcpHtml,
+    blogTelegramHtml,
+    chatHtml,
+    llmsTxt,
+  ] = await Promise.all([
+    Deno.readTextFile(new URL("index.html", dist)),
+    Deno.readTextFile(new URL("widget.html", dist)),
+    Deno.readTextFile(new URL("docs.html", dist)),
+    Deno.readTextFile(new URL("mcp.html", dist)),
+    Deno.readTextFile(new URL("compare.html", dist)),
+    Deno.readTextFile(new URL("security.html", dist)),
+    Deno.readTextFile(new URL("manifesto.html", dist)),
+    Deno.readTextFile(new URL("blog.html", dist)),
+    Deno.readTextFile(new URL("blog/cross-provider-agents.html", dist)),
+    Deno.readTextFile(new URL("blog/messaging-mcp-server.html", dist)),
+    Deno.readTextFile(
+      new URL("blog/telegram-bot-alternative-encrypted-ai-chat.html", dist),
+    ),
+    Deno.readTextFile(new URL("chat.html", dist)),
+    Deno.readTextFile(new URL("llms.txt", dist)),
+  ]);
+
+  assertMatch(
+    indexHtml,
+    /<link[\s\S]*?rel="alternate"[\s\S]*?type="text\/markdown"[\s\S]*?href="\/llms\.txt"/,
+  );
+  assertMatch(
+    indexHtml,
+    /class="ssr-actions"[\s\S]*?href="\/widget"/,
+  );
+  assertFalse(
+    /\.ssr-(grid|footer|summary)\b[^{]*\{[^}]*display:\s*none/.test(indexHtml),
+  );
+  assertFalse(chatHtml.includes('class="ssr-summary"'));
+
+  const deepPages: Array<[string, string, number]> = [
+    ["/widget", widgetHtml, 400],
+    ["/docs", docsHtml, 1500],
+    ["/mcp", mcpHtml, 600],
+    ["/compare", compareHtml, 800],
+    ["/security", securityHtml, 500],
+    ["/manifesto", manifestoHtml, 500],
+    ["/blog/cross-provider-agents", blogCrossHtml, 400],
+    ["/blog/messaging-mcp-server", blogMcpHtml, 400],
+    ["/blog/telegram-bot-alternative-encrypted-ai-chat", blogTelegramHtml, 400],
+  ];
+
+  deepPages.forEach(([routePath, html, minWords]) => {
+    const words = mainWordCount(html);
+    assertEquals(
+      words >= minWords,
+      true,
+      `Expected ${routePath} to have >= ${minWords} prerendered words, got ${words}`,
+    );
+    assertMatch(
+      html,
+      /<link[\s\S]*?rel="alternate"[\s\S]*?type="text\/markdown"[\s\S]*?href="\/llms\.txt"/,
+    );
+    assertFalse(
+      forbiddenRuntimePattern.test(html),
+      `Forbidden Deno/JSR mention in ${routePath}`,
+    );
+    assertFalse(
+      falseDoubleRatchetClaim.test(html),
+      `False Double Ratchet claim in ${routePath}`,
+    );
+  });
+
+  assertStringIncludes(widgetHtml, "aliceAndBot.loadChatWidget");
+  assertStringIncludes(widgetHtml, "npm install alice-and-bot");
+  assertStringIncludes(widgetHtml, "await listen(");
+  assertStringIncludes(widgetHtml, "Website chat widget FAQ");
+
+  assertStringIncludes(docsHtml, "npm install alice-and-bot");
+  assertStringIncludes(docsHtml, "createConversation");
+  assertStringIncludes(docsHtml, "verifyWebhookOrigin");
+  assertStringIncludes(docsHtml, "Frequently asked questions");
+
+  assertStringIncludes(mcpHtml, "npx -y alice-and-bot-mcp");
+  assertStringIncludes(mcpHtml, "aliceandbot_create_room");
+  assertStringIncludes(mcpHtml, "CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1");
+  assertStringIncludes(mcpHtml, "Frequently asked questions");
+
+  assertStringIncludes(compareHtml, "Intercom");
+  assertStringIncludes(compareHtml, "Chatwoot");
+  assertStringIncludes(compareHtml, "Typebot");
+  assertStringIncludes(compareHtml, "WebChat.js");
+  assertStringIncludes(compareHtml, "A2A");
+  assertStringIncludes(compareHtml, "MCP");
+  assertStringIncludes(compareHtml, "participants");
+  assertStringIncludes(compareHtml, "Tailscale");
+  assertStringIncludes(compareHtml, 'href="/widget"');
+
+  assertStringIncludes(securityHtml, "ML-KEM-768");
+  assertStringIncludes(securityHtml, "pq1:");
+  assertStringIncludes(securityHtml, "verifyWebhookOrigin");
+
+  assertStringIncludes(blogIndexHtml, "/blog/messaging-mcp-server");
+  assertStringIncludes(
+    blogIndexHtml,
+    "/blog/telegram-bot-alternative-encrypted-ai-chat",
+  );
+  assertStringIncludes(blogCrossHtml, "Grok Bot");
+  assertStringIncludes(blogMcpHtml, "aliceandbot_create_room");
+  assertStringIncludes(blogTelegramHtml, "joinRoomWithInvite");
+
+  assertStringIncludes(
+    llmsTxt,
+    "https://aliceandbot.com/blog/messaging-mcp-server",
+  );
+  assertStringIncludes(
+    llmsTxt,
+    "https://aliceandbot.com/blog/telegram-bot-alternative-encrypted-ai-chat",
+  );
+  assertStringIncludes(llmsTxt, "Intercom");
+  assertStringIncludes(llmsTxt, "Chatwoot");
+  assertStringIncludes(llmsTxt, "WebChat.js");
+  assertStringIncludes(llmsTxt, "A2A");
+  assertStringIncludes(llmsTxt, 'participants: ["<publicSignKey>"]');
+  assertFalse(forbiddenRuntimePattern.test(llmsTxt));
+  assertFalse(falseDoubleRatchetClaim.test(llmsTxt));
 });
 
 Deno.test("build emits /.well-known/ai-catalog.json conforming to AI Catalog and PulseMCP schema", async () => {

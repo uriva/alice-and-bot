@@ -49,8 +49,8 @@ const chatSplashMarkup = `<div
 const escapeJsonLd = (jsonLd: Record<string, unknown>) =>
   JSON.stringify(jsonLd, null, 2).replaceAll("</", "<\\/");
 
-const routeShellMarkup = (meta: RouteMeta) =>
-  `<div id="app-boot-splash" class="ssr-shell" data-testid="app-splash">
+const routeShellMarkup = (meta: RouteMeta, summaryHtml: string) =>
+  `<div id="app-boot-splash" class="ssr-shell ssr-doc" data-testid="app-splash">
         <header class="ssr-header">
           <div class="ssr-header-inner">
             <a href="/" class="ssr-brand">
@@ -76,8 +76,9 @@ const routeShellMarkup = (meta: RouteMeta) =>
             <a href="/chat" class="ssr-btn-primary">Open Messenger</a>
             <a href="/docs" class="ssr-btn-secondary">Docs &amp; SDK</a>
             <a href="/mcp" class="ssr-btn-secondary">Connect via MCP</a>
+            <a href="/widget" class="ssr-btn-secondary">Chat Widget</a>
           </div>
-          ${meta.summaryHtml ?? ""}
+          ${summaryHtml}
         </main>
       </div>`;
 
@@ -151,14 +152,19 @@ const notFoundHtml = () =>
 </html>
 `;
 
-const withRouteMeta = (html: string, routePath: string, meta: RouteMeta) => {
+const withRouteMeta = (
+  html: string,
+  routePath: string,
+  meta: RouteMeta,
+  summaryHtml: string,
+) => {
   const canonicalUrl = `${siteOrigin}${meta.canonicalPath ?? routePath}`;
   const titleAttr = escapeAttr(meta.title);
   const descAttr = escapeAttr(meta.description);
   const ogTypeAttr = escapeAttr(meta.ogType ?? "website");
   const bootMarkup = routePath === "/chat"
     ? chatSplashMarkup
-    : routeShellMarkup(meta);
+    : routeShellMarkup(meta, summaryHtml);
   const withHead = html
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${titleAttr}</title>`)
     .replace(
@@ -204,9 +210,18 @@ const withRouteMeta = (html: string, routePath: string, meta: RouteMeta) => {
     : withHead;
 };
 
+const loadRouteSummaryRenderer = async (): Promise<
+  (routePath: string, meta: RouteMeta) => string
+> => {
+  const moduleUrl = new URL("./landing/src/ssr-content.ts", import.meta.url)
+    .href;
+  const mod = await import(moduleUrl);
+  return mod.renderRouteSummaryHtml;
+};
+
 const spaFallback = (): Plugin => ({
   name: "spa-fallback-404",
-  closeBundle: () => {
+  closeBundle: async () => {
     const distDir = resolve(__dirname, "landing/dist");
     const src = resolve(distDir, "index.html");
     if (!existsSync(src)) {
@@ -216,13 +231,22 @@ const spaFallback = (): Plugin => ({
       return;
     }
     writeFileSync(resolve(distDir, "404.html"), notFoundHtml());
+    const renderRouteSummaryHtml = await loadRouteSummaryRenderer();
     const indexHtml = readFileSync(src, "utf8");
     Object.entries(routeMetaByPath)
       .filter(([routePath]) => routePath !== "/")
       .forEach(([routePath, meta]) => {
         const outputPath = resolve(distDir, `${routePath.slice(1)}.html`);
         mkdirSync(dirname(outputPath), { recursive: true });
-        writeFileSync(outputPath, withRouteMeta(indexHtml, routePath, meta));
+        writeFileSync(
+          outputPath,
+          withRouteMeta(
+            indexHtml,
+            routePath,
+            meta,
+            renderRouteSummaryHtml(routePath, meta),
+          ),
+        );
       });
   },
 });

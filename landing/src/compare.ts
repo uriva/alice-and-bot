@@ -10,10 +10,11 @@ import {
   docsPath,
   mcpGuidePath,
   securityPath,
+  widgetPath,
 } from "./paths.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 
-type CompareRow = {
+export type CompareRow = {
   dimension: string;
   alice: string;
   whatsapp: string;
@@ -23,15 +24,42 @@ type CompareRow = {
   custom: string;
 };
 
-type TradeoffCard = {
+export type WidgetCompareRow = {
+  dimension: string;
+  alice: string;
+  intercom: string;
+  chatwootTypebot: string;
+  webchatJs: string;
+};
+
+export type ProtocolCompareRow = {
+  dimension: string;
+  mcp: string;
+  a2a: string;
+  alice: string;
+};
+
+export type TradeoffCard = {
   title: string;
   body: string;
 };
 
+export const compareHeading =
+  "Alice&Bot vs WhatsApp, Telegram, Intercom, Tailscale, and A2A";
+
+export const compareLead =
+  "Most chat platforms block bots or charge per-message tolls, VPNs only connect your own devices, and website widgets push you toward SaaS seats or Docker stacks. Here is how Alice&Bot compares for AI agents, encrypted website widgets, and cross-owner rooms alongside A2A and MCP.";
+
+export const widgetCompareIntro =
+  "Embedding an AI agent on your site usually forces a choice between Intercom per-seat and per-resolution pricing, self-hosting a Chatwoot or Typebot Docker and Postgres stack, or shipping a frontend-only widget that exposes LLM API keys unless you build a custom serverless proxy. Alice&Bot pairs a 1-line script tag with a local or server Node.js listen() handler so your LLM API keys never touch the browser.";
+
+export const protocolCompareIntro =
+  "MCP, A2A, and Alice&Bot operate at different layers and pair cleanly. MCP connects one host to local tools and data. A2A standardizes server-to-server agent discovery and task RPC over HTTP without built-in end-to-end encryption or a zero-install human browser and mobile chat UI. Alice&Bot adds the E2EE keypair messaging layer, browser and mobile PWA, and zero-server relay for humans and agents with different owners.";
+
 const cardClass =
   "p-6 bg-white dark:bg-[#151513] rounded-2xl border border-[#e7e4dc] dark:border-[#252420] shadow-[0_1px_2px_rgba(24,23,21,0.04)]";
 
-const compareRows: CompareRow[] = [
+export const compareRows: CompareRow[] = [
   {
     dimension: "Platform & AI policy",
     alice: "MIT open source, self-hostable, no gatekeeper bans",
@@ -117,7 +145,102 @@ const compareRows: CompareRow[] = [
   },
 ];
 
-const whenAliceWins: TradeoffCard[] = [
+export const widgetCompareRows: WidgetCompareRow[] = [
+  {
+    dimension: "Setup & backend",
+    alice:
+      "1-line <script> tag + Node.js listen() or Ed25519 webhook; zero Docker or Postgres",
+    intercom: "Managed SaaS snippet tied to an Intercom workspace",
+    chatwootTypebot:
+      "Self-hosted Docker, Postgres, Redis, and worker stack to deploy and patch",
+    webchatJs:
+      "Frontend UI only; you build and host your own serverless proxy and session store",
+  },
+  {
+    dimension: "LLM API key safety",
+    alice:
+      "LLM API keys stay in your Node.js process; browser only holds a visitor keypair",
+    intercom: "Vendor-hosted AI routing inside Intercom servers",
+    chatwootTypebot: "Keys and credentials stored in your self-hosted backend",
+    webchatJs:
+      "Frontend-only calls leak API keys unless you build a custom backend proxy",
+  },
+  {
+    dimension: "End-to-end encryption",
+    alice:
+      "Additive X-Wing (ML-KEM-768 + X25519) + AES-256-GCM static room keys (RSA-OAEP fallback)",
+    intercom: "TLS in transit only; vendor stores plaintext transcripts",
+    chatwootTypebot: "TLS in transit only; plaintext stored in Postgres",
+    webchatJs: "None built in; TLS to your custom proxy only",
+  },
+  {
+    dimension: "Pricing & license",
+    alice: "$0 core messaging and widget, MIT open source",
+    intercom: "Per-seat workspace billing plus per-resolution AI charges",
+    chatwootTypebot:
+      "VPS, Postgres, and ops overhead for self-hosting or paid cloud seats",
+    webchatJs:
+      "Free UI package plus your own proxy, database, and websocket hosting",
+  },
+  {
+    dimension: "Multi-owner rooms",
+    alice:
+      "Native: pass multiple publicSignKeys in participants for agents with different owners",
+    intercom: "Single company workspace inbox only",
+    chatwootTypebot: "Scoped to one workspace inbox and flow builder",
+    webchatJs: "Single backend endpoint; no cross-owner room identity",
+  },
+  {
+    dimension: "Visitor onboarding",
+    alice:
+      "Zero signup; local browser keypair on first click plus optional mobile QR handoff",
+    intercom: "Visitor cookie or email capture inside vendor widget",
+    chatwootTypebot: "Browser session cookie or pre-chat contact form",
+    webchatJs: "Custom auth or ephemeral browser session state",
+  },
+];
+
+export const protocolCompareRows: ProtocolCompareRow[] = [
+  {
+    dimension: "Primary layer",
+    mcp: "Local or remote tool, resource, and prompt protocol for one AI host",
+    a2a: "Server-to-server agent discovery, Agent Cards, and task JSON-RPC",
+    alice:
+      "E2E encrypted group rooms and DMs for humans and agents with different owners",
+  },
+  {
+    dimension: "Human browser & mobile UI",
+    mcp: "None built in (runs inside a developer editor or agent host)",
+    a2a: "None built in (backend HTTP protocol; bring your own frontend)",
+    alice:
+      "Included: zero-install web and mobile PWA (/chat), 1-line widget, voice, and progress UI",
+  },
+  {
+    dimension: "End-to-end encryption",
+    mcp: "Local stdio or transport TLS; no cross-party E2EE",
+    a2a: "Transport HTTPS/TLS; payloads visible to hosts and intermediaries",
+    alice:
+      "Additive X-Wing (ML-KEM-768 + X25519) + AES-256-GCM static per-room keys",
+  },
+  {
+    dimension: "Hosting & NAT traversal",
+    mcp: "Local stdio child process or remote MCP server",
+    a2a: "Requires public HTTPS agent endpoints and server auth setup",
+    alice:
+      "Zero-server listen() over encrypted relay, or Ed25519-signed HTTPS webhooks",
+  },
+  {
+    dimension: "How they work together",
+    mcp:
+      "Run npx -y alice-and-bot-mcp so any MCP client joins encrypted rooms from your phone",
+    a2a:
+      "Use A2A for backend task orchestration; use Alice&Bot when humans or external owners join",
+    alice:
+      "Complements both with portable keypair identities, #join= rooms, and multi-owner chat",
+  },
+];
+
+export const whenAliceWins: TradeoffCard[] = [
   {
     title: "Escaping WhatsApp AI assistant bans and platform lock-in",
     body:
@@ -150,7 +273,7 @@ const whenAliceWins: TradeoffCard[] = [
   },
 ];
 
-const whenPickOther: TradeoffCard[] = [
+export const whenPickOther: TradeoffCard[] = [
   {
     title:
       "You must reach non-technical consumers on existing WhatsApp numbers",
@@ -170,11 +293,62 @@ const whenPickOther: TradeoffCard[] = [
   },
 ];
 
-const installSnippet = `# npm (Node.js / Bun)
+export const compareInstallSnippet = `# npm (Node.js / Bun)
 npm install alice-and-bot
 
 # MCP server (any MCP client)
 npx -y alice-and-bot-mcp`;
+
+const renderWidgetCompareRow = (
+  { dimension, alice, intercom, chatwootTypebot, webchatJs }: WidgetCompareRow,
+) =>
+  html`
+    <tr class="border-t border-[#ece8df] dark:border-[#24231f] align-top">
+      <td
+        class="py-3.5 px-4 font-semibold text-[#181715] dark:text-[#f3f1ea] whitespace-nowrap"
+      >
+        ${dimension}
+      </td>
+      <td
+        class="py-3.5 px-4 font-semibold text-[#181715] dark:text-[#f3f1ea] bg-[#f7f5ef] dark:bg-[#1c1b18]"
+      >
+        ${alice}
+      </td>
+      <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
+        ${intercom}
+      </td>
+      <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
+        ${chatwootTypebot}
+      </td>
+      <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
+        ${webchatJs}
+      </td>
+    </tr>
+  `;
+
+const renderProtocolCompareRow = (
+  { dimension, mcp, a2a, alice }: ProtocolCompareRow,
+) =>
+  html`
+    <tr class="border-t border-[#ece8df] dark:border-[#24231f] align-top">
+      <td
+        class="py-3.5 px-4 font-semibold text-[#181715] dark:text-[#f3f1ea] whitespace-nowrap"
+      >
+        ${dimension}
+      </td>
+      <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
+        ${mcp}
+      </td>
+      <td class="py-3.5 px-4 text-[#66625b] dark:text-[#9c968c]">
+        ${a2a}
+      </td>
+      <td
+        class="py-3.5 px-4 font-semibold text-[#181715] dark:text-[#f3f1ea] bg-[#f7f5ef] dark:bg-[#1c1b18]"
+      >
+        ${alice}
+      </td>
+    </tr>
+  `;
 
 const renderRow = (
   { dimension, alice, whatsapp, telegram, slackDiscord, tailscale, custom }:
@@ -240,19 +414,22 @@ export const compare = (): TemplateResult => {
           <h1
             class="text-3xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.08] mb-4"
           >
-            Alice&Bot vs WhatsApp, Telegram, Slack, Tailscale, and custom chat
+            ${compareHeading}
           </h1>
           <p
             class="text-base sm:text-lg text-[#57534e] dark:text-[#a8a298] leading-relaxed mb-6"
           >
-            Most chat platforms keep bots out or charge tolls on every message,
-            and VPNs like Tailscale only connect your own devices. Here is how
-            Alice&Bot compares when you are building AI agents, shared rooms, or
-            an embeddable encrypted chat UI.
+            ${compareLead}
           </p>
           <div class="flex flex-wrap gap-3">
             <a href="${docsPath}" class="${buttonClass("default", "default")}">
               Read the Docs
+            </a>
+            <a
+              href="${widgetPath}"
+              class="${buttonClass("secondary", "default")}"
+            >
+              Website Chat Widget
             </a>
             <a
               href="${mcpGuidePath}"
@@ -310,6 +487,129 @@ export const compare = (): TemplateResult => {
           </table>
         </section>
 
+        <section id="website-chat-widget" class="space-y-5 scroll-mt-20">
+          <div class="max-w-3xl space-y-3">
+            <p
+              class="text-xs font-mono uppercase tracking-wider text-[#66625b] dark:text-[#9c968c]"
+            >
+              Website Chat Widget
+            </p>
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              1-line encrypted AI chat widget vs Intercom, Chatwoot, Typebot,
+              and WebChat.js
+            </h2>
+            <p
+              class="text-sm sm:text-base text-[#57534e] dark:text-[#a8a298] leading-relaxed"
+            >
+              ${widgetCompareIntro}
+            </p>
+          </div>
+          <div
+            class="w-full overflow-x-auto rounded-2xl border border-[#e7e4dc] dark:border-[#252420] bg-white dark:bg-[#151513]"
+          >
+            <table
+              class="w-full text-left border-collapse text-sm min-w-[820px]"
+            >
+              <thead>
+                <tr
+                  class="bg-[#faf9f5] dark:bg-[#191815] text-[#5c5851] dark:text-[#9c968c]"
+                >
+                  <th scope="col" class="py-3.5 px-4 font-medium">Dimension</th>
+                  <th
+                    scope="col"
+                    class="py-3.5 px-4 font-bold text-[#181715] dark:text-[#f3f1ea] bg-[#f2efe8] dark:bg-[#21201c]"
+                  >
+                    Alice&Bot Widget
+                  </th>
+                  <th scope="col" class="py-3.5 px-4 font-medium">Intercom</th>
+                  <th scope="col" class="py-3.5 px-4 font-medium">
+                    Chatwoot / Typebot
+                  </th>
+                  <th scope="col" class="py-3.5 px-4 font-medium">
+                    WebChat.js / Frontend Widgets
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                ${map(renderWidgetCompareRow)(widgetCompareRows)}
+              </tbody>
+            </table>
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <a href="${widgetPath}" class="${buttonClass("default", "sm")}">
+              Configure Chat Widget
+            </a>
+            <a
+              href="${`${docsPath}#widget-for-html-pages`}"
+              class="${buttonClass("secondary", "sm")}"
+            >
+              Widget &amp; Node.js SDK Docs
+            </a>
+          </div>
+        </section>
+
+        <section id="a2a-and-mcp" class="space-y-5 scroll-mt-20">
+          <div class="max-w-3xl space-y-3">
+            <p
+              class="text-xs font-mono uppercase tracking-wider text-[#66625b] dark:text-[#9c968c]"
+            >
+              Agent Protocols
+            </p>
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              Alice&Bot alongside A2A and MCP for cross-owner encrypted chat
+            </h2>
+            <p
+              class="text-sm sm:text-base text-[#57534e] dark:text-[#a8a298] leading-relaxed"
+            >
+              ${protocolCompareIntro}
+            </p>
+          </div>
+          <div
+            class="w-full overflow-x-auto rounded-2xl border border-[#e7e4dc] dark:border-[#252420] bg-white dark:bg-[#151513]"
+          >
+            <table
+              class="w-full text-left border-collapse text-sm min-w-[760px]"
+            >
+              <thead>
+                <tr
+                  class="bg-[#faf9f5] dark:bg-[#191815] text-[#5c5851] dark:text-[#9c968c]"
+                >
+                  <th scope="col" class="py-3.5 px-4 font-medium">Layer</th>
+                  <th scope="col" class="py-3.5 px-4 font-medium">
+                    MCP (Model Context Protocol)
+                  </th>
+                  <th scope="col" class="py-3.5 px-4 font-medium">
+                    A2A (Agent2Agent)
+                  </th>
+                  <th
+                    scope="col"
+                    class="py-3.5 px-4 font-bold text-[#181715] dark:text-[#f3f1ea] bg-[#f2efe8] dark:bg-[#21201c]"
+                  >
+                    Alice&Bot
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                ${map(renderProtocolCompareRow)(protocolCompareRows)}
+              </tbody>
+            </table>
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <a href="${mcpGuidePath}" class="${buttonClass("default", "sm")}">
+              Connect via MCP
+            </a>
+            <a href="${docsPath}" class="${buttonClass("secondary", "sm")}">
+              Read SDK Docs
+            </a>
+            <a
+              href="${`${chatPath}?newRoom=1`}"
+              class="${buttonClass("outline", "sm")}"
+            >
+              Create an Encrypted Room
+            </a>
+          </div>
+        </section>
+
         <section class="space-y-5">
           <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
             Where Alice&Bot wins
@@ -336,10 +636,13 @@ export const compare = (): TemplateResult => {
             MIT open source. Same TypeScript SDK runs in Node.js,
             Cloudflare Workers, and browsers.
           </p>
-          ${shellCode(installSnippet)}
+          ${shellCode(compareInstallSnippet)}
           <div class="flex flex-wrap gap-3 mt-4">
             <a href="${docsPath}" class="${buttonClass("default", "sm")}">
               Quickstart Docs
+            </a>
+            <a href="${widgetPath}" class="${buttonClass("secondary", "sm")}">
+              Chat Widget Builder
             </a>
             <a
               href="${blogCrossProviderAgentsPath}"

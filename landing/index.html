@@ -90,6 +90,12 @@
       href="/.well-known/ai-catalog.json"
       type="application/ai-catalog+json"
     />
+    <link
+      rel="alternate"
+      type="text/markdown"
+      href="/llms.txt"
+      title="Alice&amp;Bot LLM Summary"
+    />
     <link rel="apple-touch-icon" href="/icon-maskable-192.png?v=3" />
     <meta name="color-scheme" content="light dark" />
     <meta
@@ -377,27 +383,78 @@
     }
 
     .ssr-summary {
-      max-width: 680px;
+      max-width: 820px;
       margin-top: 8px;
-      color: rgba(255, 255, 255, 0.86);
+      color: rgba(255, 255, 255, 0.88);
       font-size: 15px;
-      line-height: 1.6;
+      line-height: 1.65;
     }
 
     .ssr-summary h2 {
-      font-size: 18px;
+      font-size: 20px;
       font-weight: 700;
-      margin: 0 0 8px;
+      margin: 28px 0 10px;
+      color: #ffffff;
+    }
+
+    .ssr-summary h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 18px 0 6px;
       color: #ffffff;
     }
 
     .ssr-summary p,
-    .ssr-summary ul {
+    .ssr-summary ul,
+    .ssr-summary ol,
+    .ssr-summary dl {
       margin: 0 0 12px;
     }
 
-    .ssr-summary ul {
-      padding-left: 20px;
+    .ssr-summary ul,
+    .ssr-summary ol {
+      padding-left: 22px;
+    }
+
+    .ssr-summary dt {
+      font-weight: 700;
+      margin-top: 12px;
+    }
+
+    .ssr-summary dd {
+      margin: 4px 0 0;
+    }
+
+    .ssr-summary pre {
+      padding: 14px 16px;
+      border-radius: 12px;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      margin: 12px 0 16px;
+      background: rgba(12, 18, 28, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .ssr-summary code {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.9em;
+    }
+
+    .ssr-summary table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0 20px;
+      font-size: 14px;
+    }
+
+    .ssr-summary th,
+    .ssr-summary td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
     }
 
     .ssr-summary a {
@@ -406,9 +463,150 @@
       text-underline-offset: 3px;
     }
 
-    .ssr-grid,
+    .ssr-doc {
+      background: #faf9f5;
+      color: #181715;
+    }
+
+    html.dark .ssr-doc {
+      background: #0c0c0b;
+      color: #f3f1ea;
+    }
+
+    .ssr-doc .ssr-brand,
+    .ssr-doc .ssr-main h1,
+    .ssr-doc .ssr-summary h2,
+    .ssr-doc .ssr-summary h3 {
+      color: #181715;
+    }
+
+    html.dark .ssr-doc .ssr-brand,
+    html.dark .ssr-doc .ssr-main h1,
+    html.dark .ssr-doc .ssr-summary h2,
+    html.dark .ssr-doc .ssr-summary h3 {
+      color: #f3f1ea;
+    }
+
+    .ssr-doc .ssr-main {
+      justify-content: flex-start;
+      padding: 36px 20px 64px;
+    }
+
+    .ssr-doc .ssr-main h1 {
+      font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+      font-size: clamp(2rem, 4.5vw, 3.25rem);
+      text-transform: none;
+      letter-spacing: -0.03em;
+      word-spacing: normal;
+      line-height: 1.08;
+      max-width: 24ch;
+      margin: 0 0 16px;
+    }
+
+    .ssr-doc .ssr-nav a,
+    .ssr-doc .ssr-lead,
+    .ssr-doc .ssr-summary {
+      color: #4a4740;
+    }
+
+    html.dark .ssr-doc .ssr-nav a,
+    html.dark .ssr-doc .ssr-lead,
+    html.dark .ssr-doc .ssr-summary {
+      color: #b8b2a7;
+    }
+
+    .ssr-doc .ssr-btn-primary {
+      background: #181715;
+      color: #faf9f5;
+      border-color: transparent;
+    }
+
+    html.dark .ssr-doc .ssr-btn-primary {
+      background: #f3f1ea;
+      color: #181715;
+    }
+
+    .ssr-doc .ssr-btn-secondary {
+      background: #ffffff;
+      color: #181715;
+      border-color: #d6d2c7;
+    }
+
+    html.dark .ssr-doc .ssr-btn-secondary {
+      background: #151513;
+      color: #f3f1ea;
+      border-color: #2e2d28;
+    }
+
+    .ssr-doc .ssr-summary a {
+      color: #34567e;
+    }
+
+    html.dark .ssr-doc .ssr-summary a {
+      color: #7da2cf;
+    }
+
+    .ssr-doc .ssr-summary pre {
+      background: #f2efe8;
+      color: #181715;
+      border-color: #e3dfd4;
+    }
+
+    html.dark .ssr-doc .ssr-summary pre {
+      background: #151513;
+      color: #e7e5df;
+      border-color: #262521;
+    }
+
+    .ssr-doc .ssr-summary th,
+    .ssr-doc .ssr-summary td {
+      border-bottom-color: #e7e4dc;
+    }
+
+    html.dark .ssr-doc .ssr-summary th,
+    html.dark .ssr-doc .ssr-summary td {
+      border-bottom-color: #24231f;
+    }
+
+    .ssr-grid {
+      list-style: none;
+      padding: 0;
+      margin: 8px 0 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+
+    .ssr-grid li {
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .ssr-grid h2 {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0 0 6px;
+      color: #ffffff;
+    }
+
+    .ssr-grid p {
+      font-size: 14px;
+      line-height: 1.5;
+      margin: 0;
+      color: rgba(255, 255, 255, 0.84);
+    }
+
     .ssr-footer {
-      display: none;
+      padding: 24px 20px 32px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    .ssr-footer p {
+      margin: 12px 0 0;
     }
     </style>
   </head>
@@ -454,6 +652,7 @@
             <a href="/chat" class="ssr-btn-primary">Open Messenger</a>
             <a href="/mcp" class="ssr-btn-secondary">Connect via MCP</a>
             <a href="/docs" class="ssr-btn-secondary">Docs &amp; SDK</a>
+            <a href="/widget" class="ssr-btn-secondary">Chat Widget</a>
             <a href="/compare" class="ssr-btn-secondary">Compare</a>
             <a href="/blog" class="ssr-btn-secondary">Blog</a>
             <a href="/manifesto" class="ssr-btn-secondary">Manifesto</a>

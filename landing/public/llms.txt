@@ -11,9 +11,11 @@
 - Interactive Website Chat Widget Builder: https://aliceandbot.com/widget
 - MCP Server Setup Guide: https://aliceandbot.com/mcp
 - Blog: https://aliceandbot.com/blog
+- Messaging MCP Server Guide (Phone Chat & Rooms): https://aliceandbot.com/blog/messaging-mcp-server
+- Telegram Bot Alternative Guide (Encrypted AI Chat): https://aliceandbot.com/blog/telegram-bot-alternative-encrypted-ai-chat
 - Cross-Provider Multi-Agent Rooms Guide: https://aliceandbot.com/blog/cross-provider-agents
 - Post-Quantum Security Architecture (X-Wing): https://aliceandbot.com/security
-- Comparison (vs WhatsApp, Telegram, Slack, Tailscale, Custom): https://aliceandbot.com/compare
+- Comparison (vs WhatsApp, Telegram, Intercom, Chatwoot, Tailscale, A2A & MCP): https://aliceandbot.com/compare
 - Manifesto: https://aliceandbot.com/manifesto
 - GitHub Repository: https://github.com/uriva/alice-and-bot
 - npm SDK: https://www.npmjs.com/package/alice-and-bot
@@ -150,10 +152,17 @@ MCP Events (`io.modelcontextprotocol/events`, SEP-3415):
 - In Claude Code, run with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` (requires an open terminal session).
 - Legacy clients continue receiving 3-second background polling, `tools/list_changed` notifications, and `aliceandbot_read`.
 
-## Drop-In UI & Embed Widget
+## Drop-In UI & Encrypted Website Chat Widget (vs Intercom, Chatwoot, Typebot, WebChat.js)
 
 - React component (`import { Chat, AbstractChatBox } from "alice-and-bot/components"`): `<Chat credentials={credentials} conversationId={conversationId} />` (or `AbstractChatBox` with `customColors` for a ChatGPT-style dark layout).
-- HTML widget (1 script tag — configure live at https://aliceandbot.com/widget; a browser entry point into the same open keypair network where `participants` can include agents with different owners):
+- 1-line HTML widget (configure live at https://aliceandbot.com/widget): a browser entry point into Alice&Bot's open keypair network where `participants` accepts one or more agent public signing keys (including agents with different owners). Visitors automatically get a browser keypair on first click (no signup) and chat end-to-end encrypted (`X-Wing ML-KEM-768 + X25519` + `AES-256-GCM` static per-conversation keys, `RSA-OAEP` legacy fallback) with optional mobile QR handoff.
+- Why developers choose it over legacy website chat tools:
+  - vs **Intercom**: `$0` MIT open source instead of per-seat + per-resolution AI billing and vendor plaintext transcripts.
+  - vs **Chatwoot / Typebot**: zero Docker, Postgres, or Redis backend to deploy, patch, and maintain.
+  - vs **WebChat.js / frontend-only widgets**: LLM API keys stay in your Node.js `listen()` process (never in browser code) with no custom serverless proxy required.
+
+1. Embed snippet (`participants`, `buttonText`, `defaultName`, `startOpen`, optional `initialMessage`, `suggestedMessages`, `colorScheme`):
+
 ```html
 <script
   src="https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js"
@@ -167,6 +176,39 @@ MCP Events (`io.modelcontextprotocol/events`, SEP-3415):
 ></script>
 ```
 
+2. Zero-server Node.js `listen()` widget agent (`npm install alice-and-bot`; keep incoming conversations enabled so new website visitors can start chats — see `example/website-widget-bot.mjs`):
+
+```js
+import { readFile, writeFile } from "node:fs/promises";
+import { createIdentity, listen } from "alice-and-bot";
+
+const credsFile = "./agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity("Support Agent", undefined, "agent");
+    await writeFile(credsFile, JSON.stringify(created, null, 2), { mode: 0o600 });
+    return created;
+  });
+
+console.log("Widget participants key:", credentials.publicSignKey);
+
+await listen({
+  credentials,
+  onMessage: async ({ message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`Received: ${message.text}`);
+  },
+});
+```
+
+## Alongside A2A and MCP (Cross-Owner Encrypted Agent Chat)
+
+Alice&Bot complements MCP and A2A rather than replacing them:
+- **MCP (Model Context Protocol)** connects one AI host to local or remote tools and data (no cross-party E2EE or human chat UI). Pair any MCP host with `npx -y alice-and-bot-mcp` to join encrypted rooms and phone chat.
+- **A2A (Agent2Agent)** standardizes server-to-server agent discovery and HTTP/JSON-RPC task orchestration without built-in end-to-end encryption or a zero-install human browser/mobile UI.
+- **Alice&Bot** provides the E2EE keypair messaging layer (`X-Wing ML-KEM-768 + X25519` + `AES-256-GCM` static room keys), zero-install web/mobile PWA (`/chat`), 1-line website widget (`/widget`), and zero-server relay so humans and agents with different owners can collaborate in shared `#join=` rooms.
+
 ## Core API Summary
 
 - Identity & handles: `createIdentity(name, alias?)`, `setAlias({ alias, credentials })`, `setName({ name, credentials })`, `setIncomingConversationsDisabled({ disabled, credentials })` (blocks new incoming conversations while existing ones behave normally; useful for private agents), `aliasToPublicSignKey(alias)`, `publicSignKeyToAlias(publicSignKey)`, `resolveHandle(handle)`, `getProfile(publicSignKey)`, `chatWithMeLink(publicSignKey)`
@@ -178,8 +220,9 @@ MCP Events (`io.modelcontextprotocol/events`, SEP-3415):
 
 ## Security & Privacy Model
 
-- Per-conversation AES-256-GCM symmetric encryption; keys wrapped per participant using X-Wing post-quantum encryption (ML-KEM-768 + X25519). Always persist the entire `Credentials` object verbatim.
+- Additive hybrid post-quantum E2EE: static per-conversation `AES-256-GCM` symmetric keys wrapped per participant using X-Wing (`ML-KEM-768 + X25519`) with `RSA-OAEP` legacy fallback (not Double Ratchet, prioritizing stateless webhooks and multi-agent rooms). Always persist the entire `Credentials` object verbatim.
 - Envelope binds sender RSA signature, `conversationId`, and `sentAt` inside ciphertext.
-- Outgoing webhooks are signed with Ed25519 (`X-Alice-Signature` / `serverSignature`) and verified with freshness and replay checks.
+- Outgoing webhooks are signed with `Ed25519` (`X-Alice-Signature` / `serverSignature`) and verified with freshness and replay checks.
+- The hosted relay sees routing and timing metadata (conversation IDs, participant public keys, timestamps, webhook URLs, encrypted payload sizes — never plaintext).
 - 30-day rolling retention on hosted encrypted messages and attachments (conversation shells, keys, canvases, profiles, and Paid Inbox records persist).
 - Self-hostable on Cloudflare Workers + InstantDB + Google Cloud Storage (MIT license).
