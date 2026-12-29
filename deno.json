@@ -73,16 +73,21 @@
       "./landing/src/vite-env.d.ts"
     ]
   },
+  "exclude": [
+    "openclaw-plugin"
+  ],
   "fmt": {
     "exclude": [
       "landing/public/sw.js",
-      "scripts/explainer"
+      "scripts/explainer",
+      "openclaw-plugin"
     ]
   },
   "lint": {
     "exclude": [
       "landing/public/sw.js",
-      "scripts/explainer"
+      "scripts/explainer",
+      "openclaw-plugin"
     ]
   },
   "license": "MIT",

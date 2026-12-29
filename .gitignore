@@ -1,5 +1,9 @@
 node_modules
 package-lock.json
+!openclaw-plugin/package-lock.json
+openclaw-plugin/node_modules/
+openclaw-plugin/dist/
+openclaw-plugin/*.tgz
 deno.lock
 **/.vite/**
 **/dist/**
