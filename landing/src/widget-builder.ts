@@ -39,10 +39,10 @@ type CodeTabId = "embed" | "bot";
 export const widgetScriptUrl =
   "https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js";
 
-const websiteWidgetBotExampleUrl =
+export const websiteWidgetBotExampleUrl =
   "https://github.com/uriva/alice-and-bot/blob/main/example/website-widget-bot.mjs";
 
-const roomAgentBotExampleUrl =
+export const roomAgentBotExampleUrl =
   "https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs";
 
 export const examplePublicSignKeyPlaceholder =
@@ -216,13 +216,13 @@ export const buildNodeAgentSnippet = (): string =>
     "});",
   ].join("\n");
 
-type SpecItem = {
+export type SpecItem = {
   index: string;
   title: string;
   body: string;
 };
 
-const specItems: SpecItem[] = [
+export const specItems: SpecItem[] = [
   {
     index: "01",
     title: "End-to-end encrypted",

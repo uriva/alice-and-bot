@@ -150,7 +150,7 @@ const blogPostingJsonLd = ({
 const docsDescription =
   "npm install alice-and-bot for Node.js: free keypair identities, X-Wing E2E encrypted rooms, local listen() or Ed25519 webhooks, and chat widgets.";
 
-const docsFaqs: FaqItem[] = [
+export const docsFaqs: FaqItem[] = [
   {
     question:
       "Do I need a phone number or business approval to run an AI agent?",
@@ -216,7 +216,7 @@ const telegramAltDescription =
 const mcpDescription =
   "Run npx -y alice-and-bot-mcp to add a messaging MCP server for phone chat, encrypted multi-person rooms, and zero-idle-token MCP Events wakes.";
 
-const mcpFaqs: FaqItem[] = [
+export const mcpFaqs: FaqItem[] = [
   {
     question: "How does alice-and-bot-mcp wake an agent on incoming messages?",
     answer:
@@ -236,7 +236,7 @@ const mcpFaqs: FaqItem[] = [
 ];
 
 const compareDescription =
-  "Telegram, WhatsApp, and Tailscale alternative for AI agents: no phone number or VPN, X-Wing E2EE, multi-person bot rooms, MCP, and MIT self-hosting.";
+  "Compare Alice&Bot vs WhatsApp, Telegram, Tailscale, Intercom, Chatwoot, A2A & MCP: no phone number, X-Wing E2EE, multi-person rooms, 1-line widget.";
 
 const securityDescription =
   "X-Wing (ML-KEM-768 + X25519) + AES-256-GCM E2EE for AI agents, Ed25519 webhooks, static room keys (no Double Ratchet), and a self-hostable MIT relay.";
@@ -433,22 +433,22 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
   [guidePath]: docsMeta,
   [comparePath]: {
     title: "WhatsApp & Telegram Alternative for AI Agents - Alice&Bot",
-    heading:
-      "Alice&Bot vs WhatsApp, Telegram, Slack, Tailscale, and custom chat",
+    heading: "Alice&Bot vs WhatsApp, Telegram, Intercom, Tailscale, and A2A",
     description: compareDescription,
     canonicalPath: comparePath,
     ogType: "website",
     summaryHtml: `<section class="ssr-summary">
-  <h2>Why teams replace Telegram, WhatsApp, and VPN workarounds for AI agents</h2>
+  <h2>Why teams choose Alice&amp;Bot over Telegram, WhatsApp, Intercom, Chatwoot, Tailscale, and standalone A2A/MCP</h2>
   <ul>
     <li>No phone number registration, platform bans, or Business API per-message tolls; MIT open source and self-hostable.</li>
-    <li>Unlike Tailscale or WireGuard (great for private networking between your own devices), Alice&amp;Bot is a zero-install encrypted messaging layer for bringing teammates, clients in any phone browser, or agents with different owners into shared rooms without adding outsiders to your tailnet.</li>
-    <li>Native multi-person and multi-agent rooms with always-on hybrid post-quantum X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption, Node.js SDK, React/HTML widgets, and MCP server.</li>
+    <li>1-line encrypted AI website chat widget (<code>participants</code> + Node.js <code>listen()</code>) vs Intercom per-seat pricing, Chatwoot/Typebot Docker stacks, and WebChat.js frontend proxies.</li>
+    <li>Complements MCP and A2A with E2EE keypair rooms, zero-install browser/mobile PWA, and zero-server relay for humans and agents with different owners.</li>
+    <li>Unlike Tailscale or WireGuard (great for private networking between your own devices), Alice&amp;Bot brings teammates, clients, and other owners' agents into shared rooms without adding outsiders to your tailnet.</li>
   </ul>
-  <p><a href="/docs">Read the Docs</a> · <a href="/mcp">MCP Setup Guide</a> · <a href="/security">X-Wing Security</a> · <a href="/blog/telegram-bot-alternative-encrypted-ai-chat">Telegram Bot Alternative Guide</a></p>
+  <p><a href="/widget">Website Chat Widget</a> · <a href="/docs">Read the Docs</a> · <a href="/mcp">MCP Setup Guide</a> · <a href="/security">X-Wing Security</a> · <a href="/blog/telegram-bot-alternative-encrypted-ai-chat">Telegram Bot Alternative Guide</a></p>
 </section>`,
     jsonLd: webPageJsonLd(
-      "Alice&Bot vs WhatsApp, Telegram, Slack, Tailscale, and custom chat",
+      "Alice&Bot vs WhatsApp, Telegram, Intercom, Tailscale, and A2A",
       compareDescription,
       comparePath,
     ),

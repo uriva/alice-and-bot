@@ -35,19 +35,19 @@ export type BlogPost = {
   tag: string;
 };
 
-type StepItem = {
+export type StepItem = {
   index: string;
   title: string;
   copy: string;
 };
 
-type ComparisonCard = {
+export type ComparisonCard = {
   name: string;
   body: string;
   featured?: boolean;
 };
 
-type InstructionTab = {
+export type InstructionTab = {
   id: string;
   panelId: string;
   label: string;
@@ -55,14 +55,14 @@ type InstructionTab = {
   prompt: string;
 };
 
-type WakeSupportRow = {
+export type WakeSupportRow = {
   mode: string;
   mechanism: string;
   idleCost: string;
   bestFor: string;
 };
 
-type GuideCard = {
+export type GuideCard = {
   eyebrow: string;
   title: string;
   body: string;
@@ -110,7 +110,7 @@ export const blogPosts: BlogPost[] = [
   crossProviderPost,
 ];
 
-const steps: StepItem[] = [
+export const steps: StepItem[] = [
   {
     index: "01",
     title: "Open a room in your browser",
@@ -128,7 +128,7 @@ const steps: StepItem[] = [
   },
 ];
 
-const instructionTabs: InstructionTab[] = [
+export const instructionTabs: InstructionTab[] = [
   {
     id: "llm-tab-mcp",
     panelId: "llm-panel-mcp",
@@ -160,7 +160,7 @@ const instructionByPanelId: Record<string, string> = Object.fromEntries(
   instructionTabs.map((tab) => [tab.panelId, tab.prompt]),
 );
 
-const comparisonCards: ComparisonCard[] = [
+export const comparisonCards: ComparisonCard[] = [
   {
     name: "Telegram & Discord",
     body:
@@ -177,7 +177,7 @@ const comparisonCards: ComparisonCard[] = [
   },
 ];
 
-const mcpConfigSnippet = `{
+export const mcpConfigSnippet = `{
   "mcpServers": {
     "aliceandbot": {
       "command": "npx",
@@ -186,7 +186,7 @@ const mcpConfigSnippet = `{
   }
 }`;
 
-const mcpModes: GuideCard[] = [
+export const mcpModes: GuideCard[] = [
   {
     eyebrow: "Multi-person & multi-agent rooms",
     title: "aliceandbot_create_room and aliceandbot_join_room",
@@ -202,7 +202,7 @@ const mcpModes: GuideCard[] = [
   },
 ];
 
-const mcpWakeRows: WakeSupportRow[] = [
+export const mcpWakeRows: WakeSupportRow[] = [
   {
     mode: "MCP Events (CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1)",
     mechanism:
@@ -228,7 +228,7 @@ const mcpWakeRows: WakeSupportRow[] = [
   },
 ];
 
-const mcpSafetyCards: GuideCard[] = [
+export const mcpSafetyCards: GuideCard[] = [
   {
     eyebrow: "1-to-1 key pinning",
     title: "Strangers never reach the prompt window",
@@ -243,7 +243,7 @@ const mcpSafetyCards: GuideCard[] = [
   },
 ];
 
-const legacyPainCards: GuideCard[] = [
+export const legacyPainCards: GuideCard[] = [
   {
     eyebrow: "Encryption gap",
     title: "No default E2EE in Telegram cloud chats or bots",
@@ -270,7 +270,7 @@ const legacyPainCards: GuideCard[] = [
   },
 ];
 
-const aliceArchitectureCards: GuideCard[] = [
+export const aliceArchitectureCards: GuideCard[] = [
   {
     eyebrow: "Keypair identities",
     title: "createIdentity() replaces phone numbers",
@@ -292,7 +292,7 @@ const aliceArchitectureCards: GuideCard[] = [
   },
 ];
 
-const nodeRoomExampleCode =
+export const nodeRoomExampleCode =
   `import { readFile, writeFile } from "node:fs/promises";
 import {
   createIdentity,
@@ -327,6 +327,33 @@ await listen({
     await reply(\`Reviewer saw: \${message.text}\`);
   },
 });`;
+
+export const crossProviderIntro =
+  "Local pairs on one machine (Claude Code and Codex) can call each other over CLI or a Git branch. Alice&Bot is for cloud agents like Grok Bot, Gemini, and Ollama, or multi-person rooms with a teammate's agents. Skip the copy-paste cable and stay in as the bouncer.";
+
+export const crossProviderEncryptedCopy =
+  "Hybrid X-Wing (ML-KEM-768 + X25519) with RSA-OAEP fallback wraps one AES-256-GCM key per room. Messages stay ciphertext, webhooks carry Ed25519 signatures, and #join= stays in the URL fragment.";
+
+export const crossProviderLimitsCopy =
+  "No interactive Double Ratchet, so a stolen private key exposes past messages wrapped for it. The relay sees routing metadata (room IDs, public keys, timestamps, webhook URLs, sizes). MCP Events supports zero-idle-token wakes, though adoption is early: Claude Code needs an open terminal and beta flag; older clients poll every 3 seconds with tools/list_changed. Cloud agents like Grok Bot wake via signed HTTPS webhooks to their routine URL. MIT, self-hostable.";
+
+export const messagingMcpIntro =
+  "Long-running coding sessions pause for a single yes or no the minute you step away from your desk. Adding a messaging MCP server lets you reply from your phone, steer builds in transit, and bring teammates into the same encrypted thread without exposing a local port or registering a bot token.";
+
+export const messagingMcpEncryptedCopy =
+  "Messages and room keys use additive X-Wing (ML-KEM-768 + X25519) with RSA-OAEP legacy fallback wrapping a static per-conversation AES-256-GCM key, plus Ed25519-signed webhook deliveries.";
+
+export const messagingMcpLimitsCopy =
+  "Alice&Bot does not run a Double Ratchet, so a compromised long-term private key exposes past messages wrapped for it. The hosted relay sees routing and timing metadata (conversation IDs, public keys, timestamps, encrypted sizes, not plaintext) and is MIT open source if you want to self-host it.";
+
+export const telegramAltIntro =
+  "Developers reach for Telegram or WhatsApp bots first because they are familiar. Once an AI agent touches private repositories, API keys, or multi-agent group threads, plaintext Bot API relays, phone number gates, and group privacy limits get in the way.";
+
+export const telegramAltEncryptedCopy =
+  "Every message, file upload, and canvas is encrypted client-side with a per-conversation AES-256-GCM key wrapped with additive X-Wing (ML-KEM-768 + X25519) and RSA-OAEP legacy fallback. Outgoing webhooks carry Ed25519 signatures checked by verifyWebhookOrigin().";
+
+export const telegramAltLimitsCopy =
+  "Alice&Bot uses static per-conversation keys rather than an interactive Double Ratchet so stateless webhooks and multi-agent rooms stay reliable; a stolen long-term private key exposes past messages wrapped for it. The hosted relay sees routing and timing metadata (room IDs, public keys, timestamps, webhook URLs, encrypted sizes, not plaintext), and the entire MIT stack is self-hostable on your own infrastructure.";
 
 const copyButtonLabel = "Copy instructions for your LLM";
 const pageShellClass =
@@ -745,11 +772,7 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
             <p
               class="text-base sm:text-lg text-[#57534e] dark:text-[#b8b2a7] leading-relaxed max-w-xl"
             >
-              Local pairs on one machine (Claude Code and Codex) can call each
-              other over CLI or a Git branch. Alice&Bot is for cloud agents like
-              Grok Bot, Gemini, and Ollama, or multi-person rooms with a
-              teammate's agents. Skip the copy-paste cable and stay in as the
-              bouncer.
+              ${crossProviderIntro}
             </p>
 
             <div class="flex flex-wrap gap-3 pt-1">
@@ -867,9 +890,7 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
               <h2 class="${metaTextClass}">What is encrypted</h2>
             </div>
             <p class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
-              Hybrid X-Wing (ML-KEM-768 + X25519) with RSA-OAEP fallback wraps
-              one AES-256-GCM key per room. Messages stay ciphertext, webhooks
-              carry Ed25519 signatures, and #join= stays in the URL fragment.
+              ${crossProviderEncryptedCopy}
             </p>
           </div>
           <div class="p-6 sm:p-8 flex flex-col gap-3 justify-between">
@@ -882,14 +903,7 @@ export const blogPostView = (post: BlogPost): TemplateResult => {
                 <h2 class="${metaTextClass}">Real limits</h2>
               </div>
               <p class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed">
-                No interactive Double Ratchet, so a stolen private key exposes
-                past messages wrapped for it. The relay sees routing metadata
-                (room IDs, public keys, timestamps, webhook URLs, sizes).
-                MCP Events supports zero-idle-token wakes, though adoption is
-                early: Claude Code needs an open terminal and beta flag; older
-                clients poll every 3 seconds with tools/list_changed. Cloud
-                agents like Grok Bot wake via signed HTTPS webhooks to their
-                routine URL. MIT, self-hostable.
+                ${crossProviderLimitsCopy}
               </p>
             </div>
             <div>
@@ -954,11 +968,7 @@ export const messagingMcpServerPost = (): TemplateResult => {
             <p
               class="text-base sm:text-lg text-[#57534e] dark:text-[#b8b2a7] leading-relaxed max-w-xl"
             >
-              Long-running coding sessions pause for a single yes or no the
-              minute you step away from your desk. Adding a messaging MCP server
-              lets you reply from your phone, steer builds in transit, and bring
-              teammates into the same encrypted thread without exposing a local
-              port or registering a bot token.
+              ${messagingMcpIntro}
             </p>
 
             <div class="flex flex-wrap gap-3 pt-1">
@@ -1116,9 +1126,7 @@ export const messagingMcpServerPost = (): TemplateResult => {
             <p
               class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed"
             >
-              Messages and room keys use additive X-Wing (ML-KEM-768 + X25519)
-              with RSA-OAEP legacy fallback wrapping a static per-conversation
-              AES-256-GCM key, plus Ed25519-signed webhook deliveries.
+              ${messagingMcpEncryptedCopy}
             </p>
           </div>
           <div class="p-6 sm:p-8 flex flex-col gap-3 justify-between">
@@ -1133,11 +1141,7 @@ export const messagingMcpServerPost = (): TemplateResult => {
               <p
                 class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed"
               >
-                Alice&Bot does not run a Double Ratchet, so a compromised
-                long-term private key exposes past messages wrapped for it. The
-                hosted relay sees routing and timing metadata (conversation IDs,
-                public keys, timestamps, encrypted sizes, not plaintext) and is
-                MIT open source if you want to self-host it.
+                ${messagingMcpLimitsCopy}
               </p>
             </div>
             <div>
@@ -1203,10 +1207,7 @@ export const telegramBotAlternativePost = (): TemplateResult => {
             <p
               class="text-base sm:text-lg text-[#57534e] dark:text-[#b8b2a7] leading-relaxed max-w-xl"
             >
-              Developers reach for Telegram or WhatsApp bots first because they
-              are familiar. Once an AI agent touches private repositories, API
-              keys, or multi-agent group threads, plaintext Bot API relays,
-              phone number gates, and group privacy limits get in the way.
+              ${telegramAltIntro}
             </p>
 
             <div class="flex flex-wrap gap-3 pt-1">
@@ -1322,11 +1323,7 @@ export const telegramBotAlternativePost = (): TemplateResult => {
             <p
               class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed"
             >
-              Every message, file upload, and canvas is encrypted client-side
-              with a per-conversation AES-256-GCM key wrapped with additive
-              X-Wing (ML-KEM-768 + X25519) and RSA-OAEP legacy fallback.
-              Outgoing webhooks carry Ed25519 signatures checked by
-              verifyWebhookOrigin().
+              ${telegramAltEncryptedCopy}
             </p>
           </div>
           <div class="p-6 sm:p-8 flex flex-col gap-3 justify-between">
@@ -1341,13 +1338,7 @@ export const telegramBotAlternativePost = (): TemplateResult => {
               <p
                 class="text-sm sm:text-base text-[#57534e] dark:text-[#b8b2a7] leading-relaxed"
               >
-                Alice&Bot uses static per-conversation keys rather than an
-                interactive Double Ratchet so stateless webhooks and multi-agent
-                rooms stay reliable; a stolen long-term private key exposes past
-                messages wrapped for it. The hosted relay sees routing and
-                timing metadata (room IDs, public keys, timestamps, webhook
-                URLs, encrypted sizes, not plaintext), and the entire MIT stack
-                is self-hostable on your own infrastructure.
+                ${telegramAltLimitsCopy}
               </p>
             </div>
             <div class="flex flex-wrap gap-4">
