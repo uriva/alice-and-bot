@@ -1,5 +1,9 @@
 import { id } from "@instantdb/core";
 import type { EncryptedConversationKey } from "../../protocol/src/clientApi.ts";
+import {
+  isPqOnlyPublicKey,
+  isValidPqCiphertext,
+} from "../../protocol/src/pqCrypto.ts";
 import type { BackendApiImpl } from "./api.ts";
 import { verifyAuthToken } from "./auth.ts";
 import { cacheConversationKey, invalidateConversation } from "./cache.ts";
@@ -69,6 +73,18 @@ export const createConversation:
 
       if (recipients.some((r) => Boolean(r.incomingConversationsDisabled))) {
         return { error: "incoming-conversations-disabled" as const };
+      }
+
+      const missingOrLegacyKey = identities.some((identity) => {
+        const encKey =
+          publicSignKeyToEncryptedSymmetricKey[identity.publicSignKey];
+        return isPqOnlyPublicKey(identity.publicEncryptKey) &&
+          !isValidPqCiphertext(encKey);
+      });
+      if (missingOrLegacyKey) {
+        throw new Error(
+          "Post-quantum conversation key required for PQ-only participant",
+        );
       }
 
       const pricedRecipients = recipients.filter(

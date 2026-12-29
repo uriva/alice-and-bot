@@ -151,6 +151,28 @@ Deno.test("wrapConversationKey and unwrapConversationKey support PQ and legacy R
     ),
     symKey,
   );
+
+  await assertRejects(
+    () =>
+      unwrapConversationKey(
+        { privateEncryptKey: "", privatePqEncryptKey: pq.privateKey },
+        rsaWrapped,
+      ),
+    Error,
+    "Missing legacy RSA private key for non-PQ conversation key",
+  );
+  await assertRejects(
+    () =>
+      unwrapConversationKey(
+        {
+          privateEncryptKey: pq.privateKey,
+          privatePqEncryptKey: pq.privateKey,
+        },
+        rsaWrapped,
+      ),
+    Error,
+    "Missing legacy RSA private key for non-PQ conversation key",
+  );
 });
 
 Deno.test("createIdentity generates X-Wing PQ encryption keys directly without RSA encryption key", () =>

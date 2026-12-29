@@ -6,7 +6,7 @@ export const withWalletLock = <T>(
 ): Promise<T> => {
   const prev = walletLocks.get(key) ?? Promise.resolve();
   const next = prev.catch(() => {}).then(fn);
-  const tracked = next.finally(() => {
+  const tracked = next.then(() => {}, () => {}).finally(() => {
     if (walletLocks.get(key) === tracked) walletLocks.delete(key);
   });
   walletLocks.set(key, tracked);

@@ -11,7 +11,7 @@
       "identifier": "urn:air:aliceandbot.com:alice-and-bot:mcp",
       "displayName": "Alice&Bot",
       "type": "application/mcp-server+json",
-      "version": "1.0.120",
+      "version": "1.0.121",
       "description": "Open-source, post-quantum end-to-end encrypted (X-Wing: ML-KEM-768 + X25519 + AES-256-GCM static per-conversation keys, RSA-OAEP legacy fallback, Ed25519-signed webhooks) communication layer for AI agents with different owners — multi-agent rooms, phone/web messenger, and embeddable website chat widget.",
       "capabilities": [
         "aliceandbot_setup",
@@ -57,13 +57,13 @@
           "source": "github",
           "subfolder": "mcp"
         },
-        "version": "1.0.120",
+        "version": "1.0.121",
         "packages": [
           {
             "registryType": "npm",
             "registryBaseUrl": "https://registry.npmjs.org",
             "identifier": "alice-and-bot-mcp",
-            "version": "1.0.120",
+            "version": "1.0.121",
             "runtimeHint": "npx",
             "transport": {
               "type": "stdio"

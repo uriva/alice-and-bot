@@ -45,6 +45,7 @@ import {
   weeksShown,
 } from "./conversationStats.ts";
 import { createConversation } from "./createConversation.ts";
+import { pqRefPrefix } from "../../protocol/src/pqCrypto.ts";
 import { auth, query, transact, tx } from "./db.ts";
 import {
   callWebhooks,
@@ -852,7 +853,7 @@ export const endpoints: BackendApiImpl = {
         authToken,
       });
       if (!authOk) return { success: false, error: "invalid-auth" };
-      const { publicPqEncryptKey } = payload;
+      const { publicPqEncryptKey, retireLegacyRsaKey } = payload;
       if (!isValidPqPublicKeyFormat(publicPqEncryptKey)) {
         return { success: false, error: "invalid-key" };
       }
@@ -861,7 +862,12 @@ export const endpoints: BackendApiImpl = {
         return { success: false, error: "not-found" };
       }
       await transact(
-        tx.identities[identity.id].update({ publicPqEncryptKey }),
+        tx.identities[identity.id].update({
+          publicPqEncryptKey,
+          ...(retireLegacyRsaKey
+            ? { publicEncryptKey: `${pqRefPrefix}${crypto.randomUUID()}` }
+            : {}),
+        }),
       );
       invalidateIdentity(publicSignKey);
       return { success: true };

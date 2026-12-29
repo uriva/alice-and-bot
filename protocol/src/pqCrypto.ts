@@ -2,6 +2,7 @@ import { XWing } from "@noble/post-quantum/hybrid.js";
 import type { EncryptedAsymmetric } from "./crypto.ts";
 
 export const pqKeyPrefix = "pq1:";
+export const pqRefPrefix = "pq1-ref:";
 export const pqSeedBytes: number = XWing.lengths.seed ?? 32;
 export const pqPublicKeyBytes: number = XWing.lengths.publicKey ?? 1216;
 export const pqSecretKeyBytes: number = XWing.lengths.secretKey ?? 32;
@@ -54,6 +55,17 @@ export const isPqPrivateKey = (value: unknown): value is string =>
 
 export const isPqCiphertext = (value: unknown): value is string =>
   typeof value === "string" && value.startsWith(pqKeyPrefix);
+
+export const isPqOnlyPublicKey = (value: unknown): boolean =>
+  typeof value === "string" &&
+  (value.startsWith(pqRefPrefix) || isPqPublicKey(value));
+
+export const isValidPqCiphertext = (value: unknown): value is string => {
+  if (typeof value !== "string") return false;
+  const raw = decodePqBytes(value);
+  return raw !== null &&
+    raw.length >= pqCiphertextBytes + aesIvLength + aesGcmTagLength;
+};
 
 export const generatePqKeyPair = (): {
   publicKey: string;

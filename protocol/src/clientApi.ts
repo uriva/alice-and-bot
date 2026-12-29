@@ -42,6 +42,7 @@ import {
   isPqCiphertext,
   isPqPrivateKey,
   isPqPublicKey,
+  pqRefPrefix,
 } from "./pqCrypto.ts";
 import { claimWebhookMessageOnce, verifyWebhookOrigin } from "./webhookAuth.ts";
 
@@ -259,6 +260,16 @@ export const unwrapConversationKey = (
   encryptedKey: EncryptedConversationKey,
 ): Promise<string> => {
   if (!isPqCiphertext(encryptedKey)) {
+    if (
+      !credentials.privateEncryptKey ||
+      isPqPrivateKey(credentials.privateEncryptKey)
+    ) {
+      return Promise.reject(
+        new Error(
+          "Missing legacy RSA private key for non-PQ conversation key",
+        ),
+      );
+    }
     return decryptAsymmetric<string>(
       credentials.privateEncryptKey,
       encryptedKey,
@@ -755,7 +766,7 @@ export const createIdentity = async (
     payload: {
       name,
       publicSignKey: publicKey,
-      publicEncryptKey: `pq1-ref:${crypto.randomUUID()}`,
+      publicEncryptKey: `${pqRefPrefix}${crypto.randomUUID()}`,
       publicPqEncryptKey: pqKey.publicKey,
       ...(alias ? { alias } : {}),
       kind,
@@ -905,9 +916,11 @@ export const setIncomingConversationsDisabled = async ({
 export const setPqEncryptKey = async ({
   publicPqEncryptKey,
   credentials,
+  retireLegacyRsaKey,
 }: {
   publicPqEncryptKey: string;
   credentials: Credentials;
+  retireLegacyRsaKey?: boolean;
 }): Promise<
   | { success: true }
   | {
@@ -919,6 +932,7 @@ export const setPqEncryptKey = async ({
     endpoint: "setPqEncryptKey",
     payload: await buildSignedRequest(credentials, "setPqEncryptKey", {
       publicPqEncryptKey,
+      ...(retireLegacyRsaKey !== undefined ? { retireLegacyRsaKey } : {}),
     }),
   });
 

@@ -116,7 +116,10 @@ export const backendApiSchema = {
     ]),
   ),
   setPqEncryptKey: authenticatedEndpoint(
-    z.object({ publicPqEncryptKey: z.string().min(1).max(4096) }),
+    z.object({
+      publicPqEncryptKey: z.string().min(1).max(4096),
+      retireLegacyRsaKey: z.boolean().optional(),
+    }),
     z.union([
       z.object({ success: z.literal(true) }),
       z.object({

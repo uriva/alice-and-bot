@@ -2033,3 +2033,86 @@ dbTest(
     });
   },
 );
+
+// deno-fmt-ignore
+dbTest("setPqEncryptKey optionally retires legacy RSA publicEncryptKey and createConversation rejects non-PQ keys for PQ-only participants", async () => {
+  const [sender, bot] = await Promise.all([
+    makeTestIdentity("LegacySender"),
+    makeTestIdentity("PqMigratedBot"),
+  ]);
+  const pq = generatePqKeyPair();
+
+  // Default setPqEncryptKey preserves legacy RSA publicEncryptKey.
+  const keepSigned = await signAuthPayload(bot.creds, "setPqEncryptKey", {
+    publicPqEncryptKey: pq.publicKey,
+  });
+  assertEquals(await endpoints.handlers.setPqEncryptKey(keepSigned), {
+    success: true,
+  });
+  const { identities: afterKeep } = await query({
+    identities: { $: { where: { id: bot.identityId } } },
+  });
+  assertEquals(afterKeep[0].publicEncryptKey, bot.publicEncryptKey);
+  assertEquals(afterKeep[0].publicPqEncryptKey, pq.publicKey);
+
+  // retireLegacyRsaKey: true replaces legacy RSA publicEncryptKey with pq1-ref: sentinel.
+  const retireSigned = await signAuthPayload(bot.creds, "setPqEncryptKey", {
+    publicPqEncryptKey: pq.publicKey,
+    retireLegacyRsaKey: true,
+  });
+  assertEquals(await endpoints.handlers.setPqEncryptKey(retireSigned), {
+    success: true,
+  });
+  const { identities: afterRetire } = await query({
+    identities: { $: { where: { id: bot.identityId } } },
+  });
+  assert(
+    afterRetire[0].publicEncryptKey.startsWith("pq1-ref:"),
+    `Expected pq1-ref: sentinel, got ${afterRetire[0].publicEncryptKey}`,
+  );
+  assertEquals(afterRetire[0].publicPqEncryptKey, pq.publicKey);
+
+  // Non-PQ conversation key for PQ-only bot must be rejected without creating a conversation.
+  const symKey = await generateSymmetricKey();
+  const [senderEncKey, staleRsaBotKey, pqBotKey] = await Promise.all([
+    encryptAsymmetric(sender.publicEncryptKey, symKey),
+    encryptAsymmetric(bot.publicEncryptKey, symKey),
+    encryptPq(pq.publicKey, symKey),
+  ]);
+  const badCreateSigned = await signAuthPayload(
+    sender.creds,
+    "createConversation",
+    {
+      title: "Broken Legacy Conversation",
+      publicSignKeyToEncryptedSymmetricKey: {
+        [sender.creds.publicSignKey]: senderEncKey,
+        [bot.creds.publicSignKey]: staleRsaBotKey,
+      },
+    },
+  );
+  await assertRejects(
+    () => endpoints.handlers.createConversation(badCreateSigned),
+    Error,
+    "Post-quantum conversation key required",
+  );
+
+  // PQ conversation key for PQ-only bot succeeds cleanly.
+  const goodCreateSigned = await signAuthPayload(
+    sender.creds,
+    "createConversation",
+    {
+      title: "PQ Conversation",
+      publicSignKeyToEncryptedSymmetricKey: {
+        [sender.creds.publicSignKey]: senderEncKey,
+        [bot.creds.publicSignKey]: pqBotKey,
+      },
+    },
+  );
+  const created = await endpoints.handlers.createConversation(goodCreateSigned);
+  assert("conversationId" in created, "Expected PQ createConversation to succeed");
+
+  await transact([
+    tx.identities[sender.identityId].delete(),
+    tx.identities[bot.identityId].delete(),
+  ]);
+});
