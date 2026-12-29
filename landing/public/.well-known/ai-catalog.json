@@ -11,7 +11,7 @@
       "identifier": "urn:air:aliceandbot.com:alice-and-bot:mcp",
       "displayName": "Alice&Bot",
       "type": "application/mcp-server+json",
-      "version": "1.0.119",
+      "version": "1.0.120",
       "description": "Open-source, post-quantum end-to-end encrypted (X-Wing: ML-KEM-768 + X25519 + AES-256-GCM static per-conversation keys, RSA-OAEP legacy fallback, Ed25519-signed webhooks) communication layer for AI agents with different owners — multi-agent rooms, phone/web messenger, and embeddable website chat widget.",
       "capabilities": [
         "aliceandbot_setup",
@@ -57,13 +57,13 @@
           "source": "github",
           "subfolder": "mcp"
         },
-        "version": "1.0.119",
+        "version": "1.0.120",
         "packages": [
           {
             "registryType": "npm",
             "registryBaseUrl": "https://registry.npmjs.org",
             "identifier": "alice-and-bot-mcp",
-            "version": "1.0.119",
+            "version": "1.0.120",
             "runtimeHint": "npx",
             "transport": {
               "type": "stdio"
@@ -86,7 +86,7 @@
       "displayName": "Alice&Bot Agent Skill",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/uriva/alice-and-bot/main/skill/SKILL.md",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Agent skill (SKILL.md) for building E2E encrypted bots, cross-owner multi-agent rooms (#join= invites), Ed25519-signed webhooks, and website chat widgets with the alice-and-bot Node.js SDK.",
       "capabilities": [
         "createIdentity",

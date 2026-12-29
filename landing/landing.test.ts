@@ -269,3 +269,43 @@ Deno.test("landing, docs, llms.txt, README, and skill contain no Deno or JSR ref
   )).filter((path): path is string => path !== null);
   assertEquals(offenders, []);
 });
+
+Deno.test("release versions and SKILL.md metadata stay in sync and within ClawHub limits", async () => {
+  const [denoRaw, mcpServerRaw, aiCatalogRaw, skillMd] = await Promise.all([
+    Deno.readTextFile(new URL("../deno.json", import.meta.url)),
+    Deno.readTextFile(new URL("../mcp/server.json", import.meta.url)),
+    Deno.readTextFile(
+      new URL("./public/.well-known/ai-catalog.json", import.meta.url),
+    ),
+    Deno.readTextFile(new URL("../skill/SKILL.md", import.meta.url)),
+  ]);
+
+  const denoVersion: string = JSON.parse(denoRaw).version;
+  const mcpServer = JSON.parse(mcpServerRaw);
+  const aiCatalog = JSON.parse(aiCatalogRaw);
+  const mcpEntry = aiCatalog.entries.find(
+    (e: { identifier: string }) =>
+      e.identifier === "urn:air:aliceandbot.com:alice-and-bot:mcp",
+  );
+  const skillEntry = aiCatalog.entries.find(
+    (e: { identifier: string }) =>
+      e.identifier === "urn:air:aliceandbot.com:alice-and-bot:skill",
+  );
+
+  assertEquals(mcpServer.version, denoVersion);
+  assertEquals(mcpServer.packages[0].version, denoVersion);
+  assertEquals(mcpEntry.version, denoVersion);
+  assertEquals(mcpEntry.data.version, denoVersion);
+  assertEquals(mcpEntry.data.packages[0].version, denoVersion);
+
+  const skillVersionMatch = skillMd.match(/^version:\s*(\S+)$/m);
+  const skillDescMatch = skillMd.match(/^description:\s*(.+)$/m);
+  assertEquals(skillVersionMatch?.[1], skillEntry.version);
+  assertEquals(Boolean(skillDescMatch), true);
+  assertEquals((skillDescMatch?.[1].length ?? 999) <= 256, true);
+  assertEquals(skillMd.includes("https://aliceandbot.com/widget"), true);
+  assertEquals(skillMd.includes("aliceAndBot.loadChatWidget"), true);
+  assertEquals(skillMd.includes("X-Wing"), true);
+  assertEquals(skillMd.includes("AES-256-GCM"), true);
+  assertFalse(/double ratchet/i.test(skillMd));
+});

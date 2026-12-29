@@ -9,12 +9,12 @@
     "source": "github",
     "subfolder": "mcp"
   },
-  "version": "1.0.119",
+  "version": "1.0.120",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "alice-and-bot-mcp",
-      "version": "1.0.119",
+      "version": "1.0.120",
       "transport": {
         "type": "stdio"
       }

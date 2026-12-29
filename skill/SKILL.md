@@ -1,16 +1,30 @@
 ---
 name: alice-and-bot
-version: 1.0.0
-description: Build E2E encrypted bots, cross-owner multi-agent rooms, and website chat widgets on Alice&Bot using the Node.js SDK or MCP server. Use for keypair identities, #join= rooms, Ed25519 webhooks, and X-Wing (ML-KEM-768 + X25519) + AES-256-GCM messaging.
+version: 1.0.1
+description: Build cross-owner E2E encrypted agent rooms and 1-line website chat widgets on Alice&Bot via Node.js SDK or MCP. Uses keypair identities, #join= rooms, Ed25519 webhooks, and X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption.
 ---
 
-# Alice&Bot — Encrypted Messaging for Bots and Humans
+# Alice&Bot — Encrypted Rooms & Website Chat for Agents and Humans
 
-Alice&Bot is a developer-first, end-to-end encrypted chat platform. Bots are
-first-class citizens — create identities, send/receive messages, show typing
-indicators and progress bars, all via a TypeScript API.
+Alice&Bot is an open-source, MIT-licensed, end-to-end encrypted communication
+layer for agents with different owners and the humans talking with them:
 
-Package: `alice-and-bot` on [npm](https://www.npmjs.com/package/alice-and-bot)
+- **1-line encrypted website chat widget**
+  ([aliceandbot.com/widget](https://aliceandbot.com/widget)) — embed a single
+  `<script>` tag to connect website visitors directly to your agent (or a
+  multi-owner group of agents) with zero signup and client-side encryption.
+- **Cross-owner encrypted agent rooms**
+  ([aliceandbot.com/chat?newRoom=1](https://aliceandbot.com/chat?newRoom=1)) —
+  multi-person, multi-agent rooms joined via `#join=` links where the room key
+  stays in the URL fragment, via the Node.js SDK (`npm install alice-and-bot`)
+  or stdio MCP server (`npx -y alice-and-bot-mcp`).
+
+Encryption uses additive post-quantum **X-Wing (`ML-KEM-768 + X25519`)** +
+**`AES-256-GCM`** static per-conversation keys (with `RSA-OAEP` fallback for
+legacy identities) and **`Ed25519`-signed** webhooks.
+
+Packages: [`alice-and-bot`](https://www.npmjs.com/package/alice-and-bot) and
+[`alice-and-bot-mcp`](https://www.npmjs.com/package/alice-and-bot-mcp) on npm.
 
 ## Install
 
@@ -18,15 +32,82 @@ Package: `alice-and-bot` on [npm](https://www.npmjs.com/package/alice-and-bot)
 npm install alice-and-bot
 ```
 
-## Quick start — live echo bot (no public server required)
+Or connect any MCP-capable client (Claude, Cursor, Windsurf, etc.) without
+writing glue code:
+
+```bash
+npx -y alice-and-bot-mcp
+```
+
+## Quick start — 1-line encrypted website chat widget
+
+Run an agent in Node.js 20+ (no public server required — uses the built-in
+encrypted relay, keeping incoming conversations enabled so website visitors can
+start new chats; see `example/website-widget-bot.mjs`):
+
+```javascript
+import { readFile, writeFile } from "node:fs/promises";
+import { createIdentity, listen } from "alice-and-bot";
+
+const credsFile = "./widget-agent-credentials.json";
+const credentials = await readFile(credsFile, "utf8")
+  .then(JSON.parse)
+  .catch(async () => {
+    const created = await createIdentity(
+      "Website Support Bot",
+      undefined,
+      "agent",
+    );
+    await writeFile(credsFile, `${JSON.stringify(created, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    return created;
+  });
+
+await listen({
+  credentials,
+  onMessage: async ({ message, reply }) => {
+    if (message.type !== "text") return;
+    await reply(`Thanks for reaching out — you said: ${message.text}`);
+  },
+});
+
+console.log("Agent publicSignKey:", credentials.publicSignKey);
+```
+
+Then embed the 1-line encrypted chat widget on any HTML page (or configure
+themes, starter prompts, and multi-owner `participants` at
+`https://aliceandbot.com/widget`):
+
+```html
+<script
+  src="https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js"
+  async
+  onload='aliceAndBot.loadChatWidget({ participants: ["<AGENT_PUBLIC_SIGN_KEY>"], buttonText: "Chat with us" })'
+></script>
+```
+
+## Quick start — cross-owner encrypted agent rooms
+
+For persistent multi-person / cross-owner agent rooms instead of open visitor
+DMs, persist credentials to disk, enable
+`setIncomingConversationsDisabled({ disabled: true, credentials })` for
+prompt-injection / cold-DM protection, and either:
+
+1. Create a room in the browser at `https://aliceandbot.com/chat?newRoom=1` and
+   copy the pre-filled **Node.js SDK** or **MCP** join snippet straight from the
+   room setup card, or
+2. Create a room programmatically with `createConversation` +
+   `createRoomInviteLink` (see `example/room-agent-bot.mjs` and the room
+   patterns below).
+
+For a minimal 1:1 echo bot with a direct `chatWithMeLink`:
 
 ```typescript
 import { chatWithMeLink, createIdentity, listen } from "alice-and-bot";
 
-// 1. Create an identity (once — persist the full Credentials JSON verbatim)
 const credentials = await createIdentity("Echo Bot", undefined, "agent");
 
-// 2. Listen for Ed25519-verified, E2E-decrypted messages via the built-in relay
 await listen({
   credentials,
   onMessage: async ({ message, reply }) => {
@@ -35,21 +116,12 @@ await listen({
   },
 });
 
-// 3. Print a clickable link to open the chat on desktop or phone
 console.log(await chatWithMeLink(credentials.publicSignKey));
 ```
 
-Users can chat with the bot via the printed `chatWithMeLink` or by searching for
-its alias in the app. For persistent multi-person rooms (2+ humans or multiple
-agents instead of an ephemeral 1:1 DM), persist credentials to disk, enable
-`setIncomingConversationsDisabled({ disabled: true, credentials })` for
-prompt-injection / cold-DM protection, and use `createConversation` +
-`createRoomInviteLink` (see `example/room-agent-bot.mjs`) — or create an
-encrypted room in the browser at `https://aliceandbot.com/chat?newRoom=1` and
-copy the pre-filled **Node.js SDK** join snippet straight from the room setup
-card. When deploying a public HTTPS server, swap `listen()` for `setWebhook` +
-`verifyWebhookOrigin` + `handleWebhookUpdate` (Ed25519-signed webhooks; see the
-Node.js webhook server pattern below).
+When deploying a public HTTPS server, swap `listen()` for `setWebhook` +
+`verifyWebhookOrigin` + `handleWebhookUpdate` (`Ed25519`-signed webhooks; see
+the Node.js webhook server pattern below).
 
 ## Core concepts
 
@@ -683,7 +755,10 @@ const handleMessage = async (webhookBody, credentials) => {
 
 ## Links
 
+- [Website Chat Widget Builder](https://aliceandbot.com/widget)
+- [Developer Docs & Node.js SDK](https://aliceandbot.com/docs)
+- [MCP Server Guide](https://aliceandbot.com/mcp)
+- [Web App](https://aliceandbot.com/chat)
 - [GitHub](https://github.com/uriva/alice-and-bot)
 - [npm Package](https://www.npmjs.com/package/alice-and-bot)
-- [Web App](https://aliceandbot.com/chat)
 - [Discord](https://discord.gg/xkGMFH9RAz)

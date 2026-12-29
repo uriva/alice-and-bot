@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
 import {
   createMarketingAnalytics,
   maxQueuedAnalyticsEvents,
@@ -114,4 +114,16 @@ Deno.test("createMarketingAnalytics never queues, flushes, or forwards events on
   pathState.pathname = "/docs";
   analytics.capture("cta_clicked", { cta: "allowed_on_docs" });
   assertEquals(delivered, ["cta_clicked"]);
+});
+
+Deno.test("/chat exposes untracked builder discovery links to /widget and /docs with zero analytics hooks", async () => {
+  const chatTs = await Deno.readTextFile(
+    new URL("./src/chat.ts", import.meta.url),
+  );
+  assertStringIncludes(chatTs, 'data-testid="empty-chats-builder-links"');
+  assertStringIncludes(chatTs, 'data-testid="settings-builder-card"');
+  assertStringIncludes(chatTs, 'href="${widgetPath}"');
+  assertStringIncludes(chatTs, 'href="${docsPath}"');
+  assertStringIncludes(chatTs, 'href="${mcpGuidePath}"');
+  assertFalse(/posthog|data-track-cta|captureMarketingEvent/i.test(chatTs));
 });

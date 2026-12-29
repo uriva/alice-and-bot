@@ -206,6 +206,10 @@ export const widgetBaseCss = ({
   background: ${hoverBg} !important;
 }
 
+[data-testid="widget-powered-by"] a:hover {
+  opacity: 1 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -334,15 +338,68 @@ const darkModeOverrideForScheme = (
   return null;
 };
 
-const createPrivacyNoticeLink = (colors: WidgetModeColors) => {
+export const widgetPoweredByLinks: readonly {
+  readonly label: string;
+  readonly href: string;
+  readonly testId: string;
+}[] = [
+  {
+    label: "Powered by Alice&Bot",
+    href: "https://aliceandbot.com/widget",
+    testId: "widget-powered-by-link",
+  },
+  {
+    label: "Privacy",
+    href: "https://aliceandbot.com/privacy",
+    testId: "widget-privacy-link",
+  },
+];
+
+const poweredByRowCss = (colors: WidgetModeColors) =>
+  `display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:11px;line-height:1.2;color:${colors.text};margin-top:2px`;
+
+const poweredByLinkCss =
+  "color:inherit;opacity:0.65;text-decoration:underline;text-underline-offset:2px;transition:opacity 0.15s";
+
+export const widgetFooterCss = (colors: WidgetModeColors) =>
+  `flex-shrink:0;display:flex;align-items:center;justify-content:center;padding:5px 12px;border-top:1px solid ${colors.border};background:${colors.surface}`;
+
+const createExternalLink = (
+  { label, href, testId }: { label: string; href: string; testId: string },
+) => {
   const link = document.createElement("a");
-  link.href = "https://aliceandbot.com/privacy";
+  link.href = href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.style.cssText =
-    `font-size:11px;color:${colors.text};opacity:0.6;text-decoration:underline;margin-top:2px`;
-  link.textContent = "Powered by Alice&Bot · Privacy";
+  link.setAttribute("data-testid", testId);
+  link.style.cssText = poweredByLinkCss;
+  link.textContent = label;
   return link;
+};
+
+export const createPoweredByNotice = (colors: WidgetModeColors) => {
+  const row = document.createElement("div");
+  row.setAttribute("data-testid", "widget-powered-by");
+  row.style.cssText = poweredByRowCss(colors);
+  const separator = document.createElement("span");
+  separator.setAttribute("aria-hidden", "true");
+  separator.style.cssText = "opacity:0.45";
+  separator.textContent = "·";
+  const [poweredLink, privacyLink] = widgetPoweredByLinks.map(
+    createExternalLink,
+  );
+  row.append(poweredLink, separator, privacyLink);
+  return row;
+};
+
+export const createWidgetFooter = (colors: WidgetModeColors) => {
+  const footer = document.createElement("div");
+  footer.setAttribute("data-testid", "widget-footer");
+  footer.style.cssText = widgetFooterCss(colors);
+  const notice = createPoweredByNotice(colors);
+  notice.style.marginTop = "0";
+  footer.appendChild(notice);
+  return footer;
 };
 
 const renderNameDialog = (
@@ -433,7 +490,7 @@ const renderNameDialog = (
     input,
     actions,
     importLink,
-    createPrivacyNoticeLink(colors),
+    createPoweredByNotice(colors),
   );
   overlay.append(dialog);
   document.body.appendChild(overlay);
@@ -603,7 +660,7 @@ export const renderSecretIdentityDialog = (
     hint,
     qrContainer,
     actions,
-    createPrivacyNoticeLink(colors),
+    createPoweredByNotice(colors),
   );
   overlay.append(dialog);
   document.body.appendChild(overlay);
@@ -885,6 +942,19 @@ export const createWidget = (
             otherBubble: app.colors.surface,
             inputBackground: app.colors.inputBackground,
           };
+          const footer = containerEl.querySelector<HTMLElement>(
+            '[data-testid="widget-footer"]',
+          );
+          if (footer) {
+            footer.style.cssText = widgetFooterCss(app.colors);
+            const notice = footer.querySelector<HTMLElement>(
+              '[data-testid="widget-powered-by"]',
+            );
+            if (notice) {
+              notice.style.cssText = poweredByRowCss(app.colors);
+              notice.style.marginTop = "0";
+            }
+          }
         } else {
           containerEl.innerHTML = "";
           const chatWrapper = document.createElement("div");
@@ -918,7 +988,7 @@ export const createWidget = (
             otherBubble: app.colors.surface,
             inputBackground: app.colors.inputBackground,
           };
-          chatWrapper.appendChild(chat);
+          chatWrapper.append(chat, createWidgetFooter(app.colors));
           containerEl.appendChild(chatWrapper);
         }
       } else if (widgetError) {

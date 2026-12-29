@@ -300,3 +300,113 @@ Deno.test("widget.ts does not duplicate loadOrCreateCredentials on defaultName +
   assertMatch(code, /bootstrapWidgetIdentity\(/);
   assertMatch(code, /sendInitialMessageWhenEmpty\(/);
 });
+
+type FakeNode = {
+  tagName: string;
+  href: string;
+  target: string;
+  rel: string;
+  textContent: string;
+  style: { cssText: string; marginTop: string };
+  attrs: Record<string, string>;
+  children: FakeNode[];
+  setAttribute: (name: string, value: string) => void;
+  append: (...nodes: FakeNode[]) => void;
+  appendChild: (node: FakeNode) => FakeNode;
+};
+
+const createFakeNode = (tagName: string): FakeNode => {
+  const attrs: Record<string, string> = {};
+  const children: FakeNode[] = [];
+  const node: FakeNode = {
+    tagName: tagName.toUpperCase(),
+    href: "",
+    target: "",
+    rel: "",
+    textContent: "",
+    style: { cssText: "", marginTop: "" },
+    attrs,
+    children,
+    setAttribute: (name, value) => {
+      attrs[name] = value;
+    },
+    append: (...nodes) => {
+      children.push(...nodes);
+    },
+    appendChild: (child) => {
+      children.push(child);
+      return child;
+    },
+  };
+  return node;
+};
+
+const withFakeDocument = <T>(fn: () => T): T => {
+  const prevDescriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "document",
+  );
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    writable: true,
+    value: { createElement: createFakeNode },
+  });
+  try {
+    return fn();
+  } finally {
+    if (prevDescriptor) {
+      Object.defineProperty(globalThis, "document", prevDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "document");
+    }
+  }
+};
+
+Deno.test("createPoweredByNotice splits Powered by Alice&Bot and Privacy into two safe external links", async () => {
+  const { createPoweredByNotice, createWidgetFooter, resolveAppearance } =
+    await import("./widget.ts");
+  const darkColors = resolveAppearance(undefined, true).colors;
+
+  const { notice, footer } = withFakeDocument(() => ({
+    notice: createPoweredByNotice(dummyColors) as unknown as FakeNode,
+    footer: createWidgetFooter(darkColors) as unknown as FakeNode,
+  }));
+
+  assertEquals(notice.attrs["data-testid"], "widget-powered-by");
+  assertEquals(notice.children.length, 3);
+
+  const [poweredLink, separator, privacyLink] = notice.children;
+  assertEquals(poweredLink.tagName, "A");
+  assertEquals(poweredLink.textContent, "Powered by Alice&Bot");
+  assertEquals(poweredLink.href, "https://aliceandbot.com/widget");
+  assertEquals(poweredLink.target, "_blank");
+  assertEquals(poweredLink.rel, "noopener noreferrer");
+
+  assertEquals(separator.tagName, "SPAN");
+  assertEquals(separator.attrs["aria-hidden"], "true");
+  assertEquals(separator.textContent, "·");
+
+  assertEquals(privacyLink.tagName, "A");
+  assertEquals(privacyLink.textContent, "Privacy");
+  assertEquals(privacyLink.href, "https://aliceandbot.com/privacy");
+  assertEquals(privacyLink.target, "_blank");
+  assertEquals(privacyLink.rel, "noopener noreferrer");
+
+  assertEquals(footer.attrs["data-testid"], "widget-footer");
+  assertMatch(footer.style.cssText, /border-top:1px solid #292824/);
+  assertMatch(footer.style.cssText, /background:#171614/);
+  assertEquals(footer.children.length, 1);
+  assertEquals(footer.children[0].attrs["data-testid"], "widget-powered-by");
+  assertEquals(footer.children[0].style.marginTop, "0");
+});
+
+Deno.test("floating widget panel renders discovery footer while white-label alice-connected-chat stays unbranded", () => {
+  const widgetCode = Deno.readTextFileSync(
+    new URL("./widget.ts", import.meta.url),
+  );
+  const connectedChatCode = Deno.readTextFileSync(
+    new URL("../../lit/components/connected-chat.ts", import.meta.url),
+  );
+  assertMatch(widgetCode, /chatWrapper\.append\(chat, createWidgetFooter\(/);
+  assertNotMatch(connectedChatCode, /Powered by Alice&Bot/i);
+});
