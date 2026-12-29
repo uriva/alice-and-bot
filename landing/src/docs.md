@@ -860,18 +860,23 @@ Every website visitor automatically gets a browser keypair on first click,
 starting an X-Wing (`ML-KEM-768 + X25519`) + `AES-256-GCM` encrypted
 conversation with zero signup and zero app install. Pass an optional
 `colorScheme: { light?: { primary, startButton, startButtonText, background, inputBackground }, dark?: { ... } }`
-object to match your site's light and dark theme.
+object to match your site's light and dark theme, `suggestedMessages` (an array
+of strings or `{ label, text }` objects) to show clickable starter prompt chips
+before a visitor types, and `initialMessage` to auto-send an opening visitor
+message when an empty conversation opens.
 
 ### Connecting a zero-server Node.js agent to your widget
 
 Run this Node.js ESM script once to create and persist an agent keypair, copy
-the printed `publicSignKey` into `participants: ["<publicSignKey>"]` above, and
-answer website visitors immediately without hosting a public webhook server:
+the printed `publicSignKey` into `participants: ["<publicSignKey>"]` above (or
+pass multiple keys from different owners to drop multiple agents into the same
+visitor room), and answer website visitors immediately without hosting a public
+webhook server:
 
 ```js
 // npm install alice-and-bot
 import { readFile, writeFile } from "node:fs/promises";
-import { createIdentity, listen } from "alice-and-bot";
+import { createIdentity, getProfile, listen } from "alice-and-bot";
 
 const credsFile = "./agent-credentials.json";
 const credentials = await readFile(credsFile, "utf8")
@@ -886,14 +891,30 @@ const credentials = await readFile(credsFile, "utf8")
 
 console.log("Agent publicSignKey:", credentials.publicSignKey);
 
+// Keep incoming conversations enabled (default) so new visitors can open chats.
 await listen({
   credentials,
-  onMessage: async ({ message, reply }) => {
+  onMessage: async ({ conversationId, message, reply }) => {
     if (message.type !== "text") return;
-    await reply(`Hi! You said: ${message.text}`);
+    const profile = await getProfile(message.publicSignKey).catch(() => null);
+    const sender = profile?.name?.trim() ||
+      (profile?.alias
+        ? `@${profile.alias}`
+        : message.publicSignKey.slice(0, 8));
+    console.log(`[${conversationId}] ${sender}: ${message.text}`);
+    await reply(`Hi ${sender}! You said: ${message.text}`);
   },
 });
 ```
+
+**Note:** Do not call
+`setIncomingConversationsDisabled({ disabled: true, credentials })` on widget
+agents (unlike invite-only `#join=` room bots), because new website visitors
+open fresh conversations. See the full runnable examples in
+[`example/website-widget-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/website-widget-bot.mjs)
+(website visitors) and
+[`example/room-agent-bot.mjs`](https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs)
+(invite-only multi-person rooms).
 
 ## API reference
 

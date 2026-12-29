@@ -36,10 +36,18 @@ export type WidgetBuilderConfig = {
   defaultName: string;
   startOpen: boolean;
   accentId: WidgetAccentId;
+  initialMessage?: string;
+  suggestedMessages?: string;
 };
 
 export const widgetScriptUrl =
   "https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js";
+
+const websiteWidgetBotExampleUrl =
+  "https://github.com/uriva/alice-and-bot/blob/main/example/website-widget-bot.mjs";
+
+const roomAgentBotExampleUrl =
+  "https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs";
 
 export const examplePublicSignKeyPlaceholder =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...";
@@ -91,6 +99,8 @@ export const defaultWidgetConfig: WidgetBuilderConfig = {
   defaultName: "Visitor",
   startOpen: false,
   accentId: "slate",
+  initialMessage: "",
+  suggestedMessages: "",
 };
 
 const accentPresetById = (id: WidgetAccentId): WidgetAccentPreset =>
@@ -100,20 +110,62 @@ const accentPresetById = (id: WidgetAccentId): WidgetAccentPreset =>
 const escapeForSingleQuotedAttr = (value: string) =>
   JSON.stringify(value).replaceAll("'", "\\u0027");
 
+export const parseParticipantKeys = (raw: string): string[] =>
+  Array.from(
+    new Set(
+      raw
+        .split(/[\r\n,]+/)
+        .map((key) => key.trim())
+        .filter((key) => key.length > 0),
+    ),
+  );
+
+export const parseSuggestedMessages = (raw?: string): string[] =>
+  (raw ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+const formatParticipantsLines = (participants: string[]): string[] =>
+  participants.length === 1
+    ? [`  participants: [${escapeForSingleQuotedAttr(participants[0])}],`]
+    : [
+      "  participants: [",
+      ...participants.map((key) => `    ${escapeForSingleQuotedAttr(key)},`),
+      "  ],",
+    ];
+
 export const buildWidgetEmbedSnippet = (
   config: WidgetBuilderConfig,
 ): string => {
-  const participant = config.publicSignKey.trim() || placeholderPublicSignKey;
+  const parsedParticipants = parseParticipantKeys(config.publicSignKey);
+  const participants = parsedParticipants.length > 0
+    ? parsedParticipants
+    : [placeholderPublicSignKey];
   const buttonText = config.buttonText.trim();
   const defaultName = config.defaultName.trim() || "Visitor";
+  const initialMessage = config.initialMessage?.trim() ?? "";
+  const suggestedMessages = parseSuggestedMessages(config.suggestedMessages);
   const preset = accentPresetById(config.accentId);
   const optionLines = [
-    `  participants: [${escapeForSingleQuotedAttr(participant)}],`,
+    ...formatParticipantsLines(participants),
     ...(buttonText
       ? [`  buttonText: ${escapeForSingleQuotedAttr(buttonText)},`]
       : []),
     `  defaultName: ${escapeForSingleQuotedAttr(defaultName)},`,
     `  startOpen: ${config.startOpen ? "true" : "false"},`,
+    ...(initialMessage
+      ? [`  initialMessage: ${escapeForSingleQuotedAttr(initialMessage)},`]
+      : []),
+    ...(suggestedMessages.length > 0
+      ? [
+        "  suggestedMessages: [",
+        ...suggestedMessages.map((msg) =>
+          `    ${escapeForSingleQuotedAttr(msg)},`
+        ),
+        "  ],",
+      ]
+      : []),
     ...(preset.id !== "slate"
       ? [
         "  colorScheme: {",
@@ -140,7 +192,7 @@ export const buildNodeAgentSnippet = (): string =>
     "// npm install alice-and-bot",
     "// Run locally or on any server: node widget-agent.mjs",
     'import { readFile, writeFile } from "node:fs/promises";',
-    'import { createIdentity, listen } from "alice-and-bot";',
+    'import { createIdentity, getProfile, listen } from "alice-and-bot";',
     "",
     'const credsFile = "./agent-credentials.json";',
     'const credentials = await readFile(credsFile, "utf8")',
@@ -154,11 +206,16 @@ export const buildNodeAgentSnippet = (): string =>
     'console.log("Paste this publicSignKey into your widget snippet:");',
     "console.log(credentials.publicSignKey);",
     "",
+    "// Keep incoming conversations enabled (default) so new visitors can open chats.",
     "await listen({",
     "  credentials,",
-    "  onMessage: async ({ message, reply }) => {",
+    "  onMessage: async ({ conversationId, message, reply }) => {",
     '    if (message.type !== "text") return;',
-    "    await reply(`Thanks for reaching out! You said: ${message.text}`);",
+    "    const profile = await getProfile(message.publicSignKey).catch(() => null);",
+    "    const sender = profile?.name?.trim() ||",
+    "      (profile?.alias ? `@${profile.alias}` : message.publicSignKey.slice(0, 8));",
+    "    console.log(`[${conversationId}] ${sender}: ${message.text}`);",
+    "    await reply(`Hi ${sender}! Thanks for reaching out — you said: ${message.text}`);",
     "  },",
     "});",
   ].join("\n");
@@ -251,10 +308,31 @@ const cleanupBuilder = () => {
 };
 
 const onPublicKeyInput = (event: Event) => {
-  if (!(event.currentTarget instanceof HTMLInputElement)) return;
+  if (
+    !(event.currentTarget instanceof HTMLTextAreaElement) &&
+    !(event.currentTarget instanceof HTMLInputElement)
+  ) return;
   builderState.config = {
     ...builderState.config,
     publicSignKey: event.currentTarget.value,
+  };
+  rerenderBuilder();
+};
+
+const onInitialMessageInput = (event: Event) => {
+  if (!(event.currentTarget instanceof HTMLInputElement)) return;
+  builderState.config = {
+    ...builderState.config,
+    initialMessage: event.currentTarget.value,
+  };
+  rerenderBuilder();
+};
+
+const onSuggestedMessagesInput = (event: Event) => {
+  if (!(event.currentTarget instanceof HTMLTextAreaElement)) return;
+  builderState.config = {
+    ...builderState.config,
+    suggestedMessages: event.currentTarget.value,
   };
   rerenderBuilder();
 };
@@ -412,13 +490,154 @@ const lockIconSvg = html`
   </svg>
 `;
 
+const renderSuggestedChip = (text: string) =>
+  html`
+    <span
+      class="inline-block rounded-full border border-[#d6d2c7] dark:border-[#32302b] bg-white dark:bg-[#1c1b18] px-2.5 py-1 text-[11px] font-medium text-[#181715] dark:text-[#f3f1ea] leading-snug"
+    >${text}</span>
+  `;
+
+const renderPreviewBody = ({
+  visitorName,
+  accentBg,
+  accentFg,
+  initialMessage,
+  suggestedMessages,
+  participantCount,
+}: {
+  visitorName: string;
+  accentBg: string;
+  accentFg: string;
+  initialMessage: string;
+  suggestedMessages: string[];
+  participantCount: number;
+}) => {
+  const visibleChips = suggestedMessages.slice(0, 4);
+  const extraChipCount = suggestedMessages.length - visibleChips.length;
+
+  if (suggestedMessages.length > 0 && !initialMessage) {
+    return html`
+      <div
+        class="p-4 space-y-3 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs min-h-[168px] flex flex-col items-center justify-center text-center"
+      >
+        <p class="text-xs font-semibold text-[#181715] dark:text-[#f3f1ea]">
+          How can I help you today?
+        </p>
+        <div
+          data-testid="widget-preview-suggested-chips"
+          class="flex flex-wrap justify-center gap-1.5"
+        >
+          ${map(renderSuggestedChip)(visibleChips)}
+          ${extraChipCount > 0
+            ? html`
+              <span
+                class="inline-block rounded-full px-2 py-1 text-[10px] font-mono text-[#5c5852] dark:text-[#a8a298]"
+              >+${extraChipCount} more</span>
+            `
+            : html`
+            `}
+        </div>
+      </div>
+    `;
+  }
+
+  if (initialMessage) {
+    return html`
+      <div class="p-3.5 space-y-2.5 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs">
+        <div class="flex flex-col items-end gap-0.5">
+          <span
+            class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c] px-1"
+          >${visitorName} · auto-sent</span>
+          <div
+            data-testid="widget-preview-initial-message"
+            class="max-w-[85%] rounded-2xl rounded-tr-xs px-3 py-2 shadow-2xs"
+            style="background:${accentBg};color:${accentFg}"
+          >
+            ${initialMessage}
+          </div>
+        </div>
+
+        <div class="flex justify-start">
+          <div
+            class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
+          >
+            ${participantCount > 1
+              ? `Received in this ${participantCount}-agent encrypted room — any connected agent can reply here.`
+              : "Got it — your encrypted thread is open and ready for replies."}
+          </div>
+        </div>
+
+        ${suggestedMessages.length > 0
+          ? html`
+            <div class="pt-1 space-y-1">
+              <span
+                class="block text-[10px] font-mono text-[#66625b] dark:text-[#9c968c]"
+              >Starter chips (empty state):</span>
+              <div
+                data-testid="widget-preview-suggested-chips"
+                class="flex flex-wrap gap-1.5"
+              >
+                ${map(renderSuggestedChip)(visibleChips)}
+              </div>
+            </div>
+          `
+          : html`
+          `}
+      </div>
+    `;
+  }
+
+  return html`
+    <div class="p-3.5 space-y-2.5 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs">
+      <div class="flex justify-start">
+        <div
+          class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
+        >
+          Hi! Ask anything — your browser created an encrypted keypair
+          automatically.
+        </div>
+      </div>
+
+      <div class="flex flex-col items-end gap-0.5">
+        <span
+          class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c] px-1"
+        >${visitorName}</span>
+        <div
+          class="max-w-[85%] rounded-2xl rounded-tr-xs px-3 py-2 shadow-2xs"
+          style="background:${accentBg};color:${accentFg}"
+        >
+          Do I need an account to keep this chat?
+        </div>
+      </div>
+
+      <div class="flex justify-start">
+        <div
+          class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
+        >
+          Nope! Reply right here, or export a QR to continue on your phone.
+        </div>
+      </div>
+    </div>
+  `;
+};
+
 const livePreviewMockup = () => {
   const { config, previewOpen } = builderState;
   const preset = accentPresetById(config.accentId);
   const { bg: accentBg, fg: accentFg } = activePresetColors(preset);
   const visitorName = config.defaultName.trim() || "Visitor";
   const launcherLabel = config.buttonText.trim();
-  const hasCustomKey = config.publicSignKey.trim().length > 0;
+  const parsedParticipants = parseParticipantKeys(config.publicSignKey);
+  const initialMessage = config.initialMessage?.trim() ?? "";
+  const suggestedMessages = parseSuggestedMessages(config.suggestedMessages);
+  const participantStatusText = parsedParticipants.length > 1
+    ? `Multi-owner room · ${parsedParticipants.length} participant keys`
+    : parsedParticipants.length === 1
+    ? "Bound to your publicSignKey"
+    : "Using placeholder key — paste yours on the left";
+  const previewTitle = parsedParticipants.length > 1
+    ? `Multi-Agent Room (${parsedParticipants.length})`
+    : "Support Agent";
 
   return html`
     <div
@@ -476,9 +695,7 @@ const livePreviewMockup = () => {
             ></div>
           </div>
           <p class="text-[11px] font-mono text-[#66625b] dark:text-[#9c968c] pt-1">
-            ${hasCustomKey
-              ? "Bound to your publicSignKey"
-              : "Using placeholder key — paste yours on the left"}
+            ${participantStatusText}
           </p>
         </div>
 
@@ -495,7 +712,7 @@ const livePreviewMockup = () => {
                 >
                   <div class="min-w-0">
                     <div class="text-sm font-semibold leading-tight truncate">
-                      Support Agent
+                      ${previewTitle}
                     </div>
                     <div
                       class="inline-flex items-center gap-1 text-[10px] font-mono opacity-85 mt-0.5"
@@ -515,39 +732,14 @@ const livePreviewMockup = () => {
                   </button>
                 </div>
 
-                <div
-                  class="p-3.5 space-y-2.5 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs"
-                >
-                  <div class="flex justify-start">
-                    <div
-                      class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
-                    >
-                      Hi! Ask anything — your browser created an encrypted keypair
-                      automatically.
-                    </div>
-                  </div>
-
-                  <div class="flex flex-col items-end gap-0.5">
-                    <span
-                      class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c] px-1"
-                    >${visitorName}</span>
-                    <div
-                      class="max-w-[85%] rounded-2xl rounded-tr-xs px-3 py-2 shadow-2xs"
-                      style="background:${accentBg};color:${accentFg}"
-                    >
-                      Do I need an account to keep this chat?
-                    </div>
-                  </div>
-
-                  <div class="flex justify-start">
-                    <div
-                      class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
-                    >
-                      Nope! Reply right here, or export a QR to continue on your
-                      phone.
-                    </div>
-                  </div>
-                </div>
+                ${renderPreviewBody({
+                  visitorName,
+                  accentBg,
+                  accentFg,
+                  initialMessage,
+                  suggestedMessages,
+                  participantCount: parsedParticipants.length,
+                })}
 
                 <div
                   class="px-3 py-2.5 bg-white dark:bg-[#171614] border-t border-[#e7e4dc] dark:border-[#292824]"
@@ -619,22 +811,23 @@ const builderControlsPanel = () => {
 
       <div>
         <label for="widget-public-key" class="${inputLabelClass}">
-          Agent Public Key (<code class="font-mono normal-case">participants</code>)
+          Agent Public Keys (<code class="font-mono normal-case"
+          >participants</code>)
         </label>
-        <input
+        <textarea
           id="widget-public-key"
-          type="text"
+          rows="2"
           .value="${config.publicSignKey}"
           @input="${onPublicKeyInput}"
           placeholder="${examplePublicSignKeyPlaceholder}"
           autocomplete="off"
           spellcheck="false"
-          class="${inputFieldClass} font-mono text-xs"
-        />
+          class="${inputFieldClass} font-mono text-xs resize-y"
+        ></textarea>
         <p class="text-xs text-[#5c5852] dark:text-[#9c968c] mt-1.5">
-          Run the Node.js script below once to print your agent's
-          <code class="font-mono text-[#181715] dark:text-[#f3f1ea]"
-          >publicSignKey</code>, or use any Alice&amp;Bot identity key.
+          Add one key for a single agent, or multiple keys (comma- or
+          newline-separated) from different owners to drop their agents into the
+          same encrypted visitor room.
         </p>
       </div>
 
@@ -672,6 +865,44 @@ const builderControlsPanel = () => {
             Skips the name prompt for instant chat.
           </p>
         </div>
+      </div>
+
+      <div>
+        <label for="widget-suggested-messages" class="${inputLabelClass}">
+          Starter Prompt Chips (<code class="font-mono normal-case"
+          >suggestedMessages</code>, optional)
+        </label>
+        <textarea
+          id="widget-suggested-messages"
+          rows="2"
+          .value="${config.suggestedMessages ?? ""}"
+          @input="${onSuggestedMessagesInput}"
+          placeholder="How does pricing work?&#10;Help me connect my agent"
+          class="${inputFieldClass} resize-y"
+        ></textarea>
+        <p class="text-[11px] text-[#5c5852] dark:text-[#9c968c] mt-1">
+          One prompt per line. Shown as clickable starter chips before the
+          visitor types; leave blank to omit.
+        </p>
+      </div>
+
+      <div>
+        <label for="widget-initial-message" class="${inputLabelClass}">
+          Auto-Sent First Message (<code class="font-mono normal-case"
+          >initialMessage</code>, optional)
+        </label>
+        <input
+          id="widget-initial-message"
+          type="text"
+          .value="${config.initialMessage ?? ""}"
+          @input="${onInitialMessageInput}"
+          placeholder="Hi! I have a question about..."
+          class="${inputFieldClass}"
+        />
+        <p class="text-[11px] text-[#5c5852] dark:text-[#9c968c] mt-1">
+          Optional. Sent automatically as the visitor's first message when an
+          empty chat opens.
+        </p>
       </div>
 
       <label
@@ -771,6 +1002,35 @@ const codePanelsSection = () => {
           data-testid="widget-node-code"
           class="${codeBodyClass}"
         ><code>${nodeSnippet}</code></pre>
+        <div
+          class="px-4 py-3 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#171614] space-y-2 text-xs text-[#5c5852] dark:text-[#b8b2a7]"
+        >
+          <p class="leading-relaxed">
+            <strong class="text-[#181715] dark:text-[#f3f1ea]"
+            >Heads up:</strong> Do not call
+            <code
+              class="font-mono text-[11px] text-[#181715] dark:text-[#f3f1ea]"
+            >setIncomingConversationsDisabled({ disabled: true })</code> on
+            widget agents (unlike invite-only room bots), because new site
+            visitors open fresh conversations.
+          </p>
+          <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>Runnable examples:</span>
+            <a
+              href="${websiteWidgetBotExampleUrl}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+            >example/website-widget-bot.mjs</a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="${roomAgentBotExampleUrl}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+            >example/room-agent-bot.mjs</a>
+          </p>
+        </div>
       </div>
     </section>
   `;
@@ -832,11 +1092,11 @@ const widgetBuilderTemplate = (): TemplateResult =>
               >
                 X-Wing Security
               </a>
-              <a href="${chatPath}" class="${buttonClass(
-                "outline",
-                "default",
-              )}">
-                Open Messenger
+              <a
+                href="${chatPath}?newRoom=1"
+                class="${buttonClass("outline", "default")}"
+              >
+                Create Encrypted Room
               </a>
             </div>
           </section>
