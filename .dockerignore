@@ -1,0 +1,15 @@
+.git
+.github
+.worktrees
+.wrangler
+.env
+.env.*
+.npmrc
+node_modules
+dist
+**/dist
+**/.vite
+*.log
+e2e
+example
+scripts/explainer
