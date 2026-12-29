@@ -301,6 +301,11 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
   );
   assertStringIncludes(widgetBuilderTs, "initialMessage");
   assertStringIncludes(widgetBuilderTs, "suggestedMessages");
+  assertStringIncludes(widgetBuilderTs, 'data-testid="widget-more-options"');
+  assertStringIncludes(widgetBuilderTs, 'data-testid="widget-faq-accordion"');
+  assertStringIncludes(widgetBuilderTs, 'role="tablist"');
+  assertStringIncludes(widgetBuilderTs, "1. Embed (&lt;script&gt;)");
+  assertStringIncludes(widgetBuilderTs, "2. Node.js agent");
 
   assertFalse(widgetBuilderTs.includes("emerald-"));
   assertFalse(widgetBuilderTs.includes("green-"));
