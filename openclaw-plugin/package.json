@@ -1,0 +1,161 @@
+{
+  "name": "openclaw-alice-and-bot",
+  "version": "0.1.0",
+  "description": "Connect your OpenClaw agent to a 1-line end-to-end encrypted website chat widget powered by Alice&Bot",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://aliceandbot.com/widget",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/uriva/alice-and-bot.git",
+    "directory": "openclaw-plugin"
+  },
+  "bugs": {
+    "url": "https://github.com/uriva/alice-and-bot/issues"
+  },
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "openclaw-channel",
+    "alice-and-bot",
+    "website-chat",
+    "chat-widget",
+    "e2e-encryption",
+    "ai-agent"
+  ],
+  "files": [
+    "dist",
+    "assets/icon.png",
+    "openclaw.plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "alice-and-bot": "^1.0.120"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.12.23"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "openclaw": "^2026.12.23",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  },
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ],
+    "runtimeExtensions": [
+      "./dist/index.js"
+    ],
+    "setupEntry": "./dist/setup-entry.js",
+    "runtimeSetupEntry": "./dist/setup-entry.js",
+    "channel": {
+      "id": "alice-and-bot",
+      "label": "Alice&Bot",
+      "selectionLabel": "Alice&Bot (Website Chat Widget)",
+      "detailLabel": "Alice&Bot Website Chat Widget",
+      "docsPath": "https://aliceandbot.com/widget",
+      "docsLabel": "alice-and-bot",
+      "blurb": "1-line end-to-end encrypted website chat widget with zero signup.",
+      "markdownCapable": true,
+      "doctorCapabilities": {
+        "dmAllowFromMode": "topOnly",
+        "dmSupportsPairing": false,
+        "openDmRequiresAllowFromWildcard": false
+      },
+      "setup": {
+        "fields": [
+          {
+            "key": "alias",
+            "kind": "string",
+            "cli": {
+              "flags": "--alias <handle>",
+              "description": "Optional public handle without @ (lowercase letters, digits, underscore, max 15 chars)"
+            }
+          },
+          {
+            "key": "avatar",
+            "kind": "string",
+            "cli": {
+              "flags": "--avatar <url>",
+              "description": "Optional avatar URL displayed in the chat widget"
+            }
+          },
+          {
+            "key": "buttonText",
+            "kind": "string",
+            "cli": {
+              "flags": "--button-text <label>",
+              "description": "Widget launcher button text (default: Chat with us)"
+            }
+          },
+          {
+            "key": "credentialsPath",
+            "kind": "string",
+            "cli": {
+              "flags": "--credentials-path <path>",
+              "description": "Path to store local E2E identity JSON (0600 permissions)"
+            }
+          },
+          {
+            "key": "pollIntervalMs",
+            "kind": "integer",
+            "cli": {
+              "flags": "--poll-interval-ms <ms>",
+              "description": "Relay polling interval in milliseconds (default: 2000)"
+            }
+          },
+          {
+            "key": "dmPolicy",
+            "kind": "choice",
+            "choices": [
+              "open",
+              "allowlist"
+            ],
+            "cli": {
+              "flags": "--dm-policy <policy>",
+              "description": "Visitor DM policy: open or allowlist (default: open)"
+            }
+          },
+          {
+            "key": "allowFrom",
+            "kind": "string-list",
+            "cli": {
+              "flags": "--allow-from <keys...>",
+              "description": "Allowed visitor publicSignKeys when dmPolicy is allowlist"
+            }
+          }
+        ]
+      }
+    },
+    "install": {
+      "clawhubSpec": "clawhub:openclaw-alice-and-bot",
+      "npmSpec": "openclaw-alice-and-bot",
+      "defaultChoice": "clawhub",
+      "minHostVersion": ">=2026.12.23"
+    },
+    "compat": {
+      "pluginApi": ">=2026.12.23"
+    },
+    "build": {
+      "openclawVersion": "2026.12.23",
+      "bundledDist": false
+    }
+  }
+}

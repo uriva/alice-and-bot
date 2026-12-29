@@ -1,0 +1,176 @@
+{
+  "id": "alice-and-bot",
+  "name": "Alice&Bot Website Chat Widget",
+  "description": "Connect your OpenClaw agent to a 1-line end-to-end encrypted website chat widget powered by Alice&Bot. Zero signup, X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption, and built-in relay.",
+  "categories": [
+    "channels"
+  ],
+  "channels": [
+    "alice-and-bot"
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "channelConfigs": {
+    "alice-and-bot": {
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Enable or disable the Alice&Bot website chat widget channel."
+          },
+          "name": {
+            "type": "string",
+            "default": "Website Assistant",
+            "description": "Display name shown in the website chat widget header."
+          },
+          "alias": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,15}$",
+            "description": "Optional public handle without @ (1-15 lowercase letters, numbers, or underscores)."
+          },
+          "avatar": {
+            "type": "string",
+            "description": "Optional avatar image URL displayed for the agent in the widget."
+          },
+          "buttonText": {
+            "type": "string",
+            "default": "Chat with us",
+            "description": "Label shown on the floating website chat launcher button."
+          },
+          "credentialsPath": {
+            "type": "string",
+            "description": "Local JSON file path for the agent's E2E identity keypair (created automatically with 0600 permissions)."
+          },
+          "pollIntervalMs": {
+            "type": "integer",
+            "minimum": 200,
+            "default": 2000,
+            "description": "Polling interval in milliseconds for the built-in Alice&Bot relay."
+          },
+          "dmPolicy": {
+            "type": "string",
+            "enum": [
+              "open",
+              "allowlist"
+            ],
+            "default": "open",
+            "description": "Who may chat with the agent: open (any website visitor) or allowlist (only publicSignKeys listed in allowFrom)."
+          },
+          "allowFrom": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "Allowed sender publicSignKeys when dmPolicy is set to allowlist."
+          },
+          "accounts": {
+            "type": "object",
+            "description": "Optional named website chat identities for running multiple widgets from one OpenClaw gateway.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "name": {
+                  "type": "string"
+                },
+                "alias": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{1,15}$"
+                },
+                "avatar": {
+                  "type": "string"
+                },
+                "buttonText": {
+                  "type": "string"
+                },
+                "credentialsPath": {
+                  "type": "string"
+                },
+                "pollIntervalMs": {
+                  "type": "integer",
+                  "minimum": 200
+                },
+                "dmPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "allowlist"
+                  ]
+                },
+                "allowFrom": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "uiHints": {
+        "enabled": {
+          "label": "Enabled",
+          "help": "Start the Alice&Bot website chat widget listener when the OpenClaw gateway runs."
+        },
+        "name": {
+          "label": "Display Name",
+          "placeholder": "Website Assistant",
+          "help": "Name displayed to website visitors in the chat widget header."
+        },
+        "alias": {
+          "label": "Public Handle",
+          "placeholder": "support_bot",
+          "help": "Optional handle without @ (lowercase letters, digits, underscores, up to 15 characters)."
+        },
+        "avatar": {
+          "label": "Avatar URL",
+          "placeholder": "https://example.com/avatar.png",
+          "help": "Optional HTTPS image URL shown next to agent replies."
+        },
+        "buttonText": {
+          "label": "Widget Button Label",
+          "placeholder": "Chat with us",
+          "help": "Text shown on the website chat launcher button in the generated embed snippet."
+        },
+        "credentialsPath": {
+          "label": "Credentials File Path",
+          "placeholder": "~/.openclaw/alice-and-bot/default.json",
+          "help": "Local path for the E2E keypair JSON file (0600 permissions). Private keys never leave your device.",
+          "advanced": true
+        },
+        "pollIntervalMs": {
+          "label": "Relay Poll Interval (ms)",
+          "placeholder": "2000",
+          "help": "How frequently to poll the built-in relay for encrypted visitor messages (minimum 200 ms).",
+          "advanced": true
+        },
+        "dmPolicy": {
+          "label": "Visitor DM Policy",
+          "help": "Use \"open\" so anonymous website visitors can chat immediately, or \"allowlist\" to restrict to listed publicSignKeys."
+        },
+        "allowFrom": {
+          "label": "Allowed Visitor Keys",
+          "help": "List of Alice&Bot publicSignKeys permitted to message this agent when dmPolicy is \"allowlist\"."
+        },
+        "accounts": {
+          "label": "Additional Website Accounts",
+          "help": "Configure multiple independent website widgets with separate E2E identities and embed snippets.",
+          "advanced": true
+        }
+      }
+    }
+  }
+}
