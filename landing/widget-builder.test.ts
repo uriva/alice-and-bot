@@ -6,8 +6,11 @@ import {
 } from "./src/route-meta.ts";
 import {
   buildNodeAgentSnippet,
+  buildOpenClawSnippet,
   buildWidgetEmbedSnippet,
   defaultWidgetConfig,
+  openClawClawHubUrl,
+  openClawPluginSourceUrl,
   parseParticipantKeys,
   parseSuggestedMessages,
   widgetAccentPresets,
@@ -137,6 +140,30 @@ Deno.test("buildNodeAgentSnippet provides zero-server Node.js listen() handler w
   assertFalse(forbiddenRuntimePattern.test(snippet));
 });
 
+Deno.test("buildOpenClawSnippet emits 3-step official channel plugin setup with custom buttonText and zero Deno/JSR references", () => {
+  const defaultSnippet = buildOpenClawSnippet();
+  assertStringIncludes(
+    defaultSnippet,
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(defaultSnippet, '"channels"');
+  assertStringIncludes(defaultSnippet, '"alice-and-bot"');
+  assertStringIncludes(defaultSnippet, '"buttonText": "Chat with us"');
+  assertStringIncludes(defaultSnippet, "openclaw alice-and-bot snippet --init");
+  assertFalse(forbiddenRuntimePattern.test(defaultSnippet));
+
+  const customSnippet = buildOpenClawSnippet("Ask our agent");
+  assertStringIncludes(customSnippet, '"buttonText": "Ask our agent"');
+  assertEquals(
+    openClawClawHubUrl,
+    "https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot",
+  );
+  assertEquals(
+    openClawPluginSourceUrl,
+    "https://github.com/uriva/alice-and-bot/tree/main/openclaw-plugin",
+  );
+});
+
 Deno.test("CTA tracking records /widget navigation and widget copy/docs clicks while excluding /chat", () => {
   const origin = "https://aliceandbot.com";
 
@@ -174,6 +201,19 @@ Deno.test("CTA tracking records /widget navigation and widget copy/docs clicks w
     }),
     {
       cta: "cta_widget_copy_bot",
+      source_path: "/widget",
+      target_path: "/widget",
+    },
+  );
+
+  assertEquals(
+    resolveCtaClick({
+      explicitCta: "cta_widget_copy_openclaw",
+      sourcePath: "/widget",
+      origin,
+    }),
+    {
+      cta: "cta_widget_copy_openclaw",
       source_path: "/widget",
       target_path: "/widget",
     },
@@ -241,6 +281,12 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
   assertStringIncludes(faqText, "not Double Ratchet");
   assertStringIncludes(faqText, "Ed25519");
   assertStringIncludes(faqText, "agents with different owners");
+  assertStringIncludes(
+    faqText,
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(faqText, "openclaw alice-and-bot snippet --init");
+  assertStringIncludes(faqText, openClawClawHubUrl);
   assertStringIncludes(landingTs, "agents with different owners");
 
   assertFalse(forbiddenRuntimePattern.test(widgetBuilderTs));
@@ -268,20 +314,41 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
     docsMd,
     "https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs",
   );
+  assertStringIncludes(
+    docsMd,
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(docsMd, "openclaw alice-and-bot snippet --init");
+  assertStringIncludes(docsMd, openClawClawHubUrl);
   assertStringIncludes(llmsTxt, "https://aliceandbot.com/widget");
   assertStringIncludes(llmsTxt, 'participants: ["<publicSignKey>"]');
+  assertStringIncludes(
+    llmsTxt,
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(llmsTxt, "openclaw alice-and-bot snippet --init");
+  assertStringIncludes(llmsTxt, openClawClawHubUrl);
   assertStringIncludes(sitemapXml, "<loc>https://aliceandbot.com/widget</loc>");
 
   assertStringIncludes(headerTs, '{ href: widgetPath, label: "Widget" }');
   assertStringIncludes(footerTs, 'href="${widgetPath}"');
   assertStringIncludes(landingTs, 'href="${widgetPath}"');
 
+  assertStringIncludes(widgetBuilderTs, "cta_widget_copy_embed");
+  assertStringIncludes(widgetBuilderTs, "cta_widget_copy_bot");
+  assertStringIncludes(widgetBuilderTs, "cta_widget_copy_openclaw");
+  assertStringIncludes(widgetBuilderTs, 'data-track-cta="cta_widget_docs"');
+  assertStringIncludes(widgetBuilderTs, "OpenClaw plugin");
   assertStringIncludes(
     widgetBuilderTs,
-    'data-track-cta="cta_widget_copy_embed"',
+    "openclaw plugins install openclaw-alice-and-bot",
   );
-  assertStringIncludes(widgetBuilderTs, 'data-track-cta="cta_widget_copy_bot"');
-  assertStringIncludes(widgetBuilderTs, 'data-track-cta="cta_widget_docs"');
+  assertStringIncludes(
+    widgetBuilderTs,
+    "openclaw alice-and-bot snippet --init",
+  );
+  assertStringIncludes(widgetBuilderTs, openClawClawHubUrl);
+  assertStringIncludes(widgetBuilderTs, openClawPluginSourceUrl);
   assertStringIncludes(widgetBuilderTs, "ML-KEM-768 + X25519");
   assertStringIncludes(widgetBuilderTs, "AES-256-GCM");
   assertStringIncludes(widgetBuilderTs, "agents with different owners");
@@ -332,4 +399,13 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
   assertStringIncludes(meta.summaryHtml ?? "", 'href="/chat?newRoom=1"');
   assertStringIncludes(meta.summaryHtml ?? "", "suggestedMessages");
   assertStringIncludes(meta.summaryHtml ?? "", "initialMessage");
+  assertStringIncludes(
+    meta.summaryHtml ?? "",
+    "openclaw plugins install openclaw-alice-and-bot",
+  );
+  assertStringIncludes(
+    meta.summaryHtml ?? "",
+    "openclaw alice-and-bot snippet --init",
+  );
+  assertStringIncludes(meta.summaryHtml ?? "", openClawClawHubUrl);
 });

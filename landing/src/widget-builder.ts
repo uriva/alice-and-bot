@@ -34,7 +34,9 @@ export type WidgetBuilderConfig = {
   suggestedMessages?: string;
 };
 
-type CodeTabId = "embed" | "bot";
+type CodeTabId = "embed" | "bot" | "openclaw";
+
+const codeTabOrder: readonly CodeTabId[] = ["embed", "bot", "openclaw"];
 
 export const widgetScriptUrl =
   "https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js";
@@ -44,6 +46,12 @@ export const websiteWidgetBotExampleUrl =
 
 export const roomAgentBotExampleUrl =
   "https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs";
+
+export const openClawClawHubUrl =
+  "https://clawhub.ai/uriva/plugins/openclaw-alice-and-bot";
+
+export const openClawPluginSourceUrl =
+  "https://github.com/uriva/alice-and-bot/tree/main/openclaw-plugin";
 
 export const examplePublicSignKeyPlaceholder =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...";
@@ -216,6 +224,28 @@ export const buildNodeAgentSnippet = (): string =>
     "});",
   ].join("\n");
 
+export const buildOpenClawSnippet = (buttonText = "Chat with us"): string => {
+  const label = buttonText.trim() || "Chat with us";
+  return [
+    "# 1. Install the official OpenClaw channel plugin",
+    "openclaw plugins install openclaw-alice-and-bot",
+    "",
+    "# 2. Enable channels.alice-and-bot in your OpenClaw config:",
+    "# {",
+    '#   "channels": {',
+    '#     "alice-and-bot": {',
+    '#       "enabled": true,',
+    '#       "name": "Website Assistant",',
+    `#       "buttonText": ${JSON.stringify(label)}`,
+    "#     }",
+    "#   }",
+    "# }",
+    "",
+    "# 3. Generate a local 0600 keypair & print your 1-line <script> embed tag",
+    "openclaw alice-and-bot snippet --init",
+  ].join("\n");
+};
+
 export type SpecItem = {
   index: string;
   title: string;
@@ -362,10 +392,19 @@ const onSelectCodeTab = (tab: CodeTabId) => () => {
   rerenderBuilder();
 };
 
+const nextCodeTab = (current: CodeTabId, delta: number): CodeTabId => {
+  const index = codeTabOrder.indexOf(current);
+  const nextIndex = (index + delta + codeTabOrder.length) % codeTabOrder.length;
+  return codeTabOrder[nextIndex];
+};
+
 const onCodeTabKeyDown = (event: KeyboardEvent) => {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   event.preventDefault();
-  builderState.activeTab = builderState.activeTab === "embed" ? "bot" : "embed";
+  builderState.activeTab = nextCodeTab(
+    builderState.activeTab,
+    event.key === "ArrowRight" ? 1 : -1,
+  );
   rerenderBuilder();
   const nextTabEl = document.getElementById(
     `widget-tab-${builderState.activeTab}`,
@@ -388,11 +427,14 @@ const onResetDefaults = () => {
   rerenderBuilder();
 };
 
+const snippetForTab = (tab: CodeTabId): string => {
+  if (tab === "embed") return buildWidgetEmbedSnippet(builderState.config);
+  if (tab === "bot") return buildNodeAgentSnippet();
+  return buildOpenClawSnippet(builderState.config.buttonText);
+};
+
 const onCopySnippet = (target: CodeTabId) => async () => {
-  const text = target === "embed"
-    ? buildWidgetEmbedSnippet(builderState.config)
-    : buildNodeAgentSnippet();
-  const ok = await copyToClipboard(text);
+  const ok = await copyToClipboard(snippetForTab(target));
   if (!ok) return;
   if (builderState.copyTimer !== null) {
     clearTimeout(builderState.copyTimer);
@@ -1030,11 +1072,128 @@ const codeTabButtonClass = (active: boolean) =>
       : "text-[#5c5852] dark:text-[#a8a298] hover:text-[#181715] dark:hover:text-[#f3f1ea] border border-transparent"
   }`;
 
+const copyButtonMetaByTab: Record<
+  CodeTabId,
+  { testId: string; cta: string; label: string }
+> = {
+  embed: {
+    testId: "copy-embed-snippet",
+    cta: "cta_widget_copy_embed",
+    label: "Copy HTML",
+  },
+  bot: {
+    testId: "copy-bot-snippet",
+    cta: "cta_widget_copy_bot",
+    label: "Copy Node.js",
+  },
+  openclaw: {
+    testId: "copy-openclaw-snippet",
+    cta: "cta_widget_copy_openclaw",
+    label: "Copy OpenClaw",
+  },
+};
+
+const renderCodeTabPanel = (tab: CodeTabId) => {
+  if (tab === "embed") {
+    return html`
+      <div
+        id="widget-tabpanel-embed"
+        role="tabpanel"
+        aria-labelledby="widget-tab-embed"
+      >
+        <pre
+          data-testid="widget-embed-code"
+          class="${codeBodyClass}"
+        ><code>${buildWidgetEmbedSnippet(builderState.config)}</code></pre>
+        <div
+          class="px-4 py-2 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#161513] text-xs text-[#5c5852] dark:text-[#a8a298]"
+        >
+          Paste before <code class="font-mono">&lt;/body&gt;</code>.
+        </div>
+      </div>
+    `;
+  }
+  if (tab === "bot") {
+    return html`
+      <div
+        id="widget-tabpanel-bot"
+        role="tabpanel"
+        aria-labelledby="widget-tab-bot"
+      >
+        <pre
+          data-testid="widget-node-code"
+          class="${codeBodyClass}"
+        ><code>${buildNodeAgentSnippet()}</code></pre>
+        <div
+          class="px-4 py-2.5 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#161513] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5c5852] dark:text-[#a8a298]"
+        >
+          <span>
+            Keep incoming chats on (don't call
+            <code class="font-mono text-[11px]"
+            >setIncomingConversationsDisabled({ disabled: true })</code>).
+          </span>
+          <span class="shrink-0 flex items-center gap-2">
+            <a
+              href="${websiteWidgetBotExampleUrl}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+            >website-widget-bot.mjs</a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="${roomAgentBotExampleUrl}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+            >room-agent-bot.mjs</a>
+          </span>
+        </div>
+      </div>
+    `;
+  }
+  return html`
+    <div
+      id="widget-tabpanel-openclaw"
+      role="tabpanel"
+      aria-labelledby="widget-tab-openclaw"
+    >
+      <pre
+        data-testid="widget-openclaw-code"
+        class="${codeBodyClass}"
+      ><code>${buildOpenClawSnippet(
+        builderState.config.buttonText,
+      )}</code></pre>
+      <div
+        class="px-4 py-2.5 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#161513] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5c5852] dark:text-[#a8a298]"
+      >
+        <span>
+          Official channel plugin — zero signup, no public webhook server, local
+          <code class="font-mono text-[11px]">0600</code> keypair.
+        </span>
+        <span class="shrink-0 flex items-center gap-2">
+          <a
+            href="${openClawClawHubUrl}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+          >ClawHub</a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="${openClawPluginSourceUrl}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+          >MIT source</a>
+        </span>
+      </div>
+    </div>
+  `;
+};
+
 const tabbedCodePanel = () => {
-  const isEmbed = builderState.activeTab === "embed";
-  const embedSnippet = buildWidgetEmbedSnippet(builderState.config);
-  const nodeSnippet = buildNodeAgentSnippet();
-  const copied = builderState.copiedTarget === builderState.activeTab;
+  const { activeTab } = builderState;
+  const copied = builderState.copiedTarget === activeTab;
+  const copyMeta = copyButtonMetaByTab[activeTab];
 
   return html`
     <div class="${panelClass} overflow-hidden flex flex-col">
@@ -1045,16 +1204,16 @@ const tabbedCodePanel = () => {
           role="tablist"
           aria-label="Integration snippet"
           @keydown="${onCodeTabKeyDown}"
-          class="inline-flex items-center gap-1"
+          class="inline-flex flex-wrap items-center gap-1"
         >
           <button
             id="widget-tab-embed"
             type="button"
             role="tab"
-            aria-selected="${isEmbed ? "true" : "false"}"
+            aria-selected="${activeTab === "embed" ? "true" : "false"}"
             aria-controls="widget-tabpanel-embed"
             @click="${onSelectCodeTab("embed")}"
-            class="${codeTabButtonClass(isEmbed)}"
+            class="${codeTabButtonClass(activeTab === "embed")}"
           >
             1. Embed (&lt;script&gt;)
           </button>
@@ -1062,87 +1221,38 @@ const tabbedCodePanel = () => {
             id="widget-tab-bot"
             type="button"
             role="tab"
-            aria-selected="${!isEmbed ? "true" : "false"}"
+            aria-selected="${activeTab === "bot" ? "true" : "false"}"
             aria-controls="widget-tabpanel-bot"
             @click="${onSelectCodeTab("bot")}"
-            class="${codeTabButtonClass(!isEmbed)}"
+            class="${codeTabButtonClass(activeTab === "bot")}"
           >
             2. Node.js agent
           </button>
+          <button
+            id="widget-tab-openclaw"
+            type="button"
+            role="tab"
+            aria-selected="${activeTab === "openclaw" ? "true" : "false"}"
+            aria-controls="widget-tabpanel-openclaw"
+            @click="${onSelectCodeTab("openclaw")}"
+            class="${codeTabButtonClass(activeTab === "openclaw")}"
+          >
+            OpenClaw plugin
+          </button>
         </div>
 
-        ${isEmbed
-          ? html`
-            <button
-              type="button"
-              data-testid="copy-embed-snippet"
-              data-track-cta="cta_widget_copy_embed"
-              @click="${onCopySnippet("embed")}"
-              class="${buttonClass("default", "sm", "shrink-0")}"
-            >
-              ${copied ? "Copied!" : "Copy HTML"}
-            </button>
-          `
-          : html`
-            <button
-              type="button"
-              data-testid="copy-bot-snippet"
-              data-track-cta="cta_widget_copy_bot"
-              @click="${onCopySnippet("bot")}"
-              class="${buttonClass("default", "sm", "shrink-0")}"
-            >
-              ${copied ? "Copied!" : "Copy Node.js"}
-            </button>
-          `}
+        <button
+          type="button"
+          data-testid="${copyMeta.testId}"
+          data-track-cta="${copyMeta.cta}"
+          @click="${onCopySnippet(activeTab)}"
+          class="${buttonClass("default", "sm", "shrink-0")}"
+        >
+          ${copied ? "Copied!" : copyMeta.label}
+        </button>
       </div>
 
-      ${isEmbed
-        ? html`
-          <div id="widget-tabpanel-embed" role="tabpanel"
-            aria-labelledby="widget-tab-embed">
-            <pre
-              data-testid="widget-embed-code"
-              class="${codeBodyClass}"
-            ><code>${embedSnippet}</code></pre>
-            <div
-              class="px-4 py-2 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#161513] text-xs text-[#5c5852] dark:text-[#a8a298]"
-            >
-              Paste before <code class="font-mono">&lt;/body&gt;</code>.
-            </div>
-          </div>
-        `
-        : html`
-          <div id="widget-tabpanel-bot" role="tabpanel" aria-labelledby="widget-tab-bot">
-            <pre
-              data-testid="widget-node-code"
-              class="${codeBodyClass}"
-            ><code>${nodeSnippet}</code></pre>
-            <div
-              class="px-4 py-2.5 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#161513] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5c5852] dark:text-[#a8a298]"
-            >
-              <span>
-                Keep incoming chats on (don't call
-                <code class="font-mono text-[11px]"
-                >setIncomingConversationsDisabled({ disabled: true })</code>).
-              </span>
-              <span class="shrink-0 flex items-center gap-2">
-                <a
-                  href="${websiteWidgetBotExampleUrl}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
-                >website-widget-bot.mjs</a>
-                <span aria-hidden="true">·</span>
-                <a
-                  href="${roomAgentBotExampleUrl}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
-                >room-agent-bot.mjs</a>
-              </span>
-            </div>
-          </div>
-        `}
+      ${renderCodeTabPanel(activeTab)}
     </div>
   `;
 };

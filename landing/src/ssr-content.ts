@@ -58,8 +58,11 @@ import {
 } from "./route-meta.ts";
 import {
   buildNodeAgentSnippet,
+  buildOpenClawSnippet,
   buildWidgetEmbedSnippet,
   defaultWidgetConfig,
+  openClawClawHubUrl,
+  openClawPluginSourceUrl,
   roomAgentBotExampleUrl,
   specItems,
   websiteWidgetBotExampleUrl,
@@ -238,6 +241,16 @@ const renderWidgetHtml = () =>
     }">website-widget-bot.mjs</a> and <a href="${
       escapeHtml(roomAgentBotExampleUrl)
     }">room-agent-bot.mjs</a>.</p>`,
+    "<h2>3. Official OpenClaw channel plugin</h2>",
+    `<p>Connect any OpenClaw agent to an encrypted website chat widget with zero signup and no public webhook server using the official <a href="${
+      escapeHtml(openClawClawHubUrl)
+    }">openclaw-alice-and-bot</a> plugin on ClawHub (<a href="${
+      escapeHtml(openClawPluginSourceUrl)
+    }">MIT source</a>). Enable <code>channels.alice-and-bot</code> and run <code>openclaw alice-and-bot snippet --init</code> to generate a local <code>0600</code> keypair and print your 1-line <code>&lt;script&gt;</code> embed tag.</p>`,
+    renderCodeBlock(
+      buildOpenClawSnippet(defaultWidgetConfig.buttonText),
+      "bash",
+    ),
     renderFaqList("Website chat widget FAQ", widgetFaqs),
     renderNavLinks([
       [docsPath, "Node.js SDK & Widget Docs"],
