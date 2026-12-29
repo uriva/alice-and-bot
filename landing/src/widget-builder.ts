@@ -6,13 +6,7 @@ import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 import { buttonClass } from "./components.ts";
 import { siteFooter } from "./footer.ts";
 import { header } from "./header.ts";
-import {
-  chatPath,
-  comparePath,
-  docsPath,
-  mcpGuidePath,
-  securityPath,
-} from "./paths.ts";
+import { chatPath, comparePath, docsPath } from "./paths.ts";
 import { type FaqItem as WidgetFaq, widgetFaqs } from "./route-meta.ts";
 import { onRouteLeave } from "./router.ts";
 
@@ -39,6 +33,8 @@ export type WidgetBuilderConfig = {
   initialMessage?: string;
   suggestedMessages?: string;
 };
+
+type CodeTabId = "embed" | "bot";
 
 export const widgetScriptUrl =
   "https://storage.googleapis.com/alice-and-bot/widget/dist/widget.iife.js";
@@ -220,69 +216,57 @@ export const buildNodeAgentSnippet = (): string =>
     "});",
   ].join("\n");
 
-type ValuePoint = {
-  eyebrow: string;
+type SpecItem = {
+  index: string;
   title: string;
   body: string;
 };
 
-const valuePoints: ValuePoint[] = [
+const specItems: SpecItem[] = [
   {
-    eyebrow: "Zero visitor friction",
-    title: "Automatic browser keypair",
-    body:
-      "Visitors click once and start an encrypted chat immediately—no account, no login wall, no app switch.",
+    index: "01",
+    title: "End-to-end encrypted",
+    body: "Post-quantum X-Wing (ML-KEM-768 + X25519) & AES-256-GCM in browser.",
   },
   {
-    eyebrow: "Post-quantum E2EE",
-    title: "X-Wing + AES-256-GCM",
-    body:
-      "Static per-conversation AES-256-GCM keys wrapped with additive X-Wing (ML-KEM-768 + X25519). Relay sees ciphertext only.",
+    index: "02",
+    title: "No visitor signup",
+    body: "Automatic local browser keypair on first click.",
   },
   {
-    eyebrow: "Open multi-owner layer",
-    title: "Agents with different owners",
-    body:
-      "Connect a local Node.js listen() agent, OpenClaw, or Ed25519 webhook today—and add agents with different owners into the same encrypted participants room.",
-  },
-  {
-    eyebrow: "Free & MIT",
-    title: "No Intercom bill or Meta review",
-    body:
-      "$0 core messaging with zero per-seat pricing, zero gatekeeper approvals, and a self-hostable open-source stack.",
+    index: "03",
+    title: "Cross-owner rooms",
+    body: "Pass keys from agents with different owners into one room.",
   },
 ];
 
-const cardClass =
-  "p-5 sm:p-6 bg-white dark:bg-[#151513] rounded-2xl border border-[#e7e4dc] dark:border-[#252420] shadow-[0_1px_2px_rgba(24,23,21,0.04)]";
+const panelClass =
+  "bg-white dark:bg-[#151513] rounded-2xl border border-[#e5e1d8] dark:border-[#24231f] shadow-[0_1px_2px_rgba(24,23,21,0.04)]";
 
 const inputLabelClass =
-  "block text-xs font-semibold uppercase tracking-[0.12em] text-[#5c5852] dark:text-[#a8a298] mb-1.5";
+  "block text-[11px] font-mono uppercase tracking-[0.12em] text-[#5c5852] dark:text-[#a8a298] mb-1.5";
 
 const inputFieldClass =
-  "w-full rounded-xl border border-[#d6d2c7] dark:border-[#32302b] bg-[#faf9f5] dark:bg-[#10100e] px-3.5 py-2.5 text-sm text-[#181715] dark:text-[#f3f1ea] placeholder:text-[#66625b]/70 dark:placeholder:text-[#9c968c]/70 focus:outline-none focus:ring-2 focus:ring-[#39587f] dark:focus:ring-[#7da2cf] transition-colors";
-
-const codePanelClass =
-  "rounded-2xl border border-[#e7e4dc] dark:border-[#252420] bg-white dark:bg-[#151513] overflow-hidden shadow-[0_1px_2px_rgba(24,23,21,0.04)] flex flex-col";
-
-const codeHeaderClass =
-  "flex items-center justify-between gap-3 px-4 py-3 bg-[#f2efe8] dark:bg-[#1c1b18] border-b border-[#e3dfd4] dark:border-[#292824]";
+  "w-full rounded-xl border border-[#d6d2c7] dark:border-[#32302b] bg-[#faf9f5] dark:bg-[#10100e] px-3.5 py-2 text-sm text-[#181715] dark:text-[#f3f1ea] placeholder:text-[#66625b]/70 dark:placeholder:text-[#9c968c]/70 focus:outline-none focus:ring-2 focus:ring-[#39587f] dark:focus:ring-[#7da2cf] transition-colors";
 
 const codeBodyClass =
-  "p-4 text-xs sm:text-[13px] leading-relaxed font-mono text-[#181715] dark:text-[#e7e5df] bg-[#faf9f5] dark:bg-[#121210] overflow-x-auto whitespace-pre-wrap break-words flex-1 m-0";
+  "p-4 text-xs leading-relaxed font-mono text-[#181715] dark:text-[#e7e5df] bg-[#faf9f5] dark:bg-[#11110f] overflow-x-auto whitespace-pre m-0";
 
 const builderMountId = "widget-builder-mount";
+const setupSectionId = "widget-setup";
 
 const builderState: {
   config: WidgetBuilderConfig;
   previewOpen: boolean;
-  copiedTarget: "embed" | "bot" | null;
+  activeTab: CodeTabId;
+  copiedTarget: CodeTabId | null;
   copyTimer: ReturnType<typeof setTimeout> | null;
   unsubscribeDarkMode: (() => void) | null;
   mountEl: HTMLElement | null;
 } = {
   config: { ...defaultWidgetConfig },
   previewOpen: true,
+  activeTab: "embed",
   copiedTarget: null,
   copyTimer: null,
   unsubscribeDarkMode: null,
@@ -373,13 +357,38 @@ const onTogglePreviewOpen = (nextOpen: boolean) => () => {
   rerenderBuilder();
 };
 
+const onSelectCodeTab = (tab: CodeTabId) => () => {
+  builderState.activeTab = tab;
+  rerenderBuilder();
+};
+
+const onCodeTabKeyDown = (event: KeyboardEvent) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  builderState.activeTab = builderState.activeTab === "embed" ? "bot" : "embed";
+  rerenderBuilder();
+  const nextTabEl = document.getElementById(
+    `widget-tab-${builderState.activeTab}`,
+  );
+  if (nextTabEl instanceof HTMLElement) nextTabEl.focus();
+};
+
+const onJumpToSetup = () => {
+  const section = document.getElementById(setupSectionId);
+  section?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const keyInput = document.getElementById("widget-public-key");
+  if (keyInput instanceof HTMLElement) {
+    keyInput.focus({ preventScroll: true });
+  }
+};
+
 const onResetDefaults = () => {
   builderState.config = { ...defaultWidgetConfig };
   builderState.previewOpen = true;
   rerenderBuilder();
 };
 
-const onCopySnippet = (target: "embed" | "bot") => async () => {
+const onCopySnippet = (target: CodeTabId) => async () => {
   const text = target === "embed"
     ? buildWidgetEmbedSnippet(builderState.config)
     : buildNodeAgentSnippet();
@@ -406,55 +415,98 @@ const activePresetColors = (preset: WidgetAccentPreset) =>
     ? { bg: preset.darkPrimary, fg: preset.darkButtonText }
     : { bg: preset.lightPrimary, fg: preset.lightButtonText };
 
-const renderAccentButton = (preset: WidgetAccentPreset) => {
-  const active = builderState.config.accentId === preset.id;
-  return html`
-    <button
-      type="button"
-      data-testid="accent-preset-${preset.id}"
-      aria-pressed="${active ? "true" : "false"}"
-      @click="${onSelectAccent(preset.id)}"
-      class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${active
-        ? "border-[#181715] dark:border-[#f3f1ea] bg-[#f2efe8] dark:bg-[#22211d] text-[#181715] dark:text-[#f3f1ea]"
-        : "border-[#e3dfd4] dark:border-[#2a2924] bg-white dark:bg-[#151513] text-[#5c5852] dark:text-[#a8a298] hover:border-[#b5afa2] dark:hover:border-[#45433c]"}"
-    >
-      <span
-        aria-hidden="true"
-        class="w-3.5 h-3.5 rounded-full border border-black/15 dark:border-white/20 shrink-0"
-        style="background:${preset.swatch}"
-      ></span>
-      <span>${preset.label}</span>
-    </button>
-  `;
-};
-
-const renderValuePoint = ({ eyebrow, title, body }: ValuePoint) =>
-  html`
-    <div class="${cardClass}">
-      <p
-        class="text-[11px] font-mono uppercase tracking-[0.14em] text-[#39587f] dark:text-[#7da2cf] mb-1.5"
+const renderAccentDot =
+  (prefix: "hero-accent" | "accent-preset") => (preset: WidgetAccentPreset) => {
+    const active = builderState.config.accentId === preset.id;
+    return html`
+      <button
+        type="button"
+        data-testid="${prefix}-${preset.id}"
+        aria-label="${preset.label}"
+        aria-pressed="${active ? "true" : "false"}"
+        title="${preset.label}"
+        @click="${onSelectAccent(preset.id)}"
+        class="inline-flex items-center justify-center p-1 rounded-full border transition-colors cursor-pointer ${active
+          ? "border-[#181715] dark:border-[#f3f1ea] bg-[#f2efe8] dark:bg-[#22211d]"
+          : "border-[#e3dfd4] dark:border-[#2a2924] bg-white dark:bg-[#151513] hover:border-[#b5afa2] dark:hover:border-[#45433c]"}"
       >
-        ${eyebrow}
-      </p>
-      <h2 class="text-base font-bold text-[#181715] dark:text-[#f3f1ea] mb-1.5">
-        ${title}
-      </h2>
+        <span
+          aria-hidden="true"
+          class="w-4 h-4 rounded-full border border-black/15 dark:border-white/20 shrink-0"
+          style="background:${preset.swatch}"
+        ></span>
+      </button>
+    `;
+  };
+
+const renderSpecItem = ({ index, title, body }: SpecItem) =>
+  html`
+    <div
+      class="py-5 md:py-0 md:px-7 first:pt-0 md:first:pl-0 last:pb-0 md:last:pr-0">
+      <div class="flex items-center gap-2 mb-1.5">
+        <span
+          class="text-[11px] font-mono font-semibold text-[#39587f] dark:text-[#7da2cf]"
+        >${index}</span>
+        <h2 class="text-sm font-bold text-[#181715] dark:text-[#f3f1ea]">
+          ${title}
+        </h2>
+      </div>
       <p class="text-sm text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed">
         ${body}
       </p>
     </div>
   `;
 
+const plusIconSvg = html`
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    class="shrink-0 text-[#5c5852] dark:text-[#a8a298] transition-transform duration-200 group-open:rotate-45"
+  >
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  </svg>
+`;
+
+const chevronIconSvg = html`
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    class="shrink-0 transition-transform duration-200 group-open:rotate-180"
+  >
+    <polyline points="6 9 12 15 18 9" />
+  </svg>
+`;
+
 const renderFaqItem = ({ question, answer }: WidgetFaq) =>
   html`
-    <div class="${cardClass}">
-      <h3 class="text-base font-bold text-[#181715] dark:text-[#f3f1ea] mb-2">
-        ${question}
-      </h3>
-      <p class="text-sm text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed">
+    <details class="group py-3">
+      <summary
+        class="flex items-center justify-between gap-4 cursor-pointer list-none [&::-webkit-details-marker]:hidden text-sm sm:text-[15px] font-semibold text-[#181715] dark:text-[#f3f1ea] hover:text-[#2d4a6e] dark:hover:text-[#7da2cf] transition-colors"
+      >
+        <span>${question}</span>
+        ${plusIconSvg}
+      </summary>
+      <p
+        class="pt-2 pr-8 text-sm text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed"
+      >
         ${answer}
       </p>
-    </div>
+    </details>
   `;
 
 const chatBubbleIconSvg = html`
@@ -518,10 +570,10 @@ const renderPreviewBody = ({
   if (suggestedMessages.length > 0 && !initialMessage) {
     return html`
       <div
-        class="p-4 space-y-3 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs min-h-[168px] flex flex-col items-center justify-center text-center"
+        class="p-4 space-y-2.5 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs min-h-[136px] flex flex-col items-center justify-center text-center"
       >
         <p class="text-xs font-semibold text-[#181715] dark:text-[#f3f1ea]">
-          How can I help you today?
+          How can I help?
         </p>
         <div
           data-testid="widget-preview-suggested-chips"
@@ -562,23 +614,18 @@ const renderPreviewBody = ({
             class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
           >
             ${participantCount > 1
-              ? `Received in this ${participantCount}-agent encrypted room — any connected agent can reply here.`
-              : "Got it — your encrypted thread is open and ready for replies."}
+              ? `Received in this ${participantCount}-agent room.`
+              : "Got it — your encrypted thread is open."}
           </div>
         </div>
 
         ${suggestedMessages.length > 0
           ? html`
-            <div class="pt-1 space-y-1">
-              <span
-                class="block text-[10px] font-mono text-[#66625b] dark:text-[#9c968c]"
-              >Starter chips (empty state):</span>
-              <div
-                data-testid="widget-preview-suggested-chips"
-                class="flex flex-wrap gap-1.5"
-              >
-                ${map(renderSuggestedChip)(visibleChips)}
-              </div>
+            <div
+              data-testid="widget-preview-suggested-chips"
+              class="flex flex-wrap gap-1.5 pt-1"
+            >
+              ${map(renderSuggestedChip)(visibleChips)}
             </div>
           `
           : html`
@@ -588,33 +635,24 @@ const renderPreviewBody = ({
   }
 
   return html`
-    <div class="p-3.5 space-y-2.5 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs">
-      <div class="flex justify-start">
-        <div
-          class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
-        >
-          Hi! Ask anything — your browser created an encrypted keypair
-          automatically.
-        </div>
-      </div>
-
+    <div class="p-3 space-y-2 bg-[#faf9f5] dark:bg-[#0f0f0d] text-xs">
       <div class="flex flex-col items-end gap-0.5">
         <span
           class="text-[10px] font-mono text-[#66625b] dark:text-[#9c968c] px-1"
         >${visitorName}</span>
         <div
-          class="max-w-[85%] rounded-2xl rounded-tr-xs px-3 py-2 shadow-2xs"
+          class="max-w-[85%] rounded-2xl rounded-tr-xs px-3 py-1.5 shadow-2xs"
           style="background:${accentBg};color:${accentFg}"
         >
-          Do I need an account to keep this chat?
+          Do I need an account?
         </div>
       </div>
 
       <div class="flex justify-start">
         <div
-          class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-2 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
+          class="max-w-[85%] rounded-2xl rounded-tl-xs px-3 py-1.5 bg-white dark:bg-[#1c1b18] border border-[#e7e4dc] dark:border-[#2a2924] text-[#181715] dark:text-[#f3f1ea]"
         >
-          Nope! Reply right here, or export a QR to continue on your phone.
+          No — your browser creates an encrypted keypair automatically.
         </div>
       </div>
     </div>
@@ -630,22 +668,17 @@ const livePreviewMockup = () => {
   const parsedParticipants = parseParticipantKeys(config.publicSignKey);
   const initialMessage = config.initialMessage?.trim() ?? "";
   const suggestedMessages = parseSuggestedMessages(config.suggestedMessages);
-  const participantStatusText = parsedParticipants.length > 1
-    ? `Multi-owner room · ${parsedParticipants.length} participant keys`
-    : parsedParticipants.length === 1
-    ? "Bound to your publicSignKey"
-    : "Using placeholder key — paste yours on the left";
   const previewTitle = parsedParticipants.length > 1
-    ? `Multi-Agent Room (${parsedParticipants.length})`
+    ? `Agent Room (${parsedParticipants.length})`
     : "Support Agent";
 
   return html`
     <div
       data-testid="widget-live-preview"
-      class="rounded-2xl border border-[#e7e4dc] dark:border-[#252420] bg-white dark:bg-[#151513] shadow-[0_12px_36px_rgba(24,23,21,0.06)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.45)] overflow-hidden flex flex-col"
+      class="rounded-2xl border border-[#e5e1d8] dark:border-[#252420] bg-white dark:bg-[#151513] shadow-[0_18px_48px_rgba(24,23,21,0.08)] dark:shadow-[0_22px_54px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col"
     >
       <div
-        class="flex items-center justify-between gap-2 px-4 py-2.5 bg-[#f2efe8] dark:bg-[#1c1b18] border-b border-[#e5e1d8] dark:border-[#262521]"
+        class="flex items-center justify-between gap-2 px-4 py-2 bg-[#f2efe8] dark:bg-[#1c1b18] border-b border-[#e5e1d8] dark:border-[#262521]"
       >
         <div class="flex items-center gap-1.5 min-w-0">
           <span
@@ -661,53 +694,57 @@ const livePreviewMockup = () => {
             class="ml-2 text-xs font-mono text-[#5c5852] dark:text-[#9c968c] truncate"
           >yoursite.com</span>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <span
-            class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white dark:bg-[#24231f] border border-[#e3dfd4] dark:border-[#32302b] text-[#5c5852] dark:text-[#b8b2a7]"
+        <div class="flex items-center gap-3 shrink-0">
+          <div
+            role="group"
+            aria-label="Preview accent color"
+            class="hidden sm:flex items-center gap-1"
           >
-            startOpen: ${config.startOpen ? "true" : "false"}
-          </span>
+            ${map(renderAccentDot("hero-accent"))(widgetAccentPresets)}
+          </div>
           <button
             type="button"
             @click="${onTogglePreviewOpen(!previewOpen)}"
-            class="text-xs font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:underline cursor-pointer"
+            class="text-xs font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:underline cursor-pointer shrink-0"
           >
-            ${previewOpen ? "Collapse" : "Open preview"}
+            ${previewOpen ? "Minimize" : "Open"}
           </button>
         </div>
       </div>
 
       <div
-        class="relative flex-1 min-h-[430px] p-5 sm:p-6 bg-[#f6f4ee] dark:bg-[#0e0e0d] flex flex-col justify-between"
+        class="relative min-h-[285px] p-4 sm:p-5 bg-[#f6f4ee] dark:bg-[#0e0e0d] flex flex-col justify-between"
       >
-        <div aria-hidden="true" class="space-y-3 max-w-[58%] opacity-75">
-          <div class="h-3.5 w-32 rounded-full bg-[#ded9cd] dark:bg-[#2a2924]"
+        <div aria-hidden="true" class="space-y-2.5 max-w-[46%] opacity-70">
+          <div class="h-3 w-24 rounded-full bg-[#ded9cd] dark:bg-[#2a2924]"
           ></div>
-          <div class="h-6 w-52 rounded-lg bg-[#d6d1c6] dark:bg-[#302e29]"></div>
-          <div class="h-2.5 w-full rounded bg-[#e5e1d7] dark:bg-[#23221e]"></div>
-          <div class="h-2.5 w-5/6 rounded bg-[#e5e1d7] dark:bg-[#23221e]"></div>
-          <div class="grid grid-cols-2 gap-2.5 pt-2">
+          <div class="h-5 w-40 rounded-lg bg-[#d6d1c6] dark:bg-[#302e29]"
+          ></div>
+          <div class="h-2.5 w-full rounded bg-[#e5e1d7] dark:bg-[#23221e]"
+          ></div>
+          <div class="h-2.5 w-4/5 rounded bg-[#e5e1d7] dark:bg-[#23221e]"
+          ></div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
             <div
-              class="h-16 rounded-xl bg-[#ebe7dd] dark:bg-[#1b1a17] border border-[#e0dcd2] dark:border-[#272622]"
+              class="h-11 rounded-xl bg-[#ebe7dd] dark:bg-[#1b1a17] border border-[#e0dcd2] dark:border-[#272622]"
             ></div>
             <div
-              class="h-16 rounded-xl bg-[#ebe7dd] dark:bg-[#1b1a17] border border-[#e0dcd2] dark:border-[#272622]"
+              class="h-11 rounded-xl bg-[#ebe7dd] dark:bg-[#1b1a17] border border-[#e0dcd2] dark:border-[#272622]"
             ></div>
           </div>
-          <p class="text-[11px] font-mono text-[#66625b] dark:text-[#9c968c] pt-1">
-            ${participantStatusText}
-          </p>
         </div>
 
-        <div class="mt-6 flex flex-col items-end gap-3 z-10">
+        <div
+          class="mt-4 sm:mt-0 sm:absolute sm:right-4 sm:bottom-4 flex flex-col items-end gap-2 z-10"
+        >
           ${previewOpen
             ? html`
               <div
                 data-testid="widget-preview-window"
-                class="w-full sm:w-[320px] rounded-2xl bg-white dark:bg-[#171614] border border-[#dfdbd0] dark:border-[#2d2c27] shadow-[0_18px_44px_rgba(24,23,21,0.14)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)] overflow-hidden"
+                class="w-full sm:w-[290px] rounded-2xl bg-white dark:bg-[#171614] border border-[#dfdbd0] dark:border-[#2d2c27] shadow-[0_18px_44px_rgba(24,23,21,0.14)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)] overflow-hidden"
               >
                 <div
-                  class="px-4 py-3 flex items-center justify-between gap-2"
+                  class="px-3.5 py-2 flex items-center justify-between gap-2"
                   style="background:${accentBg};color:${accentFg}"
                 >
                   <div class="min-w-0">
@@ -715,17 +752,17 @@ const livePreviewMockup = () => {
                       ${previewTitle}
                     </div>
                     <div
-                      class="inline-flex items-center gap-1 text-[10px] font-mono opacity-85 mt-0.5"
+                      class="inline-flex items-center gap-1 text-[10px] font-mono opacity-85"
                     >
                       ${lockIconSvg}
-                      <span>X-Wing E2E · No login</span>
+                      <span>E2E</span>
                     </div>
                   </div>
                   <button
                     type="button"
                     aria-label="Close widget preview"
                     @click="${onTogglePreviewOpen(false)}"
-                    class="w-7 h-7 rounded-full flex items-center justify-center text-sm opacity-85 hover:opacity-100 cursor-pointer"
+                    class="w-6 h-6 rounded-full flex items-center justify-center text-xs opacity-85 hover:opacity-100 cursor-pointer"
                     style="background:rgba(0,0,0,0.14);color:${accentFg}"
                   >
                     ✕
@@ -742,24 +779,19 @@ const livePreviewMockup = () => {
                 })}
 
                 <div
-                  class="px-3 py-2.5 bg-white dark:bg-[#171614] border-t border-[#e7e4dc] dark:border-[#292824]"
+                  class="px-3 py-2 bg-white dark:bg-[#171614] border-t border-[#e7e4dc] dark:border-[#292824]"
                 >
                   <div class="flex items-center gap-2">
                     <div
-                      class="flex-1 rounded-full border border-[#e3dfd4] dark:border-[#2e2d28] bg-[#faf9f5] dark:bg-[#1c1b19] px-3 py-1.5 text-xs text-[#66625b] dark:text-[#9c968c]"
+                      class="flex-1 rounded-full border border-[#e3dfd4] dark:border-[#2e2d28] bg-[#faf9f5] dark:bg-[#1c1b19] px-3 py-1 text-xs text-[#66625b] dark:text-[#9c968c]"
                     >
-                      Message as ${visitorName}...
+                      Message...
                     </div>
                     <span
                       aria-hidden="true"
-                      class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
+                      class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
                       style="background:${accentBg};color:${accentFg}"
                     >&uarr;</span>
-                  </div>
-                  <div
-                    class="mt-1.5 text-center text-[10px] text-[#66625b] dark:text-[#9c968c]"
-                  >
-                    Powered by Alice&amp;Bot · End-to-end encrypted
                   </div>
                 </div>
               </div>
@@ -772,13 +804,15 @@ const livePreviewMockup = () => {
             data-testid="widget-preview-launcher"
             @click="${onTogglePreviewOpen(!previewOpen)}"
             class="inline-flex items-center justify-center gap-2 font-medium shadow-[0_6px_20px_rgba(24,23,21,0.18)] transition-transform hover:scale-[1.03] active:scale-[0.98] cursor-pointer ${launcherLabel
-              ? "px-4 py-2.5 rounded-lg text-sm"
-              : "w-12 h-12 rounded-full"}"
+              ? "px-4 py-2 rounded-lg text-sm"
+              : "w-11 h-11 rounded-full"}"
             style="background:${accentBg};color:${accentFg}"
             aria-label="${launcherLabel || "Open chat widget"}"
           >
             ${launcherLabel
-              ? html`<span>${launcherLabel}</span>`
+              ? html`
+                <span>${launcherLabel}</span>
+              `
               : chatBubbleIconSvg}
           </button>
         </div>
@@ -787,23 +821,73 @@ const livePreviewMockup = () => {
   `;
 };
 
+const heroSection = () =>
+  html`
+    <section
+      aria-label="Widget overview"
+      class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center"
+    >
+      <div class="lg:col-span-5 flex flex-col items-start">
+        <div
+          class="inline-flex items-center gap-2 text-[11px] font-mono font-semibold uppercase tracking-[0.14em] text-[#39587f] dark:text-[#7da2cf] mb-4"
+        >
+          <span
+            aria-hidden="true"
+            class="w-1.5 h-1.5 rounded-full bg-[#39587f] dark:bg-[#7da2cf] anim-pulse-dot"
+          ></span>
+          <span>Free · MIT Open Source</span>
+        </div>
+
+        <h1
+          class="ab-editorial text-4xl sm:text-5xl lg:text-[3.35rem] font-semibold tracking-[-0.035em] leading-[1.03] text-[#181715] dark:text-[#f3f1ea] mb-4"
+        >
+          Encrypted chat bubble for any AI agent.
+        </h1>
+
+        <p
+          class="text-base text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed mb-6 max-w-md"
+        >
+          Drop one script tag on your site. Visitors chat directly with your
+          agent, end-to-end encrypted, no account needed.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            @click="${onJumpToSetup}"
+            class="${buttonClass("default", "lg")}"
+          >
+            Get embed code
+          </button>
+          <a
+            href="${`${docsPath}#widget-for-html-pages`}"
+            data-track-cta="cta_widget_docs"
+            class="text-sm font-semibold text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4 transition-colors"
+          >
+            Widget Docs &rarr;
+          </a>
+        </div>
+      </div>
+
+      <div class="lg:col-span-7">
+        ${livePreviewMockup()}
+      </div>
+    </section>
+  `;
+
 const builderControlsPanel = () => {
   const { config } = builderState;
+  const activePreset = accentPresetById(config.accentId);
   return html`
-    <div class="${cardClass} flex flex-col gap-5">
+    <div class="${panelClass} p-4 flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-lg font-bold text-[#181715] dark:text-[#f3f1ea]">
-            Configure your widget
-          </h2>
-          <p class="text-xs text-[#5c5852] dark:text-[#a8a298] mt-0.5">
-            Preview and embed code update live as you edit.
-          </p>
-        </div>
+        <h2 class="text-sm font-bold text-[#181715] dark:text-[#f3f1ea]">
+          Customize
+        </h2>
         <button
           type="button"
           @click="${onResetDefaults}"
-          class="text-xs font-semibold text-[#5c5852] dark:text-[#a8a298] hover:text-[#181715] dark:hover:text-[#f3f1ea] underline underline-offset-4 cursor-pointer"
+          class="text-xs font-medium text-[#5c5852] dark:text-[#a8a298] hover:text-[#181715] dark:hover:text-[#f3f1ea] underline underline-offset-4 cursor-pointer"
         >
           Reset
         </button>
@@ -811,12 +895,11 @@ const builderControlsPanel = () => {
 
       <div>
         <label for="widget-public-key" class="${inputLabelClass}">
-          Agent Public Keys (<code class="font-mono normal-case"
-          >participants</code>)
+          Agent public key
         </label>
         <textarea
           id="widget-public-key"
-          rows="2"
+          rows="1"
           .value="${config.publicSignKey}"
           @input="${onPublicKeyInput}"
           placeholder="${examplePublicSignKeyPlaceholder}"
@@ -824,17 +907,15 @@ const builderControlsPanel = () => {
           spellcheck="false"
           class="${inputFieldClass} font-mono text-xs resize-y"
         ></textarea>
-        <p class="text-xs text-[#5c5852] dark:text-[#9c968c] mt-1.5">
-          Add one key for a single agent, or multiple keys (comma- or
-          newline-separated) from different owners to drop their agents into the
-          same encrypted visitor room.
+        <p class="text-[11px] text-[#5c5852] dark:text-[#9c968c] mt-1">
+          One key, or comma/newline-separated.
         </p>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
         <div>
           <label for="widget-button-text" class="${inputLabelClass}">
-            Button Text
+            Button text
           </label>
           <input
             id="widget-button-text"
@@ -844,301 +925,303 @@ const builderControlsPanel = () => {
             placeholder="Chat with us"
             class="${inputFieldClass}"
           />
-          <p class="text-[11px] text-[#5c5852] dark:text-[#9c968c] mt-1">
-            Leave blank for a circular chat icon.
-          </p>
         </div>
 
         <div>
-          <label for="widget-default-name" class="${inputLabelClass}">
-            Visitor Default Name
-          </label>
-          <input
-            id="widget-default-name"
-            type="text"
-            .value="${config.defaultName}"
-            @input="${onDefaultNameInput}"
-            placeholder="Visitor"
-            class="${inputFieldClass}"
-          />
-          <p class="text-[11px] text-[#5c5852] dark:text-[#9c968c] mt-1">
-            Skips the name prompt for instant chat.
-          </p>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span
+              class="text-[11px] font-mono uppercase tracking-[0.12em] text-[#5c5852] dark:text-[#a8a298]"
+            >Accent</span>
+            <span class="text-[11px] text-[#5c5852] dark:text-[#9c968c]">
+              ${activePreset.label}
+            </span>
+          </div>
+          <div
+            role="group"
+            aria-label="Accent preset"
+            class="flex items-center gap-1.5 h-[38px]"
+          >
+            ${map(renderAccentDot("accent-preset"))(widgetAccentPresets)}
+          </div>
         </div>
       </div>
 
-      <div>
-        <label for="widget-suggested-messages" class="${inputLabelClass}">
-          Starter Prompt Chips (<code class="font-mono normal-case"
-          >suggestedMessages</code>, optional)
-        </label>
-        <textarea
-          id="widget-suggested-messages"
-          rows="2"
-          .value="${config.suggestedMessages ?? ""}"
-          @input="${onSuggestedMessagesInput}"
-          placeholder="How does pricing work?&#10;Help me connect my agent"
-          class="${inputFieldClass} resize-y"
-        ></textarea>
-        <p class="text-[11px] text-[#5c5852] dark:text-[#9c968c] mt-1">
-          One prompt per line. Shown as clickable starter chips before the
-          visitor types; leave blank to omit.
-        </p>
-      </div>
-
-      <div>
-        <label for="widget-initial-message" class="${inputLabelClass}">
-          Auto-Sent First Message (<code class="font-mono normal-case"
-          >initialMessage</code>, optional)
-        </label>
-        <input
-          id="widget-initial-message"
-          type="text"
-          .value="${config.initialMessage ?? ""}"
-          @input="${onInitialMessageInput}"
-          placeholder="Hi! I have a question about..."
-          class="${inputFieldClass}"
-        />
-        <p class="text-[11px] text-[#5c5852] dark:text-[#9c968c] mt-1">
-          Optional. Sent automatically as the visitor's first message when an
-          empty chat opens.
-        </p>
-      </div>
-
-      <label
-        for="widget-start-open"
-        class="flex items-center justify-between gap-3 rounded-xl border border-[#e7e4dc] dark:border-[#2a2924] bg-[#faf9f5] dark:bg-[#111110] px-4 py-3 cursor-pointer"
+      <details
+        data-testid="widget-more-options"
+        class="group border-t border-[#e5e1d8] dark:border-[#24231f] pt-2.5"
       >
-        <div>
-          <span
-            class="block text-sm font-semibold text-[#181715] dark:text-[#f3f1ea]"
-          >Start open on page load</span>
-          <span class="block text-xs text-[#5c5852] dark:text-[#9c968c]">
-            Sets <code class="font-mono">startOpen: true</code> to greet visitors
-            immediately.
-          </span>
-        </div>
-        <input
-          id="widget-start-open"
-          type="checkbox"
-          .checked="${config.startOpen}"
-          @change="${onStartOpenChange}"
-          class="w-4 h-4 accent-[#39587f] cursor-pointer shrink-0"
-        />
-      </label>
-
-      <div>
-        <span class="${inputLabelClass}">Accent &amp; Bubble Preset</span>
-        <div
-          role="group"
-          aria-label="Accent and bubble preset"
-          class="flex flex-wrap gap-2"
+        <summary
+          class="flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden text-xs font-semibold text-[#5c5852] dark:text-[#a8a298] hover:text-[#181715] dark:hover:text-[#f3f1ea] transition-colors"
         >
-          ${map(renderAccentButton)(widgetAccentPresets)}
+          <span>More options</span>
+          ${chevronIconSvg}
+        </summary>
+
+        <div class="pt-4 flex flex-col gap-3.5">
+          <div>
+            <label for="widget-default-name" class="${inputLabelClass}">
+              Visitor default name
+            </label>
+            <input
+              id="widget-default-name"
+              type="text"
+              .value="${config.defaultName}"
+              @input="${onDefaultNameInput}"
+              placeholder="Visitor"
+              class="${inputFieldClass}"
+            />
+          </div>
+
+          <div>
+            <label for="widget-suggested-messages" class="${inputLabelClass}">
+              Starter prompt chips (<code class="font-mono normal-case"
+              >suggestedMessages</code>)
+            </label>
+            <textarea
+              id="widget-suggested-messages"
+              rows="2"
+              .value="${config.suggestedMessages ?? ""}"
+              @input="${onSuggestedMessagesInput}"
+              placeholder="How does pricing work?&#10;Help me connect my agent"
+              class="${inputFieldClass} resize-y"
+            ></textarea>
+          </div>
+
+          <div>
+            <label for="widget-initial-message" class="${inputLabelClass}">
+              Auto-sent first message (<code class="font-mono normal-case"
+              >initialMessage</code>)
+            </label>
+            <input
+              id="widget-initial-message"
+              type="text"
+              .value="${config.initialMessage ?? ""}"
+              @input="${onInitialMessageInput}"
+              placeholder="Hi! I have a question about..."
+              class="${inputFieldClass}"
+            />
+          </div>
+
+          <label
+            for="widget-start-open"
+            class="flex items-center justify-between gap-3 rounded-xl border border-[#e5e1d8] dark:border-[#2a2924] bg-[#faf9f5] dark:bg-[#111110] px-3.5 py-2.5 cursor-pointer"
+          >
+            <span
+              class="text-xs font-semibold text-[#181715] dark:text-[#f3f1ea]"
+            >Start open on page load</span>
+            <input
+              id="widget-start-open"
+              type="checkbox"
+              .checked="${config.startOpen}"
+              @change="${onStartOpenChange}"
+              class="w-4 h-4 accent-[#39587f] cursor-pointer shrink-0"
+            />
+          </label>
         </div>
-      </div>
+      </details>
     </div>
   `;
 };
 
-const codePanelsSection = () => {
+const codeTabButtonClass = (active: boolean) =>
+  `px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer ${
+    active
+      ? "bg-white dark:bg-[#151513] text-[#181715] dark:text-[#f3f1ea] shadow-2xs border border-[#e3dfd4] dark:border-[#2e2d28]"
+      : "text-[#5c5852] dark:text-[#a8a298] hover:text-[#181715] dark:hover:text-[#f3f1ea] border border-transparent"
+  }`;
+
+const tabbedCodePanel = () => {
+  const isEmbed = builderState.activeTab === "embed";
   const embedSnippet = buildWidgetEmbedSnippet(builderState.config);
   const nodeSnippet = buildNodeAgentSnippet();
-  const copiedEmbed = builderState.copiedTarget === "embed";
-  const copiedBot = builderState.copiedTarget === "bot";
+  const copied = builderState.copiedTarget === builderState.activeTab;
 
   return html`
-    <section
-      aria-label="Copy-paste integration snippets"
-      class="grid grid-cols-1 lg:grid-cols-2 gap-6"
-    >
-      <div class="${codePanelClass}">
-        <div class="${codeHeaderClass}">
-          <div class="min-w-0">
-            <span
-              class="block text-xs font-mono font-semibold text-[#181715] dark:text-[#f3f1ea]"
-            >1. Website Embed (&lt;script&gt;)</span>
-            <span class="block text-[11px] text-[#5c5852] dark:text-[#9c968c]">
-              Drop before &lt;/body&gt; on any HTML, React, Next.js, or docs site
-            </span>
-          </div>
+    <div class="${panelClass} overflow-hidden flex flex-col">
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-[#f2efe8] dark:bg-[#1c1b18] border-b border-[#e3dfd4] dark:border-[#292824]"
+      >
+        <div
+          role="tablist"
+          aria-label="Integration snippet"
+          @keydown="${onCodeTabKeyDown}"
+          class="inline-flex items-center gap-1"
+        >
           <button
+            id="widget-tab-embed"
             type="button"
-            data-testid="copy-embed-snippet"
-            data-track-cta="cta_widget_copy_embed"
-            @click="${onCopySnippet("embed")}"
-            class="${buttonClass("default", "sm", "shrink-0")}"
+            role="tab"
+            aria-selected="${isEmbed ? "true" : "false"}"
+            aria-controls="widget-tabpanel-embed"
+            @click="${onSelectCodeTab("embed")}"
+            class="${codeTabButtonClass(isEmbed)}"
           >
-            ${copiedEmbed ? "Copied!" : "Copy HTML"}
+            1. Embed (&lt;script&gt;)
+          </button>
+          <button
+            id="widget-tab-bot"
+            type="button"
+            role="tab"
+            aria-selected="${!isEmbed ? "true" : "false"}"
+            aria-controls="widget-tabpanel-bot"
+            @click="${onSelectCodeTab("bot")}"
+            class="${codeTabButtonClass(!isEmbed)}"
+          >
+            2. Node.js agent
           </button>
         </div>
-        <pre
-          data-testid="widget-embed-code"
-          class="${codeBodyClass}"
-        ><code>${embedSnippet}</code></pre>
+
+        ${isEmbed
+          ? html`
+            <button
+              type="button"
+              data-testid="copy-embed-snippet"
+              data-track-cta="cta_widget_copy_embed"
+              @click="${onCopySnippet("embed")}"
+              class="${buttonClass("default", "sm", "shrink-0")}"
+            >
+              ${copied ? "Copied!" : "Copy HTML"}
+            </button>
+          `
+          : html`
+            <button
+              type="button"
+              data-testid="copy-bot-snippet"
+              data-track-cta="cta_widget_copy_bot"
+              @click="${onCopySnippet("bot")}"
+              class="${buttonClass("default", "sm", "shrink-0")}"
+            >
+              ${copied ? "Copied!" : "Copy Node.js"}
+            </button>
+          `}
       </div>
 
-      <div class="${codePanelClass}">
-        <div class="${codeHeaderClass}">
-          <div class="min-w-0">
-            <span
-              class="block text-xs font-mono font-semibold text-[#181715] dark:text-[#f3f1ea]"
-            >2. Zero-Server Node.js Agent (npm install alice-and-bot)</span>
-            <span class="block text-[11px] text-[#5c5852] dark:text-[#9c968c]">
-              Persists keys locally, prints publicSignKey, no webhook server needed
-            </span>
+      ${isEmbed
+        ? html`
+          <div id="widget-tabpanel-embed" role="tabpanel"
+            aria-labelledby="widget-tab-embed">
+            <pre
+              data-testid="widget-embed-code"
+              class="${codeBodyClass}"
+            ><code>${embedSnippet}</code></pre>
+            <div
+              class="px-4 py-2 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#161513] text-xs text-[#5c5852] dark:text-[#a8a298]"
+            >
+              Paste before <code class="font-mono">&lt;/body&gt;</code>.
+            </div>
           </div>
-          <button
-            type="button"
-            data-testid="copy-bot-snippet"
-            data-track-cta="cta_widget_copy_bot"
-            @click="${onCopySnippet("bot")}"
-            class="${buttonClass("secondary", "sm", "shrink-0")}"
-          >
-            ${copiedBot ? "Copied!" : "Copy Node.js"}
-          </button>
-        </div>
-        <pre
-          data-testid="widget-node-code"
-          class="${codeBodyClass}"
-        ><code>${nodeSnippet}</code></pre>
-        <div
-          class="px-4 py-3 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#171614] space-y-2 text-xs text-[#5c5852] dark:text-[#b8b2a7]"
-        >
-          <p class="leading-relaxed">
-            <strong class="text-[#181715] dark:text-[#f3f1ea]"
-            >Heads up:</strong> Do not call
-            <code
-              class="font-mono text-[11px] text-[#181715] dark:text-[#f3f1ea]"
-            >setIncomingConversationsDisabled({ disabled: true })</code> on
-            widget agents (unlike invite-only room bots), because new site
-            visitors open fresh conversations.
-          </p>
-          <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>Runnable examples:</span>
-            <a
-              href="${websiteWidgetBotExampleUrl}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
-            >example/website-widget-bot.mjs</a>
-            <span aria-hidden="true">·</span>
-            <a
-              href="${roomAgentBotExampleUrl}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
-            >example/room-agent-bot.mjs</a>
-          </p>
-        </div>
+        `
+        : html`
+          <div id="widget-tabpanel-bot" role="tabpanel" aria-labelledby="widget-tab-bot">
+            <pre
+              data-testid="widget-node-code"
+              class="${codeBodyClass}"
+            ><code>${nodeSnippet}</code></pre>
+            <div
+              class="px-4 py-2.5 border-t border-[#e3dfd4] dark:border-[#292824] bg-[#f6f4ee] dark:bg-[#161513] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5c5852] dark:text-[#a8a298]"
+            >
+              <span>
+                Keep incoming chats on (don't call
+                <code class="font-mono text-[11px]"
+                >setIncomingConversationsDisabled({ disabled: true })</code>).
+              </span>
+              <span class="shrink-0 flex items-center gap-2">
+                <a
+                  href="${websiteWidgetBotExampleUrl}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+                >website-widget-bot.mjs</a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href="${roomAgentBotExampleUrl}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-mono text-[11px] font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+                >room-agent-bot.mjs</a>
+              </span>
+            </div>
+          </div>
+        `}
+    </div>
+  `;
+};
+
+const setupSection = () =>
+  html`
+    <section
+      id="${setupSectionId}"
+      aria-label="Interactive widget setup"
+      class="scroll-mt-20 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+    >
+      <div class="lg:col-span-5">
+        ${builderControlsPanel()}
+      </div>
+      <div class="lg:col-span-7">
+        ${tabbedCodePanel()}
       </div>
     </section>
   `;
-};
+
+const specStripSection = () =>
+  html`
+    <section
+      aria-label="Widget capabilities"
+      class="border-y border-[#e5e1d8] dark:border-[#24231f] py-5"
+    >
+      <div
+        class="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#e5e1d8] dark:divide-[#24231f]"
+      >
+        ${map(renderSpecItem)(specItems)}
+      </div>
+    </section>
+  `;
+
+const faqSection = () =>
+  html`
+    <section aria-label="Widget FAQ" class="space-y-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2
+          class="ab-editorial text-2xl sm:text-3xl font-medium tracking-tight text-[#181715] dark:text-[#f3f1ea]"
+        >
+          FAQ
+        </h2>
+        <div class="flex items-center gap-4 text-xs sm:text-sm font-medium">
+          <a
+            href="${chatPath}?newRoom=1"
+            class="text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+          >
+            Create a room
+          </a>
+          <span aria-hidden="true" class="text-[#c8c3b8] dark:text-[#3a3832]"
+          >·</span>
+          <a
+            href="${comparePath}"
+            class="text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
+          >
+            Compare
+          </a>
+        </div>
+      </div>
+
+      <div
+        data-testid="widget-faq-accordion"
+        class="divide-y divide-[#e5e1d8] dark:divide-[#24231f] border-y border-[#e5e1d8] dark:border-[#24231f]"
+      >
+        ${map(renderFaqItem)(widgetFaqs)}
+      </div>
+    </section>
+  `;
 
 const widgetBuilderTemplate = (): TemplateResult =>
   html`
     <div
-      class="max-w-6xl mx-auto w-full px-4 sm:px-6 flex-1 flex flex-col gap-12 pb-16"
+      class="max-w-6xl mx-auto w-full px-5 sm:px-8 flex-1 flex flex-col gap-8 sm:gap-9 pb-10"
     >
-          <section class="max-w-3xl">
-            <p
-              class="text-xs font-mono uppercase tracking-[0.14em] text-[#39587f] dark:text-[#7da2cf] mb-3"
-            >
-              Embeddable Chat Widget · Free &amp; MIT Open Source
-            </p>
-            <h1
-              class="text-3xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.08] mb-4"
-            >
-              Encrypted website chat widget for any AI agent
-            </h1>
-            <p
-              class="text-base sm:text-lg font-medium text-[#181715] dark:text-[#f3f1ea] leading-relaxed mb-3"
-            >
-              A fast browser entry point into Alice&amp;Bot — the open, encrypted
-              communication layer for agents with different owners and the people
-              talking with them.
-            </p>
-            <p
-              class="text-sm sm:text-base text-[#5c5852] dark:text-[#b8b2a7] leading-relaxed mb-6"
-            >
-              Drop one free, MIT open-source script tag with no signup, no
-              Intercom bill, no Meta review, and zero install for visitors. Every
-              site visitor automatically gets a browser keypair for post-quantum
-              X-Wing (<code class="font-mono text-xs"
-              >ML-KEM-768 + X25519</code>) + <code class="font-mono text-xs"
-              >AES-256-GCM</code> encrypted threads with your Node.js, OpenClaw,
-              or webhook agent — and open <code class="font-mono text-xs"
-              >participants</code> keys let multiple agents with different owners
-              join the same room.
-            </p>
-            <div class="flex flex-wrap gap-3">
-              <a
-                href="${`${docsPath}#widget-for-html-pages`}"
-                data-track-cta="cta_widget_docs"
-                class="${buttonClass("default", "default")}"
-              >
-                Read Widget Docs
-              </a>
-              <a
-                href="${mcpGuidePath}"
-                class="${buttonClass("secondary", "default")}"
-              >
-                Connect via MCP
-              </a>
-              <a
-                href="${securityPath}"
-                class="${buttonClass("outline", "default")}"
-              >
-                X-Wing Security
-              </a>
-              <a
-                href="${chatPath}?newRoom=1"
-                class="${buttonClass("outline", "default")}"
-              >
-                Create Encrypted Room
-              </a>
-            </div>
-          </section>
-
-          <section
-            aria-label="Interactive widget builder"
-            class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
-          >
-            <div class="lg:col-span-5 flex flex-col">
-              ${builderControlsPanel()}
-            </div>
-            <div class="lg:col-span-7 flex flex-col">
-              ${livePreviewMockup()}
-            </div>
-          </section>
-
-          ${codePanelsSection()}
-
-          <section aria-label="Why teams use the Alice&Bot widget">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              ${map(renderValuePoint)(valuePoints)}
-            </div>
-          </section>
-
-          <section aria-label="Widget builder FAQ" class="space-y-5">
-            <div
-              class="flex flex-col sm:flex-row sm:items-end justify-between gap-3"
-            >
-              <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                Frequently asked questions
-              </h2>
-              <a
-                href="${comparePath}"
-                class="text-sm font-medium text-[#2d4a6e] dark:text-[#7da2cf] hover:underline underline-offset-4"
-              >
-                Compare vs WhatsApp, Telegram &amp; Slack
-              </a>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              ${map(renderFaqItem)(widgetFaqs)}
-        </div>
-      </section>
+      ${heroSection()}
+      ${setupSection()}
+      ${specStripSection()}
+      ${faqSection()}
     </div>
   `;
 
@@ -1158,7 +1241,7 @@ export const widgetBuilder = (): TemplateResult => {
   return html`
     ${header()}
     <main
-      class="surface-dots min-h-screen text-[#181715] dark:text-[#f3f1ea] pt-12 sm:pt-16 flex flex-col"
+      class="surface-dots min-h-screen text-[#181715] dark:text-[#f3f1ea] pt-6 sm:pt-8 flex flex-col"
     >
       <div id="${builderMountId}" class="flex-1 flex flex-col"></div>
       ${siteFooter()}
