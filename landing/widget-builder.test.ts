@@ -8,6 +8,8 @@ import {
   buildNodeAgentSnippet,
   buildWidgetEmbedSnippet,
   defaultWidgetConfig,
+  parseParticipantKeys,
+  parseSuggestedMessages,
   widgetAccentPresets,
   widgetFaqs,
   widgetScriptUrl,
@@ -28,6 +30,8 @@ Deno.test("buildWidgetEmbedSnippet emits real participants API, safe quoting, an
   assertStringIncludes(defaultSnippet, "startOpen: false,");
   assertFalse(defaultSnippet.includes("dialingTo"));
   assertFalse(defaultSnippet.includes("colorScheme"));
+  assertFalse(defaultSnippet.includes("initialMessage"));
+  assertFalse(defaultSnippet.includes("suggestedMessages"));
 
   const customSnippet = buildWidgetEmbedSnippet({
     publicSignKey: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A-test",
@@ -58,12 +62,75 @@ Deno.test("buildWidgetEmbedSnippet emits real participants API, safe quoting, an
   assertFalse(iconOnlySnippet.includes("buttonText:"));
 });
 
-Deno.test("buildNodeAgentSnippet provides zero-server Node.js listen() handler with zero Deno/JSR references", () => {
+Deno.test("parseParticipantKeys and buildWidgetEmbedSnippet support multi-owner keys, initialMessage, and suggestedMessages", () => {
+  assertEquals(parseParticipantKeys(""), []);
+  assertEquals(parseParticipantKeys("  , \n , "), []);
+  assertEquals(parseParticipantKeys("  key-a  "), ["key-a"]);
+  assertEquals(
+    parseParticipantKeys("key-a, key-b\nkey-c,\nkey-a ,  "),
+    ["key-a", "key-b", "key-c"],
+  );
+
+  assertEquals(parseSuggestedMessages(undefined), []);
+  assertEquals(parseSuggestedMessages("  \n  "), []);
+  assertEquals(
+    parseSuggestedMessages(
+      "  Compare pricing, plans, and self-hosting \n\nHelp me connect an agent's key\n",
+    ),
+    [
+      "Compare pricing, plans, and self-hosting",
+      "Help me connect an agent's key",
+    ],
+  );
+
+  const multiAgentSnippet = buildWidgetEmbedSnippet({
+    ...defaultWidgetConfig,
+    publicSignKey: "owner-a-key,\nowner-b-key\nowner-a-key",
+    initialMessage: "Hi! I'd like help setting up a room.",
+    suggestedMessages:
+      "Compare pricing, plans, and self-hosting\nAsk Bob's agent",
+  });
+  assertStringIncludes(
+    multiAgentSnippet,
+    [
+      "  participants: [",
+      '    "owner-a-key",',
+      '    "owner-b-key",',
+      "  ],",
+    ].join("\n"),
+  );
+  assertStringIncludes(
+    multiAgentSnippet,
+    '  initialMessage: "Hi! I\\u0027d like help setting up a room.",',
+  );
+  assertStringIncludes(
+    multiAgentSnippet,
+    [
+      "  suggestedMessages: [",
+      '    "Compare pricing, plans, and self-hosting",',
+      '    "Ask Bob\\u0027s agent",',
+      "  ],",
+    ].join("\n"),
+  );
+
+  const blankOptionalSnippet = buildWidgetEmbedSnippet({
+    ...defaultWidgetConfig,
+    initialMessage: "   ",
+    suggestedMessages: "\n   \n",
+  });
+  assertFalse(blankOptionalSnippet.includes("initialMessage"));
+  assertFalse(blankOptionalSnippet.includes("suggestedMessages"));
+});
+
+Deno.test("buildNodeAgentSnippet provides zero-server Node.js listen() handler with sender attribution and zero Deno/JSR references", () => {
   const snippet = buildNodeAgentSnippet();
   assertStringIncludes(snippet, "npm install alice-and-bot");
   assertStringIncludes(snippet, 'from "node:fs/promises"');
   assertStringIncludes(snippet, 'from "alice-and-bot"');
   assertStringIncludes(snippet, "createIdentity(");
+  assertStringIncludes(snippet, "getProfile");
+  assertStringIncludes(snippet, "message.publicSignKey");
+  assertStringIncludes(snippet, "conversationId");
   assertStringIncludes(snippet, "credentials.publicSignKey");
   assertStringIncludes(snippet, "await listen({");
   assertStringIncludes(snippet, "mode: 0o600");
@@ -187,6 +254,20 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
 
   assertStringIncludes(docsMd, "[Interactive Widget Builder](/widget)");
   assertStringIncludes(docsMd, 'participants: ["<publicSignKey>"]');
+  assertStringIncludes(docsMd, "`initialMessage`");
+  assertStringIncludes(docsMd, "`suggestedMessages`");
+  assertStringIncludes(
+    docsMd,
+    "setIncomingConversationsDisabled({ disabled: true",
+  );
+  assertStringIncludes(
+    docsMd,
+    "https://github.com/uriva/alice-and-bot/blob/main/example/website-widget-bot.mjs",
+  );
+  assertStringIncludes(
+    docsMd,
+    "https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs",
+  );
   assertStringIncludes(llmsTxt, "https://aliceandbot.com/widget");
   assertStringIncludes(llmsTxt, 'participants: ["<publicSignKey>"]');
   assertStringIncludes(sitemapXml, "<loc>https://aliceandbot.com/widget</loc>");
@@ -205,6 +286,21 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
   assertStringIncludes(widgetBuilderTs, "AES-256-GCM");
   assertStringIncludes(widgetBuilderTs, "agents with different owners");
   assertStringIncludes(widgetBuilderTs, "subscribeDarkMode");
+  assertStringIncludes(widgetBuilderTs, `${"${chatPath}"}?newRoom=1`);
+  assertStringIncludes(
+    widgetBuilderTs,
+    "https://github.com/uriva/alice-and-bot/blob/main/example/website-widget-bot.mjs",
+  );
+  assertStringIncludes(
+    widgetBuilderTs,
+    "https://github.com/uriva/alice-and-bot/blob/main/example/room-agent-bot.mjs",
+  );
+  assertStringIncludes(
+    widgetBuilderTs,
+    "setIncomingConversationsDisabled({ disabled: true })",
+  );
+  assertStringIncludes(widgetBuilderTs, "initialMessage");
+  assertStringIncludes(widgetBuilderTs, "suggestedMessages");
 
   assertFalse(widgetBuilderTs.includes("emerald-"));
   assertFalse(widgetBuilderTs.includes("green-"));
@@ -228,4 +324,7 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
   assertStringIncludes(meta.summaryHtml ?? "", 'href="/mcp"');
   assertStringIncludes(meta.summaryHtml ?? "", 'href="/security"');
   assertStringIncludes(meta.summaryHtml ?? "", 'href="/chat"');
+  assertStringIncludes(meta.summaryHtml ?? "", 'href="/chat?newRoom=1"');
+  assertStringIncludes(meta.summaryHtml ?? "", "suggestedMessages");
+  assertStringIncludes(meta.summaryHtml ?? "", "initialMessage");
 });

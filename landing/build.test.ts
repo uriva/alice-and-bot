@@ -174,6 +174,9 @@ Deno.test("build prerenders /widget flat HTML with participants API, FAQPage JSO
   assertStringIncludes(html, 'href="/mcp"');
   assertStringIncludes(html, 'href="/security"');
   assertStringIncludes(html, 'href="/chat"');
+  assertStringIncludes(html, 'href="/chat?newRoom=1"');
+  assertStringIncludes(html, "suggestedMessages");
+  assertStringIncludes(html, "initialMessage");
 
   const jsonLd = extractJsonLd(html);
   const types = jsonLdNodes(jsonLd).map((node) => String(node["@type"] ?? ""));

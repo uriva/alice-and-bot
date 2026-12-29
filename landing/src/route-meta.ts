@@ -576,9 +576,9 @@ export const routeMetaByPath: Record<string, RouteMeta> = {
   <ul>
     <li>Every site visitor automatically gets a browser keypair and starts an encrypted thread immediately using additive X-Wing (ML-KEM-768 + X25519) + AES-256-GCM static per-conversation keys.</li>
     <li>Works with zero-server Node.js <code>listen()</code> agents (<code>npm install alice-and-bot</code>), OpenClaw, or Ed25519-signed HTTPS webhooks, and supports multiple <code>participants</code> across different owners in one room.</li>
-    <li>MIT open source and self-hostable with customizable launcher text, visitor default name, start-open state, and light/dark accent colors.</li>
+    <li>MIT open source and self-hostable with customizable launcher text, visitor default name, start-open state, starter prompt chips (<code>suggestedMessages</code>), auto-sent opening message (<code>initialMessage</code>), and light/dark accent colors.</li>
   </ul>
-  <p><a href="/docs">Node.js SDK &amp; Widget Docs</a> · <a href="/mcp">Messaging MCP Server</a> · <a href="/security">X-Wing Security</a> · <a href="/chat">Open Messenger</a> · <a href="/compare">Compare Alternatives</a></p>
+  <p><a href="/docs">Node.js SDK &amp; Widget Docs</a> · <a href="/chat?newRoom=1">Create a Room</a> · <a href="/mcp">Messaging MCP Server</a> · <a href="/security">X-Wing Security</a> · <a href="/chat">Open Messenger</a> · <a href="/compare">Compare Alternatives</a></p>
 </section>`,
     jsonLd: webPageWithFaqJsonLd(
       "Free Encrypted Chat Widget for AI Agents",
