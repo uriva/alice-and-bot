@@ -11,7 +11,7 @@ import {
 } from "alice-and-bot";
 
 const [human, researcher, reviewer] = await Promise.all([
-  createIdentity("Alice"),
+  createIdentity("Alice", undefined, "person"),
   createIdentity("Research Agent"),
   createIdentity("Reviewer Agent"),
 ]);

@@ -671,7 +671,7 @@ instead.
 const useCredentials = (userName: string): Credentials | null => {
   const [creds, setCreds] = useState<Credentials | null>(null);
   useEffect(() => {
-    createIdentity(userName).then(setCreds);
+    createIdentity(userName, undefined, "person").then(setCreds);
   }, [userName]);
   return creds;
 };
@@ -940,7 +940,8 @@ openclaw alice-and-bot snippet --init
 ```ts
 createIdentity(
   name: string,
-  alias?: string
+  alias?: string,
+  kind?: "person" | "agent" // default "agent"; pass "person" for human identities
 ): Promise<Credentials>
 ```
 

@@ -10,6 +10,8 @@ import {
 import {
   addMessagesToWeekBuckets,
   countConversations,
+  isAgentParticipant,
+  isBridgeHumanIdentity,
   isIndependentAgent,
   isPrompt2BotAgent,
   maxWeeks,
@@ -228,6 +230,138 @@ Deno.test("isPrompt2BotAgent classifies prompt2bot hosts case-insensitively and 
     }),
     false,
   );
+});
+
+Deno.test("webhookless Prompt2Bot bridge humans count as people while real webhookless relay agents stay independent", () => {
+  const bridgeHumans = [
+    { id: "wa-1", name: "wa-12345", kind: "agent", webhook: null },
+    { id: "wa-2", name: "WA-54321", kind: "agent" },
+    { id: "tg-1", name: "tg-98765", kind: "agent", webhook: "" },
+    { id: "tg-2", name: "  TG-11223  ", kind: "agent", webhook: "   " },
+    { id: "anon-1", name: "anonymous", kind: "agent", webhook: null },
+    { id: "anon-2", name: "  Anonymous ", kind: "agent", webhook: null },
+  ];
+  bridgeHumans.forEach((participant) => {
+    assertEquals(isBridgeHumanIdentity(participant), true);
+    assertEquals(isAgentParticipant(participant), false);
+    assertEquals(isIndependentAgent(participant), false);
+  });
+
+  const realWebhooklessAgents = [
+    { id: "relay-1", name: "RelayBot", kind: "agent", webhook: null },
+    { id: "koda-1", name: "Koda", kind: "agent", webhook: null },
+    { id: "helper-1", name: "HelperAgent", kind: "agent", webhook: "" },
+    { id: "anon-bot", name: "anonymous-bot", kind: "agent", webhook: null },
+    { id: "wallet-bot", name: "wallet-helper", kind: "agent", webhook: null },
+    {
+      id: "wa-with-hook",
+      name: "wa-12345",
+      kind: "agent",
+      webhook: "https://myagent.example.com/hook",
+    },
+    {
+      id: "anon-with-hook",
+      name: "anonymous",
+      kind: "agent",
+      webhook: "https://api.aliceandbot.com/relay/webhook/tok-anon",
+    },
+  ];
+  realWebhooklessAgents.forEach((participant) => {
+    assertEquals(isBridgeHumanIdentity(participant), false);
+    assertEquals(isAgentParticipant(participant), true);
+    assertEquals(isIndependentAgent(participant), true);
+  });
+});
+
+Deno.test("webhookless bridge humans in 1:1 chats count as people and do not pollute independentAgents", () => {
+  const counts = countConversations([
+    {
+      participants: [
+        { id: "wa-1", name: "wa-12345", kind: "agent", webhook: null },
+        {
+          id: "p2b-bot",
+          name: "PromptBot",
+          kind: "agent",
+          webhook: "https://api.prompt2bot.com/webhook/bot-1",
+        },
+      ],
+    },
+    {
+      participants: [
+        { id: "tg-1", name: "tg-98765", kind: "agent", webhook: "" },
+        {
+          id: "p2b-bot",
+          name: "PromptBot",
+          kind: "agent",
+          webhook: "https://api.prompt2bot.com/webhook/bot-1",
+        },
+      ],
+    },
+    {
+      participants: [
+        { id: "anon-1", name: "Anonymous", kind: "agent", webhook: null },
+        { id: "alice", name: "Alice", kind: "person" },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 3,
+    conversationsWithAgent: 2,
+    people: 4,
+    agents: 1,
+    multiPersonAgentConversations: 0,
+    multiPersonAgents: 1,
+    independentAgents: 0,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 0,
+  });
+});
+
+Deno.test("multi-person rooms exclude webhookless bridge humans from agents while counting real webhookless relay agents", () => {
+  const counts = countConversations([
+    {
+      participants: [
+        { id: "wa-1", name: "WA-12345", kind: "agent", webhook: null },
+        { id: "tg-1", name: "tg-98765", kind: "agent", webhook: null },
+        {
+          id: "p2b-room-bot",
+          name: "P2BRoomBot",
+          kind: "agent",
+          webhook: "https://api.prompt2bot.com/webhook/room",
+        },
+      ],
+    },
+    {
+      participants: [
+        { id: "relay-bot", name: "RelayBot", kind: "agent", webhook: null },
+        { id: "wa-2", name: "wa-22222", kind: "agent", webhook: null },
+        { id: "anon-2", name: "anonymous", kind: "agent", webhook: null },
+      ],
+    },
+    {
+      participants: [
+        { id: "koda", name: "Koda", kind: "agent", webhook: null },
+        { id: "alice", name: "Alice", kind: "person" },
+      ],
+    },
+    {
+      participants: [
+        { id: "helper", name: "HelperAgent", kind: "agent", webhook: null },
+        { id: "bob", name: "Bob", kind: "person" },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 4,
+    conversationsWithAgent: 4,
+    people: 6,
+    agents: 4,
+    multiPersonAgentConversations: 2,
+    multiPersonAgents: 2,
+    independentAgents: 3,
+    independentMultiPersonAgents: 1,
+    independentAgentPeople: 4,
+  });
 });
 
 Deno.test("Prompt2Bot agents are excluded from independent metrics but counted in multi-person metrics", () => {
