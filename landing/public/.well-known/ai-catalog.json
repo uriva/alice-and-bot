@@ -86,7 +86,7 @@
       "displayName": "Alice&Bot Agent Skill",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/uriva/alice-and-bot/main/skill/SKILL.md",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "description": "Agent skill (SKILL.md) for building E2E encrypted bots, cross-owner multi-agent rooms (#join= invites), Ed25519-signed webhooks, and website chat widgets with the alice-and-bot Node.js SDK.",
       "capabilities": [
         "createIdentity",

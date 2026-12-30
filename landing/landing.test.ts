@@ -308,4 +308,10 @@ Deno.test("release versions and SKILL.md metadata stay in sync and within ClawHu
   assertEquals(skillMd.includes("X-Wing"), true);
   assertEquals(skillMd.includes("AES-256-GCM"), true);
   assertFalse(/double ratchet/i.test(skillMd));
+  assertFalse(/\bnpx\s+-y\b/i.test(skillMd));
+  assertEquals(/alice-and-bot-mcp@\d+\.\d+\.\d+/.test(skillMd), true);
+  assertEquals(
+    /incoming-(?:conversation|dm)/i.test(skillDescMatch?.[1] ?? ""),
+    true,
+  );
 });
