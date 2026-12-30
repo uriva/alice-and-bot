@@ -61,11 +61,25 @@ export const distinctParticipantCount = (
   participants: CountedParticipant[],
 ): number => new Set(participants.map((p) => p.id)).size;
 
+const normalizeParticipantName = (name?: string | null) =>
+  name?.trim().toLowerCase() ?? "";
+
+const bridgeHumanNamePattern = /^(?:wa-|tg-|anonymous$)/;
+
+export const isBridgeHumanIdentity = (
+  participant: CountedParticipant,
+): boolean =>
+  !participant.webhook?.trim() &&
+  bridgeHumanNamePattern.test(normalizeParticipantName(participant.name));
+
 // A participant that declared itself wins; anything older is judged by whether
 // it receives webhooks, which is how the server has always recognised agents.
+// Webhookless Prompt2Bot bridge humans (wa-*, tg-*, anonymous) still count as
+// people even when created with the default "agent" kind.
 export const isAgentParticipant = (participant: CountedParticipant): boolean =>
-  participant.kind === "agent" ||
-  (participant.kind !== "person" && Boolean(participant.webhook));
+  !isBridgeHumanIdentity(participant) &&
+  (participant.kind === "agent" ||
+    (participant.kind !== "person" && Boolean(participant.webhook)));
 
 const webhookHostname = (webhook: string | null | undefined): string | null => {
   if (!webhook) return null;
@@ -114,9 +128,6 @@ const distinctParticipants = (
   );
 
 const minCrossRoomAgentStemLength = 4;
-
-const normalizeParticipantName = (name?: string | null) =>
-  name?.trim().toLowerCase() ?? "";
 
 export const normalizeAgentNameStem = (name?: string | null) =>
   normalizeParticipantName(name).replace(/[\s_-]+\d+$/, "");
