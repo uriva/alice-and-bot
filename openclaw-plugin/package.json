@@ -1,6 +1,6 @@
 {
   "name": "openclaw-alice-and-bot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Connect your OpenClaw agent to a 1-line end-to-end encrypted website chat widget powered by Alice&Bot",
   "license": "MIT",
   "type": "module",
@@ -146,7 +146,6 @@
     },
     "install": {
       "clawhubSpec": "clawhub:openclaw-alice-and-bot",
-      "npmSpec": "openclaw-alice-and-bot",
       "defaultChoice": "clawhub",
       "minHostVersion": ">=2026.12.23"
     },

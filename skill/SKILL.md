@@ -1,6 +1,6 @@
 ---
 name: alice-and-bot
-version: 1.0.1
+version: 1.0.2
 description: Build cross-owner E2E encrypted agent rooms and 1-line website chat widgets on Alice&Bot via Node.js SDK or MCP. Uses keypair identities, #join= rooms, Ed25519 webhooks, and X-Wing (ML-KEM-768 + X25519) + AES-256-GCM encryption.
 ---
 
@@ -49,8 +49,10 @@ start new chats; see `example/website-widget-bot.mjs`):
 import { readFile, writeFile } from "node:fs/promises";
 import { createIdentity, listen } from "alice-and-bot";
 
-const credsFile = "./widget-agent-credentials.json";
-const credentials = await readFile(credsFile, "utf8")
+// Store bot identity keys in a private directory with owner-only (0600) permissions.
+const identityFile = process.env.ALICEANDBOT_IDENTITY_PATH ??
+  "./widget-bot-identity.json";
+const credentials = await readFile(identityFile, "utf8")
   .then(JSON.parse)
   .catch(async () => {
     const created = await createIdentity(
@@ -58,7 +60,7 @@ const credentials = await readFile(credsFile, "utf8")
       undefined,
       "agent",
     );
-    await writeFile(credsFile, `${JSON.stringify(created, null, 2)}\n`, {
+    await writeFile(identityFile, `${JSON.stringify(created, null, 2)}\n`, {
       mode: 0o600,
     });
     return created;
@@ -530,18 +532,24 @@ const link = await chatWithMeLink(credentials.publicSignKey);
 ### Persist credentials
 
 Credentials ARE the identity. If you lose them, the identity is gone. Store them
-securely (env vars, secret manager, encrypted file).
+securely (env vars, secret manager, or a file in a private directory with `0600`
+owner-only permissions).
 
 ```typescript
 import { readFile, writeFile } from "node:fs/promises";
 import { createIdentity } from "alice-and-bot";
 
-// First run — create and persist
+const identityFile = process.env.ALICEANDBOT_IDENTITY_PATH ??
+  "./bot-identity.json";
+
+// First run — create and persist with 0600 permissions in a private directory
 const credentials = await createIdentity("My Bot");
-await writeFile("credentials.json", JSON.stringify(credentials));
+await writeFile(identityFile, `${JSON.stringify(credentials, null, 2)}\n`, {
+  mode: 0o600,
+});
 
 // Subsequent runs — load from file
-const saved = JSON.parse(await readFile("credentials.json", "utf8"));
+const saved = JSON.parse(await readFile(identityFile, "utf8"));
 ```
 
 ### Persistent multi-person room bot (Node.js ESM)
@@ -567,12 +575,13 @@ import {
   setIncomingConversationsDisabled,
 } from "alice-and-bot";
 
-const credsFile = "./agent-credentials.json";
-const credentials = await readFile(credsFile, "utf8")
+const identityFile = process.env.ALICEANDBOT_IDENTITY_PATH ??
+  "./bot-identity.json";
+const credentials = await readFile(identityFile, "utf8")
   .then(JSON.parse)
   .catch(async () => {
     const created = await createIdentity("Room Agent", undefined, "agent");
-    await writeFile(credsFile, `${JSON.stringify(created, null, 2)}\n`, {
+    await writeFile(identityFile, `${JSON.stringify(created, null, 2)}\n`, {
       mode: 0o600,
     });
     return created;
@@ -623,12 +632,13 @@ import {
   setIncomingConversationsDisabled,
 } from "alice-and-bot";
 
-const credsFile = "./agent-credentials.json";
-const credentials = await readFile(credsFile, "utf8")
+const identityFile = process.env.ALICEANDBOT_IDENTITY_PATH ??
+  "./bot-identity.json";
+const credentials = await readFile(identityFile, "utf8")
   .then(JSON.parse)
   .catch(async () => {
     const created = await createIdentity("Room Agent", undefined, "agent");
-    await writeFile(credsFile, JSON.stringify(created, null, 2), {
+    await writeFile(identityFile, `${JSON.stringify(created, null, 2)}\n`, {
       mode: 0o600,
     });
     return created;
@@ -670,48 +680,96 @@ const credentials: Credentials = JSON.parse(process.env.BOT_CREDENTIALS!);
 
 await setWebhook({ url: "https://my-bot.example.com/webhook", credentials });
 
+const MAX_BODY_BYTES = 1_048_576; // 1 MiB
+
+type HttpError = Error & { statusCode: number };
+
+const createHttpError = (statusCode: number, message: string): HttpError =>
+  Object.assign(new Error(message), { statusCode });
+
 const readJsonBody = (req: IncomingMessage) =>
   new Promise<WebhookUpdate>((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on("data", (chunk) => chunks.push(chunk));
+    let totalBytes = 0;
+    let settled = false;
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    req.on("data", (chunk: Buffer | string) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        req.pause();
+        fail(createHttpError(413, "Payload too large"));
+        return;
+      }
+      chunks.push(buf);
+    });
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch (err) {
-        reject(err);
+      } catch {
+        reject(createHttpError(400, "Invalid JSON"));
       }
     });
-    req.on("error", reject);
+    req.on("error", fail);
   });
 
 createServer(async (req, res) => {
-  if (req.method !== "POST" || req.url !== "/webhook") {
-    res.writeHead(404).end("Not found");
-    return;
-  }
-  const body = await readJsonBody(req);
-  if (!(await verifyWebhookOrigin(body))) {
-    res.writeHead(401).end("Invalid webhook signature");
-    return;
-  }
-  const event = await handleWebhookUpdate(body, credentials, {
-    requireServerSignature: true,
-  });
-  if (!event || event.message.publicSignKey === credentials.publicSignKey) {
-    res.writeHead(200).end("ok");
-    return;
-  }
-  const { conversationId, message, conversationKey } = event;
-
-  if (message.type === "text") {
-    await sendMessageWithKey({
-      conversationKey,
-      conversation: conversationId,
-      credentials,
-      message: { type: "text", text: `Echo: ${message.text}` },
+  try {
+    if (req.method !== "POST" || req.url !== "/webhook") {
+      res.writeHead(404).end("Not found");
+      return;
+    }
+    const body = await readJsonBody(req);
+    if (!(await verifyWebhookOrigin(body))) {
+      res.writeHead(401).end("Invalid webhook signature");
+      return;
+    }
+    const event = await handleWebhookUpdate(body, credentials, {
+      requireServerSignature: true,
     });
+    if (!event || event.message.publicSignKey === credentials.publicSignKey) {
+      res.writeHead(200).end("ok");
+      return;
+    }
+    const { conversationId, message, conversationKey } = event;
+
+    if (message.type === "text") {
+      await sendMessageWithKey({
+        conversationKey,
+        conversation: conversationId,
+        credentials,
+        message: { type: "text", text: `Echo: ${message.text}` },
+      });
+    }
+    res.writeHead(200).end("ok");
+  } catch (err) {
+    const statusCode = err instanceof Error && "statusCode" in err &&
+        typeof err.statusCode === "number"
+      ? err.statusCode
+      : 500;
+    const message = statusCode === 413
+      ? "Payload too large"
+      : statusCode === 400
+      ? "Invalid JSON"
+      : "Internal server error";
+    if (!res.headersSent && !res.writableEnded) {
+      res.writeHead(
+        statusCode,
+        statusCode === 413 ? { Connection: "close" } : undefined,
+      ).end(message, () => {
+        if (statusCode === 413) req.destroy();
+      });
+    } else if (statusCode === 413) {
+      req.destroy();
+    }
   }
-  res.writeHead(200).end("ok");
 }).listen(Number(process.env.PORT ?? 8787));
 ```
 
