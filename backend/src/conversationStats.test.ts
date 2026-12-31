@@ -240,6 +240,19 @@ Deno.test("webhookless Prompt2Bot bridge humans count as people while real webho
     { id: "tg-2", name: "  TG-11223  ", kind: "agent", webhook: "   " },
     { id: "anon-1", name: "anonymous", kind: "agent", webhook: null },
     { id: "anon-2", name: "  Anonymous ", kind: "agent", webhook: null },
+    {
+      id: "email-1",
+      name: "visitor@example.com",
+      kind: "agent",
+      webhook: null,
+    },
+    {
+      id: "email-2",
+      name: "  Support.User+1@Example.ORG  ",
+      kind: "agent",
+      webhook: "",
+    },
+    { id: "email-3", name: "person_1@mail.example.co.uk", kind: "agent" },
   ];
   bridgeHumans.forEach((participant) => {
     assertEquals(isBridgeHumanIdentity(participant), true);
@@ -253,6 +266,10 @@ Deno.test("webhookless Prompt2Bot bridge humans count as people while real webho
     { id: "helper-1", name: "HelperAgent", kind: "agent", webhook: "" },
     { id: "anon-bot", name: "anonymous-bot", kind: "agent", webhook: null },
     { id: "wallet-bot", name: "wallet-helper", kind: "agent", webhook: null },
+    { id: "research-bot", name: "Research Bot", kind: "agent", webhook: null },
+    { id: "handle-bot", name: "@handle", kind: "agent", webhook: null },
+    { id: "version-bot", name: "helper@1.0", kind: "agent", webhook: null },
+    { id: "local-bot", name: "bot@localhost", kind: "agent", webhook: null },
     {
       id: "wa-with-hook",
       name: "wa-12345",
@@ -264,6 +281,12 @@ Deno.test("webhookless Prompt2Bot bridge humans count as people while real webho
       name: "anonymous",
       kind: "agent",
       webhook: "https://api.aliceandbot.com/relay/webhook/tok-anon",
+    },
+    {
+      id: "email-with-hook",
+      name: "agent@example.com",
+      kind: "agent",
+      webhook: "https://myagent.example.com/hook",
     },
   ];
   realWebhooklessAgents.forEach((participant) => {
@@ -361,6 +384,102 @@ Deno.test("multi-person rooms exclude webhookless bridge humans from agents whil
     independentAgents: 3,
     independentMultiPersonAgents: 1,
     independentAgentPeople: 4,
+  });
+});
+
+Deno.test("webhookless email-bridge humans count as people in 1:1 and multi-participant rooms without leaking into independentAgents", () => {
+  const prompt2BotCounts = countConversations([
+    {
+      participants: [
+        {
+          id: "email-1",
+          name: "visitor@example.com",
+          kind: "agent",
+          webhook: null,
+        },
+        {
+          id: "p2b-bot",
+          name: "PromptBot",
+          kind: "agent",
+          webhook: "https://api.prompt2bot.com/webhook/bot-1",
+        },
+      ],
+    },
+    {
+      participants: [
+        {
+          id: "email-2",
+          name: "support.user+1@example.org",
+          kind: "agent",
+          webhook: null,
+        },
+        { id: "wa-1", name: "wa-12345", kind: "agent", webhook: null },
+        {
+          id: "p2b-bot",
+          name: "PromptBot",
+          kind: "agent",
+          webhook: "https://api.prompt2bot.com/webhook/bot-1",
+        },
+      ],
+    },
+  ]);
+  assertEquals(prompt2BotCounts, {
+    conversations: 2,
+    conversationsWithAgent: 2,
+    people: 3,
+    agents: 1,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 1,
+    independentAgents: 0,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 0,
+  });
+
+  const mixedCounts = countConversations([
+    {
+      participants: [
+        {
+          id: "research-bot",
+          name: "Research Bot",
+          kind: "agent",
+          webhook: null,
+        },
+        {
+          id: "email-1",
+          name: "visitor@example.com",
+          kind: "agent",
+          webhook: null,
+        },
+        {
+          id: "email-2",
+          name: "support.user+1@example.org",
+          kind: "agent",
+          webhook: null,
+        },
+      ],
+    },
+    {
+      participants: [
+        {
+          id: "email-hook-bot",
+          name: "agent@example.com",
+          kind: "agent",
+          webhook: "https://myagent.example.com/hook",
+        },
+        { id: "alice", name: "Alice", kind: "person" },
+      ],
+    },
+  ]);
+  assertEquals(mixedCounts, {
+    conversations: 2,
+    conversationsWithAgent: 2,
+    people: 3,
+    agents: 2,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 1,
+    independentAgents: 2,
+    independentMultiPersonAgents: 1,
+    independentAgentPeople: 3,
   });
 });
 
