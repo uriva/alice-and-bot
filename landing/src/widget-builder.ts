@@ -1,7 +1,11 @@
 import { map } from "@uri/gamla";
 import { html, render, type TemplateResult } from "lit";
 import { copyToClipboard } from "../../lit/components/utils.ts";
-import { subscribeDarkMode } from "../../lit/core/dark-mode.ts";
+import {
+  setDarkModeOverride,
+  subscribeDarkMode,
+} from "../../lit/core/dark-mode.ts";
+import type { WidgetColorScheme } from "../../widget/src/widget.ts";
 import { useClearViewportStyles } from "./clear-viewport-styles.ts";
 import { buttonClass } from "./components.ts";
 import { siteFooter } from "./footer.ts";
@@ -30,11 +34,22 @@ export type WidgetBuilderConfig = {
   defaultName: string;
   startOpen: boolean;
   accentId: WidgetAccentId;
+  title?: string;
   initialMessage?: string;
   suggestedMessages?: string;
 };
 
+export type WidgetThemeMode = "light" | "dark";
+
+export type ParsedWidgetQuery = {
+  hasLiveKey: boolean;
+  keys: string[];
+  config: WidgetBuilderConfig;
+  themeMode?: WidgetThemeMode;
+};
+
 type CodeTabId = "embed" | "bot" | "openclaw";
+type CopyTargetId = CodeTabId | "demo-link";
 
 const codeTabOrder: readonly CodeTabId[] = ["embed", "bot", "openclaw"];
 
@@ -110,6 +125,136 @@ export const defaultWidgetConfig: WidgetBuilderConfig = {
 const accentPresetById = (id: WidgetAccentId): WidgetAccentPreset =>
   widgetAccentPresets.find((preset) => preset.id === id) ??
     widgetAccentPresets[0];
+
+const isWidgetAccentId = (value: string): value is WidgetAccentId =>
+  widgetAccentPresets.some((preset) => preset.id === value);
+
+const maxLiveParticipantKeys = 10;
+const publicSignKeyPattern = /^[A-Za-z0-9+/=_-]{12,1024}$/;
+
+export const isValidPublicSignKey = (key: string): boolean =>
+  publicSignKeyPattern.test(key.trim());
+
+export const parseValidPublicSignKeys = (raw: string): string[] =>
+  parseParticipantKeys(raw)
+    .filter(isValidPublicSignKey)
+    .slice(0, maxLiveParticipantKeys);
+
+const stripControlChars = (value: string): string =>
+  Array.from(value)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    })
+    .join("");
+
+const sanitizeQueryText = (raw: string | null, maxLen: number): string =>
+  stripControlChars(raw ?? "").trim().slice(0, maxLen);
+
+const safeDecodeUriComponent = (raw: string): string => {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+};
+
+const extractRawQueryValues = (search: string, paramName: string): string[] => {
+  const query = search.startsWith("?") ? search.slice(1) : search;
+  if (!query) return [];
+  return query
+    .split("&")
+    .filter(Boolean)
+    .flatMap((pair) => {
+      const eqIdx = pair.indexOf("=");
+      if (eqIdx === -1) return [];
+      const key = safeDecodeUriComponent(pair.slice(0, eqIdx));
+      if (key !== paramName) return [];
+      return [safeDecodeUriComponent(pair.slice(eqIdx + 1))];
+    });
+};
+
+export const parseWidgetQueryParams = (search: string): ParsedWidgetQuery => {
+  const params = new URLSearchParams(search);
+  const rawKeys = extractRawQueryValues(search, "key").join(",");
+  const keys = parseValidPublicSignKeys(rawKeys);
+  const rawTheme = sanitizeQueryText(params.get("theme"), 20).toLowerCase();
+  const accentId: WidgetAccentId = isWidgetAccentId(rawTheme)
+    ? rawTheme
+    : defaultWidgetConfig.accentId;
+  const themeMode: WidgetThemeMode | undefined =
+    rawTheme === "light" || rawTheme === "dark" ? rawTheme : undefined;
+  const title = sanitizeQueryText(params.get("title"), 60);
+  const buttonText = params.has("button")
+    ? sanitizeQueryText(params.get("button"), 40)
+    : defaultWidgetConfig.buttonText;
+  const parsedName = sanitizeQueryText(params.get("name"), 40);
+  const defaultName = parsedName || defaultWidgetConfig.defaultName;
+
+  return {
+    hasLiveKey: keys.length > 0,
+    keys,
+    themeMode,
+    config: {
+      ...defaultWidgetConfig,
+      publicSignKey: keys.join(", "),
+      buttonText,
+      defaultName,
+      accentId,
+      ...(title ? { title } : {}),
+    },
+  };
+};
+
+export const buildWidgetDemoLink = (
+  config: WidgetBuilderConfig,
+  origin = "https://aliceandbot.com",
+  themeMode?: WidgetThemeMode,
+): string | null => {
+  const keys = parseValidPublicSignKeys(config.publicSignKey);
+  if (keys.length === 0) return null;
+  const url = new URL("/widget", origin);
+  url.searchParams.set("key", keys.join(","));
+  const buttonText = sanitizeQueryText(config.buttonText, 40);
+  if (buttonText !== defaultWidgetConfig.buttonText) {
+    url.searchParams.set("button", buttonText);
+  }
+  const defaultName = sanitizeQueryText(config.defaultName, 40);
+  if (defaultName && defaultName !== defaultWidgetConfig.defaultName) {
+    url.searchParams.set("name", defaultName);
+  }
+  if (config.accentId !== defaultWidgetConfig.accentId) {
+    url.searchParams.set("theme", config.accentId);
+  } else if (themeMode) {
+    url.searchParams.set("theme", themeMode);
+  }
+  const title = sanitizeQueryText(config.title ?? null, 60);
+  if (title) {
+    url.searchParams.set("title", title);
+  }
+  return url.toString();
+};
+
+export const buildLiveWidgetColorScheme = (
+  accentId: WidgetAccentId,
+  themeMode?: WidgetThemeMode,
+): WidgetColorScheme | undefined => {
+  const preset = accentPresetById(accentId);
+  if (preset.id === "slate" && !themeMode) return undefined;
+  const light = {
+    primary: preset.lightPrimary,
+    startButton: preset.lightPrimary,
+    startButtonText: preset.lightButtonText,
+  };
+  const dark = {
+    primary: preset.darkPrimary,
+    startButton: preset.darkPrimary,
+    startButtonText: preset.darkButtonText,
+  };
+  if (themeMode === "light") return { light };
+  if (themeMode === "dark") return { dark };
+  return { light, dark };
+};
 
 const escapeForSingleQuotedAttr = (value: string) =>
   JSON.stringify(value).replaceAll("'", "\\u0027");
@@ -209,6 +354,7 @@ export const buildNodeAgentSnippet = (): string =>
     "",
     'console.log("Paste this publicSignKey into your widget snippet:");',
     "console.log(credentials.publicSignKey);",
+    "console.log(`Test live right now: https://aliceandbot.com/widget?key=${encodeURIComponent(credentials.publicSignKey)}`);",
     "",
     "// Keep incoming conversations enabled (default) so new visitors can open chats.",
     "await listen({",
@@ -285,22 +431,62 @@ const codeBodyClass =
 const builderMountId = "widget-builder-mount";
 const setupSectionId = "widget-setup";
 
+type LiveWidgetHandle = {
+  element: HTMLDivElement;
+  destroy: () => void;
+};
+
 const builderState: {
   config: WidgetBuilderConfig;
+  themeMode: WidgetThemeMode | undefined;
   previewOpen: boolean;
   activeTab: CodeTabId;
-  copiedTarget: CodeTabId | null;
+  copiedTarget: CopyTargetId | null;
   copyTimer: ReturnType<typeof setTimeout> | null;
   unsubscribeDarkMode: (() => void) | null;
   mountEl: HTMLElement | null;
+  liveWidgetActive: boolean;
+  liveWidgetLoading: boolean;
+  liveWidgetHandle: LiveWidgetHandle | null;
+  liveWidgetSignature: string;
+  liveWidgetToken: number;
 } = {
   config: { ...defaultWidgetConfig },
+  themeMode: undefined,
   previewOpen: true,
   activeTab: "embed",
   copiedTarget: null,
   copyTimer: null,
   unsubscribeDarkMode: null,
   mountEl: null,
+  liveWidgetActive: false,
+  liveWidgetLoading: false,
+  liveWidgetHandle: null,
+  liveWidgetSignature: "",
+  liveWidgetToken: 0,
+};
+
+const liveWidgetConfigSignature = (
+  config: WidgetBuilderConfig,
+  themeMode?: WidgetThemeMode,
+): string =>
+  JSON.stringify({
+    keys: parseValidPublicSignKeys(config.publicSignKey),
+    buttonText: config.buttonText.trim(),
+    defaultName: config.defaultName.trim() || "Visitor",
+    startOpen: config.startOpen,
+    accentId: config.accentId,
+    themeMode: themeMode ?? null,
+    initialMessage: config.initialMessage?.trim() ?? "",
+    suggestedMessages: parseSuggestedMessages(config.suggestedMessages),
+  });
+
+const restoreHostDarkMode = () => {
+  if (typeof localStorage === "undefined") return;
+  const stored = localStorage.getItem("theme");
+  setDarkModeOverride(
+    stored === "dark" ? "dark" : stored === "light" ? "light" : null,
+  );
 };
 
 const rerenderBuilder = () => {
@@ -309,7 +495,90 @@ const rerenderBuilder = () => {
   }
 };
 
+const unmountLiveWidget = () => {
+  builderState.liveWidgetToken += 1;
+  if (builderState.liveWidgetHandle) {
+    builderState.liveWidgetHandle.destroy();
+    builderState.liveWidgetHandle.element.remove();
+    builderState.liveWidgetHandle = null;
+    restoreHostDarkMode();
+  }
+  builderState.liveWidgetActive = false;
+  builderState.liveWidgetLoading = false;
+  builderState.liveWidgetSignature = "";
+};
+
+const mountLiveWidget = (autoOpenOnDesktop: boolean) => {
+  const keys = parseValidPublicSignKeys(builderState.config.publicSignKey);
+  if (keys.length === 0) {
+    unmountLiveWidget();
+    rerenderBuilder();
+    return;
+  }
+  const signature = liveWidgetConfigSignature(
+    builderState.config,
+    builderState.themeMode,
+  );
+  unmountLiveWidget();
+  builderState.liveWidgetActive = true;
+  builderState.liveWidgetLoading = true;
+  const token = builderState.liveWidgetToken;
+  rerenderBuilder();
+
+  import("../../widget/src/widget.ts")
+    .then(({ createWidget }) => {
+      if (token !== builderState.liveWidgetToken || !builderState.mountEl) {
+        return;
+      }
+      const isDesktop = typeof globalThis.matchMedia === "function"
+        ? globalThis.matchMedia("(min-width: 768px)").matches
+        : true;
+      const suggested = parseSuggestedMessages(
+        builderState.config.suggestedMessages,
+      );
+      const handle = createWidget({
+        participants: keys,
+        buttonText: builderState.config.buttonText.trim() || undefined,
+        defaultName: builderState.config.defaultName.trim() || "Visitor",
+        startOpen: builderState.config.startOpen ||
+          (autoOpenOnDesktop && isDesktop),
+        initialMessage: builderState.config.initialMessage?.trim() || undefined,
+        suggestedMessages: suggested.length > 0 ? suggested : undefined,
+        colorScheme: buildLiveWidgetColorScheme(
+          builderState.config.accentId,
+          builderState.themeMode,
+        ),
+      });
+      document.body.appendChild(handle.element);
+      restoreHostDarkMode();
+      builderState.liveWidgetHandle = handle;
+      builderState.liveWidgetLoading = false;
+      builderState.liveWidgetSignature = signature;
+      rerenderBuilder();
+    })
+    .catch(() => {
+      if (token !== builderState.liveWidgetToken) return;
+      builderState.liveWidgetActive = false;
+      builderState.liveWidgetLoading = false;
+      rerenderBuilder();
+    });
+};
+
+const onToggleLiveWidget = () => {
+  if (builderState.liveWidgetActive) {
+    unmountLiveWidget();
+    rerenderBuilder();
+    return;
+  }
+  mountLiveWidget(true);
+};
+
+const onApplyLiveWidgetChanges = () => {
+  mountLiveWidget(true);
+};
+
 const cleanupBuilder = () => {
+  unmountLiveWidget();
   if (builderState.copyTimer !== null) {
     clearTimeout(builderState.copyTimer);
     builderState.copyTimer = null;
@@ -330,6 +599,12 @@ const onPublicKeyInput = (event: Event) => {
     ...builderState.config,
     publicSignKey: event.currentTarget.value,
   };
+  if (
+    builderState.liveWidgetActive &&
+    parseValidPublicSignKeys(builderState.config.publicSignKey).length === 0
+  ) {
+    unmountLiveWidget();
+  }
   rerenderBuilder();
 };
 
@@ -422,7 +697,9 @@ const onJumpToSetup = () => {
 };
 
 const onResetDefaults = () => {
+  unmountLiveWidget();
   builderState.config = { ...defaultWidgetConfig };
+  builderState.themeMode = undefined;
   builderState.previewOpen = true;
   rerenderBuilder();
 };
@@ -433,9 +710,19 @@ const snippetForTab = (tab: CodeTabId): string => {
   return buildOpenClawSnippet(builderState.config.buttonText);
 };
 
-const onCopySnippet = (target: CodeTabId) => async () => {
-  const ok = await copyToClipboard(snippetForTab(target));
-  if (!ok) return;
+const currentDemoLink = (): string | null => {
+  const origin = typeof globalThis.location !== "undefined" &&
+      globalThis.location.origin
+    ? globalThis.location.origin
+    : "https://aliceandbot.com";
+  return buildWidgetDemoLink(
+    builderState.config,
+    origin,
+    builderState.themeMode,
+  );
+};
+
+const setCopiedFeedback = (target: CopyTargetId) => {
   if (builderState.copyTimer !== null) {
     clearTimeout(builderState.copyTimer);
   }
@@ -446,6 +733,20 @@ const onCopySnippet = (target: CodeTabId) => async () => {
     builderState.copyTimer = null;
     rerenderBuilder();
   }, 2000);
+};
+
+const onCopySnippet = (target: CodeTabId) => async () => {
+  const ok = await copyToClipboard(snippetForTab(target));
+  if (!ok) return;
+  setCopiedFeedback(target);
+};
+
+const onCopyDemoLink = async () => {
+  const link = currentDemoLink();
+  if (!link) return;
+  const ok = await copyToClipboard(link);
+  if (!ok) return;
+  setCopiedFeedback("demo-link");
 };
 
 const isDarkDocument = () =>
@@ -701,6 +1002,68 @@ const renderPreviewBody = ({
   `;
 };
 
+const renderLiveTestbedBar = (validKeyCount: number) => {
+  if (validKeyCount === 0) return html``;
+  const {
+    liveWidgetActive,
+    liveWidgetLoading,
+    liveWidgetSignature,
+    config,
+    themeMode,
+  } = builderState;
+  const hasUnsyncedChanges = liveWidgetActive &&
+    !liveWidgetLoading &&
+    liveWidgetSignature !== liveWidgetConfigSignature(config, themeMode);
+  const statusText = liveWidgetLoading
+    ? "Connecting live encrypted widget..."
+    : liveWidgetActive
+    ? "Live widget active — try messaging your agent in the bottom-right corner"
+    : `Live test ready (${validKeyCount} ${
+      validKeyCount === 1 ? "agent key" : "agent keys"
+    })`;
+
+  return html`
+    <div
+      data-testid="widget-live-banner"
+      class="px-4 py-2.5 bg-[#39587f]/10 dark:bg-[#39587f]/22 border-b border-[#d9d4c8] dark:border-[#2c2b26] flex flex-wrap items-center justify-between gap-2 text-xs"
+    >
+      <div
+        class="flex items-center gap-2 min-w-0 text-[#181715] dark:text-[#f3f1ea]">
+        <span
+          aria-hidden="true"
+          class="w-2 h-2 rounded-full shrink-0 ${liveWidgetActive
+            ? "bg-[#39587f] dark:bg-[#7da2cf] anim-pulse-dot"
+            : "bg-[#66625b] dark:bg-[#9c968c]"}"
+        ></span>
+        <span class="font-medium leading-snug">${statusText}</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        ${hasUnsyncedChanges
+          ? html`
+            <button
+              type="button"
+              @click="${onApplyLiveWidgetChanges}"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#39587f]/40 dark:border-[#7da2cf]/40 text-[#2d4a6e] dark:text-[#93c5fd] hover:bg-[#39587f]/10 dark:hover:bg-[#7da2cf]/15 transition-colors cursor-pointer"
+            >
+              Reload live
+            </button>
+          `
+          : html``}
+        <button
+          type="button"
+          data-testid="toggle-live-widget"
+          @click="${onToggleLiveWidget}"
+          class="px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${liveWidgetActive
+            ? "border border-[#d6d2c7] dark:border-[#34322d] bg-white dark:bg-[#171614] text-[#181715] dark:text-[#f3f1ea] hover:bg-[#f2efe8] dark:hover:bg-[#22211d]"
+            : "bg-[#39587f] dark:bg-[#2f445f] text-white hover:opacity-95"}"
+        >
+          ${liveWidgetActive ? "Hide live widget" : "Launch live widget"}
+        </button>
+      </div>
+    </div>
+  `;
+};
+
 const livePreviewMockup = () => {
   const { config, previewOpen } = builderState;
   const preset = accentPresetById(config.accentId);
@@ -708,11 +1071,13 @@ const livePreviewMockup = () => {
   const visitorName = config.defaultName.trim() || "Visitor";
   const launcherLabel = config.buttonText.trim();
   const parsedParticipants = parseParticipantKeys(config.publicSignKey);
+  const validLiveKeys = parseValidPublicSignKeys(config.publicSignKey);
   const initialMessage = config.initialMessage?.trim() ?? "";
   const suggestedMessages = parseSuggestedMessages(config.suggestedMessages);
-  const previewTitle = parsedParticipants.length > 1
-    ? `Agent Room (${parsedParticipants.length})`
-    : "Support Agent";
+  const previewTitle = config.title?.trim() ||
+    (parsedParticipants.length > 1
+      ? `Agent Room (${parsedParticipants.length})`
+      : "Support Agent");
 
   return html`
     <div
@@ -734,7 +1099,9 @@ const livePreviewMockup = () => {
           ></span>
           <span
             class="ml-2 text-xs font-mono text-[#5c5852] dark:text-[#9c968c] truncate"
-          >yoursite.com</span>
+          >${validLiveKeys.length > 0
+            ? "aliceandbot.com/widget?key=..."
+            : "yoursite.com"}</span>
         </div>
         <div class="flex items-center gap-3 shrink-0">
           <div
@@ -753,6 +1120,8 @@ const livePreviewMockup = () => {
           </button>
         </div>
       </div>
+
+      ${renderLiveTestbedBar(validLiveKeys.length)}
 
       <div
         class="relative min-h-[285px] p-4 sm:p-5 bg-[#f6f4ee] dark:bg-[#0e0e0d] flex flex-col justify-between"
@@ -1241,15 +1610,36 @@ const tabbedCodePanel = () => {
           </button>
         </div>
 
-        <button
-          type="button"
-          data-testid="${copyMeta.testId}"
-          data-track-cta="${copyMeta.cta}"
-          @click="${onCopySnippet(activeTab)}"
-          class="${buttonClass("default", "sm", "shrink-0")}"
-        >
-          ${copied ? "Copied!" : copyMeta.label}
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="copy-demo-link"
+            data-track-cta="cta_widget_copy_demo_link"
+            ?disabled="${currentDemoLink() === null}"
+            title="${currentDemoLink() === null
+              ? "Paste an agent public key to create a shareable live demo link"
+              : "Copy a hosted live widget demo URL for this agent"}"
+            @click="${onCopyDemoLink}"
+            class="${buttonClass(
+              "outline",
+              "sm",
+              "shrink-0 disabled:opacity-45 disabled:cursor-not-allowed",
+            )}"
+          >
+            ${builderState.copiedTarget === "demo-link"
+              ? "Link copied!"
+              : "Copy live demo link"}
+          </button>
+          <button
+            type="button"
+            data-testid="${copyMeta.testId}"
+            data-track-cta="${copyMeta.cta}"
+            @click="${onCopySnippet(activeTab)}"
+            class="${buttonClass("default", "sm", "shrink-0")}"
+          >
+            ${copied ? "Copied!" : copyMeta.label}
+          </button>
+        </div>
       </div>
 
       ${renderCodeTabPanel(activeTab)}
@@ -1338,7 +1728,19 @@ const widgetBuilderTemplate = (): TemplateResult =>
 const mountWidgetBuilder = () => {
   cleanupBuilder();
   builderState.mountEl = document.getElementById(builderMountId);
-  rerenderBuilder();
+  const parsed = parseWidgetQueryParams(
+    typeof globalThis.location !== "undefined"
+      ? globalThis.location.search
+      : "",
+  );
+  if (parsed.hasLiveKey) {
+    builderState.config = parsed.config;
+    builderState.themeMode = parsed.themeMode;
+    rerenderBuilder();
+    mountLiveWidget(true);
+  } else {
+    rerenderBuilder();
+  }
   builderState.unsubscribeDarkMode = subscribeDarkMode(() => {
     rerenderBuilder();
   });

@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { chunkText } from "../src/chunk.js";
 import { createLruMap } from "../src/lru.js";
-import { buildEmbedInfo, buildEmbedSnippet } from "../src/snippet.js";
+import {
+  buildEmbedInfo,
+  buildEmbedSnippet,
+  buildWidgetDemoUrl,
+} from "../src/snippet.js";
 
 describe("snippet generation", () => {
-  it("delegates to alice-and-bot embedScript and chatWithMeLink", async () => {
+  it("delegates to alice-and-bot embedScript and chatWithMeLink and builds a shareable widget demo URL", async () => {
     const embedScript = vi.fn(
       ({ participants, buttonText }) =>
         `\n<script>load(${JSON.stringify({ participants, buttonText })})</script>\n`,
@@ -24,6 +28,16 @@ describe("snippet generation", () => {
       '<script>load({"participants":["syn_pk_123456789"],"buttonText":"Ask AI"})</script>',
     );
 
+    expect(buildWidgetDemoUrl({ publicSignKey: "syn_pk_123+456==" })).toBe(
+      "https://aliceandbot.com/widget?key=syn_pk_123%2B456%3D%3D",
+    );
+    expect(
+      buildWidgetDemoUrl({
+        publicSignKey: "syn_pk_123456789",
+        buttonText: "Ask AI",
+      }),
+    ).toBe("https://aliceandbot.com/widget?key=syn_pk_123456789&button=Ask+AI");
+
     const info = await buildEmbedInfo({
       publicSignKey: "syn_pk_123456789",
       buttonText: "Ask AI",
@@ -31,6 +45,9 @@ describe("snippet generation", () => {
     });
     expect(info.chatUrl).toBe("https://aliceandbot.com/chat?chatWith=syn_pk_1");
     expect(info.embedSnippet).toBe(snippet);
+    expect(info.widgetDemoUrl).toBe(
+      "https://aliceandbot.com/widget?key=syn_pk_123456789&button=Ask+AI",
+    );
   });
 });
 

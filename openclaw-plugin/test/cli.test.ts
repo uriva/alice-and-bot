@@ -132,6 +132,9 @@ describe("CLI snippet command", () => {
     const textOutput = lines.join("\n");
     expect(textOutput).toContain("syn_cli_pub_001");
     expect(textOutput).toContain("https://aliceandbot.com/chat?chatWith=syn_cli_");
+    expect(textOutput).toContain(
+      "https://aliceandbot.com/widget?key=syn_cli_pub_001&button=Chat+now",
+    );
     expect(textOutput).toContain('data-btn="Chat now"');
     expect(textOutput).not.toContain("SECRET");
 
@@ -150,6 +153,8 @@ describe("CLI snippet command", () => {
       alias: "cli_bot",
       buttonText: "Custom Button",
       chatUrl: "https://aliceandbot.com/chat?chatWith=syn_cli_",
+      widgetDemoUrl:
+        "https://aliceandbot.com/widget?key=syn_cli_pub_001&button=Custom+Button",
     });
     expect(JSON.stringify(parsed)).not.toContain("SECRET");
   });

@@ -25,7 +25,7 @@ const getPref = () => {
 
 export const setDarkModeOverride = (mode: DarkModeOverride): void => {
   override = mode;
-  listeners.forEach((l) => l(mode === "dark"));
+  listeners.forEach((l) => l(getPref()));
 };
 
 export const subscribeDarkMode = (

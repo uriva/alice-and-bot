@@ -42,6 +42,9 @@ const resolveSenderName = async (publicSignKey) => {
   return label;
 };
 
+const buildWidgetDemoUrl = (publicSignKey) =>
+  `https://aliceandbot.com/widget?key=${encodeURIComponent(publicSignKey)}`;
+
 const buildWidgetSnippet = (publicSignKey) => {
   const params = JSON.stringify({
     participants: [publicSignKey],
@@ -81,8 +84,13 @@ process.on("SIGTERM", shutdown);
 console.log(`Persistent widget agent credentials: ${credentialsPath}`);
 console.log(`Agent publicSignKey: ${credentials.publicSignKey}`);
 console.log(
-  `\nPaste this snippet into any HTML page (see https://aliceandbot.com/widget):\n\n${
+  `\nPaste this snippet into any HTML page:\n\n${
     buildWidgetSnippet(credentials.publicSignKey)
+  }\n`,
+);
+console.log(
+  `Test live now or share with teammates (no HTML file needed):\n${
+    buildWidgetDemoUrl(credentials.publicSignKey)
   }\n`,
 );
 console.log("Listening for encrypted website visitor messages...");

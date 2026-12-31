@@ -81,7 +81,7 @@ const navLinks: NavLink[] = [
   { href: manifestoPath, label: "Manifesto" },
 ];
 
-const mobileQuickLinks = navLinks.slice(0, 2);
+const mobileQuickLinks = navLinks.slice(0, 3);
 
 const navLinkClass = (isActive: boolean, compact = false) =>
   `${

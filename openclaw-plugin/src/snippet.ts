@@ -16,6 +16,23 @@ export type EmbedInfo = {
   buttonText: string;
   embedSnippet: string;
   chatUrl: string;
+  widgetDemoUrl: string;
+};
+
+export const buildWidgetDemoUrl = ({
+  publicSignKey,
+  buttonText,
+}: {
+  publicSignKey: string;
+  buttonText?: string;
+}): string => {
+  const url = new URL("https://aliceandbot.com/widget");
+  url.searchParams.set("key", publicSignKey);
+  const trimmed = buttonText?.trim();
+  if (trimmed && trimmed !== DEFAULT_BUTTON_TEXT) {
+    url.searchParams.set("button", trimmed);
+  }
+  return url.toString();
 };
 
 export const buildEmbedSnippet = ({
@@ -59,5 +76,9 @@ export const buildEmbedInfo = async ({
     buttonText: resolvedButtonText,
     embedSnippet,
     chatUrl,
+    widgetDemoUrl: buildWidgetDemoUrl({
+      publicSignKey,
+      buttonText: resolvedButtonText,
+    }),
   };
 };

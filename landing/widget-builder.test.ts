@@ -5,14 +5,19 @@ import {
   widgetFaqs as routeWidgetFaqs,
 } from "./src/route-meta.ts";
 import {
+  buildLiveWidgetColorScheme,
   buildNodeAgentSnippet,
   buildOpenClawSnippet,
+  buildWidgetDemoLink,
   buildWidgetEmbedSnippet,
   defaultWidgetConfig,
+  isValidPublicSignKey,
   openClawClawHubUrl,
   openClawPluginSourceUrl,
   parseParticipantKeys,
   parseSuggestedMessages,
+  parseValidPublicSignKeys,
+  parseWidgetQueryParams,
   widgetAccentPresets,
   widgetFaqs,
   widgetScriptUrl,
@@ -408,4 +413,134 @@ Deno.test("widget builder page, docs, navigation, and metadata meet SEO, palette
     "openclaw alice-and-bot snippet --init",
   );
   assertStringIncludes(meta.summaryHtml ?? "", openClawClawHubUrl);
+
+  assertStringIncludes(widgetBuilderTs, 'data-testid="copy-demo-link"');
+  assertStringIncludes(widgetBuilderTs, "cta_widget_copy_demo_link");
+  assertStringIncludes(widgetBuilderTs, 'data-testid="toggle-live-widget"');
+  assertStringIncludes(widgetBuilderTs, "../../widget/src/widget.ts");
+
+  const exampleBot = await Deno.readTextFile(
+    new URL("../example/website-widget-bot.mjs", import.meta.url),
+  );
+  assertStringIncludes(exampleBot, "https://aliceandbot.com/widget?key=");
+});
+
+Deno.test("parseWidgetQueryParams and buildWidgetDemoLink safely handle single/multi keys, base64 +, optional params, and sanitization", () => {
+  const spkiKeyA = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A+test/key==";
+  const spkiKeyB = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8B_second-key";
+
+  assertEquals(isValidPublicSignKey(spkiKeyA), true);
+  assertEquals(isValidPublicSignKey(spkiKeyB), true);
+  assertEquals(isValidPublicSignKey("<your-agent-publicSignKey>"), false);
+  assertEquals(
+    isValidPublicSignKey("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA..."),
+    false,
+  );
+  assertEquals(isValidPublicSignKey("short"), false);
+  assertEquals(isValidPublicSignKey("<script>alert(1)</script>"), false);
+
+  assertEquals(parseValidPublicSignKeys(""), []);
+  assertEquals(
+    parseValidPublicSignKeys(
+      `${spkiKeyA}, <bad>, ${spkiKeyB}\n${spkiKeyA}`,
+    ),
+    [spkiKeyA, spkiKeyB],
+  );
+
+  // Empty / missing key returns no live activation
+  const emptyParsed = parseWidgetQueryParams("");
+  assertEquals(emptyParsed.hasLiveKey, false);
+  assertEquals(emptyParsed.keys, []);
+
+  // Encoded + unencoded base64 + signs and multi-owner keys
+  const parsedMulti = parseWidgetQueryParams(
+    `?key=${
+      encodeURIComponent(spkiKeyA)
+    },${spkiKeyB}&title=Support%20Room&theme=terracotta&button=Ask%20AI&name=Alice`,
+  );
+  assertEquals(parsedMulti.hasLiveKey, true);
+  assertEquals(parsedMulti.keys, [spkiKeyA, spkiKeyB]);
+  assertEquals(parsedMulti.config.publicSignKey, `${spkiKeyA}, ${spkiKeyB}`);
+  assertEquals(parsedMulti.config.title, "Support Room");
+  assertEquals(parsedMulti.config.accentId, "terracotta");
+  assertEquals(parsedMulti.config.buttonText, "Ask AI");
+  assertEquals(parsedMulti.config.defaultName, "Alice");
+  assertEquals(parsedMulti.themeMode, undefined);
+
+  // Unencoded + in ?key= is preserved (not mangled into space)
+  const parsedUnencodedPlus = parseWidgetQueryParams(`?key=${spkiKeyA}`);
+  assertEquals(parsedUnencodedPlus.hasLiveKey, true);
+  assertEquals(parsedUnencodedPlus.keys, [spkiKeyA]);
+
+  // theme=dark and theme=light set themeMode safely; invalid themes ignored
+  const parsedDark = parseWidgetQueryParams(
+    `?key=${encodeURIComponent(spkiKeyA)}&theme=dark`,
+  );
+  assertEquals(parsedDark.themeMode, "dark");
+  assertEquals(parsedDark.config.accentId, "slate");
+
+  const parsedInvalid = parseWidgetQueryParams(
+    `?key=<script>alert(1)</script>&theme=neon&title=${
+      "x".repeat(120)
+    }&button=Hi\u0007There`,
+  );
+  assertEquals(parsedInvalid.hasLiveKey, false);
+  assertEquals(parsedInvalid.keys, []);
+  assertEquals(parsedInvalid.config.accentId, "slate");
+  assertEquals((parsedInvalid.config.title ?? "").length <= 60, true);
+  assertEquals(parsedInvalid.config.buttonText, "HiThere");
+
+  // Demo link builder returns null without a valid key
+  assertEquals(buildWidgetDemoLink(defaultWidgetConfig), null);
+  assertEquals(
+    buildWidgetDemoLink({
+      ...defaultWidgetConfig,
+      publicSignKey: "<your-agent-publicSignKey>",
+    }),
+    null,
+  );
+
+  // Default options produce minimal shareable URL
+  const minimalUrl = buildWidgetDemoLink({
+    ...defaultWidgetConfig,
+    publicSignKey: spkiKeyA,
+  });
+  assertEquals(
+    minimalUrl,
+    `https://aliceandbot.com/widget?key=${encodeURIComponent(spkiKeyA)}`,
+  );
+
+  // Custom options round-trip cleanly
+  const customConfig = {
+    ...defaultWidgetConfig,
+    publicSignKey: `${spkiKeyA}\n${spkiKeyB}`,
+    buttonText: "Ask Support",
+    defaultName: "Guest",
+    accentId: "plum" as const,
+    title: "Support Desk",
+  };
+  const customUrl = buildWidgetDemoLink(customConfig);
+  assertEquals(typeof customUrl, "string");
+  const roundTripped = parseWidgetQueryParams(new URL(customUrl!).search);
+  assertEquals(roundTripped.keys, [spkiKeyA, spkiKeyB]);
+  assertEquals(roundTripped.config.buttonText, "Ask Support");
+  assertEquals(roundTripped.config.defaultName, "Guest");
+  assertEquals(roundTripped.config.accentId, "plum");
+  assertEquals(roundTripped.config.title, "Support Desk");
+
+  // Color scheme helper maps accent + optional light/dark mode
+  assertEquals(buildLiveWidgetColorScheme("slate"), undefined);
+  assertEquals(
+    buildLiveWidgetColorScheme("terracotta")?.light?.primary,
+    "#9a5b38",
+  );
+  assertEquals(
+    buildLiveWidgetColorScheme("terracotta")?.dark?.primary,
+    "#b86f46",
+  );
+  assertEquals(buildLiveWidgetColorScheme("slate", "dark")?.light, undefined);
+  assertEquals(
+    typeof buildLiveWidgetColorScheme("slate", "dark")?.dark?.primary,
+    "string",
+  );
 });

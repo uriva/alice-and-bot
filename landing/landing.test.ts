@@ -141,14 +141,32 @@ Deno.test("home hero and header surface Docs and MCP above the fold without code
   assertStringIncludes(heroBody, 'href="${chatPath}"');
   assertStringIncludes(heroBody, 'href="${mcpGuidePath}"');
   assertStringIncludes(heroBody, 'href="${docsPath}"');
+  assertStringIncludes(heroBody, 'href="${widgetPath}"');
   assertStringIncludes(heroBody, 'href="${blogPath}"');
   assertStringIncludes(heroBody, 'href="${githubUrl}"');
   assertStringIncludes(heroBody, "Connect via MCP");
   assertStringIncludes(heroBody, "Docs & SDK");
+  assertStringIncludes(heroBody, "Website Widget");
+  assertStringIncludes(heroBody, 'data-track-cta="cta_widget"');
   assertStringIncludes(heroBody, "starterAgents.map(renderStarterPill)");
   assertFalse(landingTs.includes("<pre"));
   assertFalse(landingTs.includes("<code"));
   assertStringIncludes(landingTs, "siteFooter()");
+
+  const heroNavMatch = heroBody.match(/<nav[\s\S]*?<\/nav>/);
+  const heroNav = heroNavMatch?.[0] ?? "";
+  const widgetNavLinkMatch = heroNav.match(
+    /<a[\s\S]*?href="\$\{widgetPath\}"[\s\S]*?<\/a>/,
+  );
+  assertEquals(Boolean(widgetNavLinkMatch), true);
+  assertFalse((widgetNavLinkMatch?.[0] ?? "").includes("hidden sm:inline"));
+
+  const getStartedMatch = landingTs.match(
+    /const getStartedSection =[\s\S]*?\n {2}`;$/m,
+  );
+  const getStartedBody = getStartedMatch?.[0] ?? "";
+  assertStringIncludes(getStartedBody, 'href="${widgetPath}"');
+  assertStringIncludes(getStartedBody, 'data-track-cta="cta_widget"');
 
   const [guideTs, mcpGuideTs] = await Promise.all([
     Deno.readTextFile(new URL("./src/guide.ts", import.meta.url)),
