@@ -31,6 +31,7 @@ import { routeMetaByPath } from "./route-meta.ts";
 import {
   createMarketingAnalytics,
   extractCtaClickFromEvent,
+  filterPosthogEvent,
   isChatRoute,
 } from "./cta-tracking.ts";
 import "./app.css";
@@ -46,17 +47,29 @@ const initMarketingAnalytics = () => {
   if (isChatRoute(currentPathname())) return;
   import("posthog-js")
     .then(({ posthog }) => {
-      if (isChatRoute(currentPathname())) return;
+      if (isChatRoute(currentPathname()) && !analytics.hasPending()) return;
       posthog.init("phc_C5kWoUuyR7D4qa5Cgw5aQGQx5zkhu92EUpTJ69ES5yJL", {
         api_host: "https://us.posthog.com",
         autocapture: false,
         capture_pageview: "history_change",
         disable_session_recording: true,
         persistence: "memory",
-        before_send: (event) => isChatRoute(currentPathname()) ? null : event,
+        before_send: (event) =>
+          filterPosthogEvent(
+            event,
+            currentPathname(),
+            globalThis.location.origin,
+          ),
       });
-      analytics.attach((eventName, properties) => {
-        posthog.capture(eventName, properties);
+      analytics.attach((eventName, properties, originPath) => {
+        const sanitizedProps = originPath && isChatRoute(currentPathname())
+          ? {
+            ...properties,
+            $pathname: originPath,
+            $current_url: `${globalThis.location.origin}${originPath}`,
+          }
+          : properties;
+        posthog.capture(eventName, sanitizedProps);
       });
     })
     .catch(() => {});

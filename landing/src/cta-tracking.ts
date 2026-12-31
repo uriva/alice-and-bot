@@ -20,9 +20,19 @@ export type AnalyticsProps = Record<string, string>;
 type QueuedAnalyticsEvent = {
   eventName: string;
   properties?: AnalyticsProps;
+  originPath: string;
 };
 
-type AnalyticsSink = (eventName: string, properties?: AnalyticsProps) => void;
+type AnalyticsSink = (
+  eventName: string,
+  properties?: AnalyticsProps,
+  originPath?: string,
+) => void;
+
+export type PosthogEventLike = {
+  event?: string;
+  properties?: Record<string, unknown>;
+};
 
 type AnalyticsState = {
   pending: QueuedAnalyticsEvent[];
@@ -174,34 +184,62 @@ export const extractCtaClickFromEvent = (
   });
 };
 
+export const filterPosthogEvent = <T extends PosthogEventLike>(
+  event: T | null,
+  currentPathname: string,
+  origin: string,
+): T | null => {
+  if (!event) return null;
+  const cleanCurrent = sanitizePath(currentPathname);
+  if (!isChatRoute(cleanCurrent)) {
+    const eventPath = typeof event.properties?.$pathname === "string"
+      ? sanitizePath(event.properties.$pathname)
+      : null;
+    return eventPath && isChatRoute(eventPath) ? null : event;
+  }
+  if (event.event === "$pageview" || event.event === "$pageleave") {
+    return null;
+  }
+  const rawSource = typeof event.properties?.source_path === "string"
+    ? event.properties.source_path
+    : null;
+  if (!rawSource) return null;
+  const cleanSource = sanitizePath(rawSource);
+  if (isChatRoute(cleanSource)) return null;
+  return {
+    ...event,
+    properties: {
+      ...event.properties,
+      $pathname: cleanSource,
+      $current_url: `${origin}${cleanSource}`,
+    },
+  };
+};
+
 const captureMarketingEvent = (
   state: AnalyticsState,
   getPathname: () => string,
   maxQueueSize: number,
 ) =>
 (eventName: string, properties?: AnalyticsProps) => {
-  if (isChatRoute(getPathname())) return;
+  const pathname = getPathname();
+  if (isChatRoute(pathname)) return;
+  const originPath = sanitizePath(pathname);
   if (state.sink) {
-    state.sink(eventName, properties);
+    state.sink(eventName, properties, originPath);
     return;
   }
   if (state.pending.length < maxQueueSize) {
-    state.pending.push({ eventName, properties });
+    state.pending.push({ eventName, properties, originPath });
   }
 };
 
 const attachMarketingSink =
-  (state: AnalyticsState, getPathname: () => string) =>
-  (
-    sink: AnalyticsSink,
-  ) => {
-    if (isChatRoute(getPathname())) {
-      state.pending.length = 0;
-      return;
-    }
+  (state: AnalyticsState) => (sink: AnalyticsSink) => {
     state.sink = sink;
-    state.pending.splice(0).forEach(({ eventName, properties }) => {
-      sink(eventName, properties);
+    state.pending.splice(0).forEach(({ eventName, properties, originPath }) => {
+      if (isChatRoute(originPath)) return;
+      sink(eventName, properties, originPath);
     });
   };
 
@@ -212,6 +250,7 @@ export const createMarketingAnalytics = (
   const state: AnalyticsState = { pending: [], sink: null };
   return {
     capture: captureMarketingEvent(state, getPathname, maxQueueSize),
-    attach: attachMarketingSink(state, getPathname),
+    attach: attachMarketingSink(state),
+    hasPending: () => state.pending.length > 0,
   };
 };

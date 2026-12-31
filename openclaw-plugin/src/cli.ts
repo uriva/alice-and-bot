@@ -111,6 +111,7 @@ export const createRegisterAliceAndBotCli =
                     alias: account.alias ?? null,
                     buttonText: info.buttonText,
                     chatUrl: info.chatUrl,
+                    widgetDemoUrl: info.widgetDemoUrl,
                     embedSnippet: info.embedSnippet,
                     credentialsPath: account.credentialsPath,
                   },
@@ -128,6 +129,8 @@ export const createRegisterAliceAndBotCli =
             writeLine("");
             writeLine("Paste this snippet into your website HTML:");
             writeLine(info.embedSnippet);
+            writeLine("");
+            writeLine(`Live Widget Demo URL: ${info.widgetDemoUrl}`);
           });
       },
       { commands: [CHANNEL_ID] },

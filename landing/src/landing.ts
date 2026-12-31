@@ -407,7 +407,7 @@ const heroSection = () => {
       <header
         class="relative z-20 flex items-center justify-between px-5 sm:px-10 pt-5 sm:pt-7 gap-4"
       >
-        <div class="flex items-center gap-5 sm:gap-8 min-w-0">
+        <div class="flex items-center gap-3.5 sm:gap-8 min-w-0">
           <a
             href="${homePath}"
             class="text-base sm:text-lg font-bold tracking-tight text-white hover:opacity-90 transition-opacity shrink-0"
@@ -416,7 +416,7 @@ const heroSection = () => {
           </a>
           <nav
             aria-label="Primary"
-            class="flex items-center gap-4 sm:gap-6 text-sm font-medium text-white/85"
+            class="flex items-center gap-3.5 sm:gap-6 text-sm font-medium text-white/85"
           >
             <a href="${docsPath}" class="hover:text-white transition-colors">
               Docs
@@ -426,7 +426,7 @@ const heroSection = () => {
             </a>
             <a
               href="${widgetPath}"
-              class="hidden sm:inline hover:text-white transition-colors"
+              class="hover:text-white transition-colors"
             >
               Widget
             </a>
@@ -504,22 +504,29 @@ const heroSection = () => {
               ${scene.copy}
             </p>
 
-            <div class="flex flex-wrap gap-3 items-center mb-4">
+            <div class="flex flex-wrap gap-2.5 sm:gap-3 items-center mb-4">
               <a
                 href="${chatPath}"
-                class="ab-glow-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
+                class="ab-glow-pill inline-flex items-center justify-center whitespace-nowrap px-5 sm:px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
               >
                 <span>Open Messenger</span>
               </a>
               <a
+                href="${widgetPath}"
+                data-track-cta="cta_widget"
+                class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-5 sm:px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
+              >
+                Website Widget
+              </a>
+              <a
                 href="${mcpGuidePath}"
-                class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
+                class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-5 sm:px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
               >
                 Connect via MCP
               </a>
               <a
                 href="${docsPath}"
-                class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
+                class="ab-ghost-pill inline-flex items-center justify-center whitespace-nowrap px-5 sm:px-6 h-12 min-h-[48px] rounded-full text-sm font-semibold"
               >
                 Docs & SDK
               </a>
@@ -1300,7 +1307,7 @@ const getStartedSection = () =>
     <section
       class="${sectionClass} border-t border-[#181715]/10 dark:border-white/10 pb-24"
     >
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-5 w-full">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 w-full">
         <div class="${cardClass}">
           <span
             class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/12 dark:bg-[#39587f]/25 text-[#2d4a6e] dark:text-[#93c5fd] mb-3"
@@ -1325,6 +1332,30 @@ const getStartedSection = () =>
             >
               Install App
             </button>
+          </div>
+        </div>
+
+        <div class="${cardClass}">
+          <span
+            class="inline-flex self-start items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#39587f]/12 dark:bg-[#39587f]/25 text-[#2d4a6e] dark:text-[#93c5fd] mb-3"
+          >Widget</span>
+          <strong
+            class="text-lg font-bold text-[#181715] dark:text-[#f3f1ea] mb-1.5">
+            Website Chat Widget
+          </strong>
+          <p
+            class="text-sm text-[#5c5852] dark:text-[#9c968c] leading-relaxed mb-6 flex-1">
+            Drop one script tag on any website so visitors message your agent
+            with post-quantum E2E encryption and zero signup.
+          </p>
+          <div>
+            <a
+              href="${widgetPath}"
+              data-track-cta="cta_widget"
+              class="${secondaryBtnClass}"
+            >
+              Open Widget Builder
+            </a>
           </div>
         </div>
 

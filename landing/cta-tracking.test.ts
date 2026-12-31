@@ -1,6 +1,7 @@
 import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
 import {
   createMarketingAnalytics,
+  filterPosthogEvent,
   maxQueuedAnalyticsEvents,
 } from "./src/cta-tracking.ts";
 
@@ -77,43 +78,149 @@ Deno.test("createMarketingAnalytics enforces bounded queue size before init", ()
   );
 });
 
-Deno.test("createMarketingAnalytics never queues, flushes, or forwards events on /chat routes", () => {
+Deno.test("createMarketingAnalytics never queues or captures on /chat, but flushes prior marketing-page clicks across / -> /chat race", () => {
   const pathState = { pathname: "/chat" };
   const analytics = createMarketingAnalytics(() => pathState.pathname);
-  const delivered: string[] = [];
+  const delivered: Array<{
+    eventName: string;
+    properties?: Record<string, string>;
+    originPath?: string;
+  }> = [];
 
   analytics.capture("cta_clicked", { cta: "should_not_queue" });
 
   pathState.pathname = "/chat/room-123";
   analytics.capture("cta_clicked", { cta: "should_not_queue_subpath" });
+  assertEquals(analytics.hasPending(), false);
 
-  analytics.attach((eventName) => {
-    delivered.push(eventName);
+  analytics.attach((eventName, properties, originPath) => {
+    delivered.push({ eventName, properties, originPath });
   });
   assertEquals(delivered, []);
 
-  pathState.pathname = "/";
-  analytics.capture("cta_clicked", { cta: "queued_on_home" });
+  // Fresh instance reproducing / -> /chat click before lazy posthog-js attach
+  const racedPath = { pathname: "/" };
+  const racedAnalytics = createMarketingAnalytics(() => racedPath.pathname);
+  const racedDelivered: Array<{
+    eventName: string;
+    properties?: Record<string, string>;
+    originPath?: string;
+  }> = [];
 
-  pathState.pathname = "/chat";
-  analytics.attach((eventName) => {
-    delivered.push(eventName);
+  racedAnalytics.capture("cta_clicked", {
+    cta: "cta_chat",
+    source_path: "/",
+    target_path: "/chat",
   });
-  assertEquals(delivered, []);
+  assertEquals(racedAnalytics.hasPending(), true);
 
-  pathState.pathname = "/docs";
-  analytics.attach((eventName) => {
-    delivered.push(eventName);
+  // Router pushes /chat before posthog-js finishes loading
+  racedPath.pathname = "/chat";
+  racedAnalytics.attach((eventName, properties, originPath) => {
+    racedDelivered.push({ eventName, properties, originPath });
   });
-  assertEquals(delivered, []);
+  assertEquals(racedDelivered, [
+    {
+      eventName: "cta_clicked",
+      properties: {
+        cta: "cta_chat",
+        source_path: "/",
+        target_path: "/chat",
+      },
+      originPath: "/",
+    },
+  ]);
+  assertEquals(racedAnalytics.hasPending(), false);
 
-  pathState.pathname = "/chat";
-  analytics.capture("cta_clicked", { cta: "blocked_after_attach" });
-  assertEquals(delivered, []);
+  // Subsequent events initiated on /chat remain strictly blocked
+  racedAnalytics.capture("cta_clicked", { cta: "blocked_after_attach" });
+  assertEquals(racedDelivered.length, 1);
 
-  pathState.pathname = "/docs";
-  analytics.capture("cta_clicked", { cta: "allowed_on_docs" });
-  assertEquals(delivered, ["cta_clicked"]);
+  // Navigating back to a marketing page resumes normal capture
+  racedPath.pathname = "/docs";
+  racedAnalytics.capture("cta_clicked", {
+    cta: "allowed_on_docs",
+    source_path: "/docs",
+    target_path: "/widget",
+  });
+  assertEquals(racedDelivered.length, 2);
+  assertEquals(racedDelivered[1].properties?.cta, "allowed_on_docs");
+});
+
+Deno.test("filterPosthogEvent blocks all /chat pageviews and events while sanitizing flushed marketing CTAs", async () => {
+  const origin = "https://aliceandbot.com";
+
+  // Marketing page: normal events pass
+  const homePageview = {
+    event: "$pageview",
+    properties: { $pathname: "/", $current_url: `${origin}/` },
+  };
+  assertEquals(filterPosthogEvent(homePageview, "/", origin), homePageview);
+
+  // /chat: $pageview and $pageleave are ALWAYS blocked
+  assertEquals(
+    filterPosthogEvent(
+      { event: "$pageview", properties: { $pathname: "/chat" } },
+      "/chat",
+      origin,
+    ),
+    null,
+  );
+  assertEquals(
+    filterPosthogEvent(
+      { event: "$pageleave", properties: { $pathname: "/chat" } },
+      "/chat",
+      origin,
+    ),
+    null,
+  );
+  // /chat: arbitrary events or events with /chat source_path are blocked
+  assertEquals(
+    filterPosthogEvent(
+      {
+        event: "cta_clicked",
+        properties: { cta: "cta_widget", source_path: "/chat" },
+      },
+      "/chat",
+      origin,
+    ),
+    null,
+  );
+  assertEquals(
+    filterPosthogEvent(
+      { event: "some_error", properties: {} },
+      "/chat",
+      origin,
+    ),
+    null,
+  );
+
+  // Flushed marketing CTA (originated on "/") while location is now "/chat#join=secret":
+  // allowed, and $pathname / $current_url are scrubbed to the marketing source_path!
+  const flushed = filterPosthogEvent(
+    {
+      event: "cta_clicked",
+      properties: {
+        cta: "cta_chat",
+        source_path: "/",
+        target_path: "/chat",
+        $pathname: "/chat",
+        $current_url: `${origin}/chat#join=secret-room-key`,
+      },
+    },
+    "/chat",
+    origin,
+  );
+  assertEquals(flushed?.event, "cta_clicked");
+  assertEquals(flushed?.properties?.$pathname, "/");
+  assertEquals(flushed?.properties?.$current_url, `${origin}/`);
+  assertFalse(JSON.stringify(flushed).includes("secret-room-key"));
+
+  const mainTs = await Deno.readTextFile(
+    new URL("./src/main.ts", import.meta.url),
+  );
+  assertStringIncludes(mainTs, "filterPosthogEvent");
+  assertStringIncludes(mainTs, "analytics.hasPending()");
 });
 
 Deno.test("/chat exposes untracked builder discovery links to /widget and /docs with zero analytics hooks", async () => {
