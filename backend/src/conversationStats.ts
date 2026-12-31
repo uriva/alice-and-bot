@@ -64,7 +64,8 @@ export const distinctParticipantCount = (
 const normalizeParticipantName = (name?: string | null) =>
   name?.trim().toLowerCase() ?? "";
 
-const bridgeHumanNamePattern = /^(?:wa-|tg-|anonymous$)/;
+const bridgeHumanNamePattern =
+  /^(?:wa-|tg-|anonymous$|[^\s@]+@(?:[a-z0-9-]+\.)+[a-z]{2,}$)/;
 
 export const isBridgeHumanIdentity = (
   participant: CountedParticipant,
@@ -74,8 +75,8 @@ export const isBridgeHumanIdentity = (
 
 // A participant that declared itself wins; anything older is judged by whether
 // it receives webhooks, which is how the server has always recognised agents.
-// Webhookless Prompt2Bot bridge humans (wa-*, tg-*, anonymous) still count as
-// people even when created with the default "agent" kind.
+// Webhookless Prompt2Bot bridge humans (wa-*, tg-*, anonymous, email addresses)
+// still count as people even when created with the default "agent" kind.
 export const isAgentParticipant = (participant: CountedParticipant): boolean =>
   !isBridgeHumanIdentity(participant) &&
   (participant.kind === "agent" ||
