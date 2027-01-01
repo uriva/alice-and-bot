@@ -1,6 +1,7 @@
 import { html, nothing, render, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { ConnectedChat } from "../../lit/components/connected-chat.ts";
+import { createOverscrollStretchController } from "../../lit/components/overscroll-stretch.ts";
 import {
   classifyGlobalShortcut,
   isMacPlatform,
@@ -1245,6 +1246,17 @@ const clearConversationFromUrl = () => {
     `${globalThis.location.pathname}${globalThis.location.search}`;
   if (currentUrl !== newUrl) navigate(newUrl, true);
 };
+
+const chatsListOverscroll = createOverscrollStretchController({
+  getElement: () =>
+    document.querySelector<HTMLElement>('[data-testid="chats-list-scroll"]'),
+  canOverscroll: () =>
+    !chatActionMenu &&
+    !folderModal &&
+    !renameModalConvId &&
+    !selectionFolderPickerOpen &&
+    !commandPalette.open,
+});
 
 const mobileSwipeBack = createMobileSwipeBackController({
   getElements: () => ({
@@ -8228,24 +8240,37 @@ const mobileChatsListView = () =>
         : html`
         `}
       <div
-        class="flex-1 overflow-y-auto overflow-x-hidden min-h-0 min-w-0 ${view ===
+        class="flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col ${view ===
             "chats"
           ? "bg-[#faf9f5] dark:bg-[#141412]"
           : "surface-dots"}"
-        style="${scrollbarStyle()}"
       >
-        ${view === "chats"
-          ? openChats(searchQuery, () => setView_("new_chat"))
-          : html`
-          `} ${view === "new_chat"
-          ? newChatScreen(() => setView_("chats"))
-          : html`
-          `} ${view === "identity"
-          ? html`
-            <div class="p-4">${yourKey()}</div>
-          `
-          : html`
-          `}
+        <div
+          data-testid="chats-list-scroll"
+          data-overscroll-state="idle"
+          class="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain min-h-0 min-w-0 ${view ===
+              "chats"
+            ? "bg-[#faf9f5] dark:bg-[#141412]"
+            : "surface-dots"}"
+          style="${scrollbarStyle()}"
+          @touchstart="${chatsListOverscroll.onTouchStart}"
+          @touchmove="${chatsListOverscroll.onTouchMove}"
+          @touchend="${chatsListOverscroll.onTouchEnd}"
+          @touchcancel="${chatsListOverscroll.onTouchCancel}"
+        >
+          ${view === "chats"
+            ? openChats(searchQuery, () => setView_("new_chat"))
+            : html`
+            `} ${view === "new_chat"
+            ? newChatScreen(() => setView_("chats"))
+            : html`
+            `} ${view === "identity"
+            ? html`
+              <div class="p-4">${yourKey()}</div>
+            `
+            : html`
+            `}
+        </div>
       </div>
       ${view === "chats" ? archivedToggleBar() : nothing} ${mobileBottomNav()}
     </div>
@@ -8442,9 +8467,19 @@ const desktopChatsView = () => {
       </div>
       ${folderTabsBar()}
       <div
-        style="display:flex;flex-grow:1;flex-direction:column;overflow-y:auto;overflow-x:hidden;min-width:0;padding-top:4px;${scrollbarStyle()}"
+        style="display:flex;flex-grow:1;flex-direction:column;min-height:0;min-width:0;overflow:hidden"
       >
-        ${openChats(searchQuery, () => setView_("new_chat"))}
+        <div
+          data-testid="chats-list-scroll"
+          data-overscroll-state="idle"
+          style="display:flex;flex-grow:1;flex-direction:column;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;min-height:0;min-width:0;padding-top:4px;${scrollbarStyle()}"
+          @touchstart="${chatsListOverscroll.onTouchStart}"
+          @touchmove="${chatsListOverscroll.onTouchMove}"
+          @touchend="${chatsListOverscroll.onTouchEnd}"
+          @touchcancel="${chatsListOverscroll.onTouchCancel}"
+        >
+          ${openChats(searchQuery, () => setView_("new_chat"))}
+        </div>
       </div>
       ${archivedToggleBar()}
     </div>
@@ -8891,6 +8926,7 @@ const initLoggedInState = () => {
 };
 
 const cleanup = () => {
+  chatsListOverscroll.reset();
   rowSwipe.reset();
   mobileSwipeBack.reset();
   mobileSwipeBackState.skipUrlSync = false;

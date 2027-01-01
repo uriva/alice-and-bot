@@ -2992,6 +2992,156 @@ test.describe("Messenger (landing /chat)", () => {
     await context.close();
   });
 
+  test("mobile overscroll gently pulls and stretches at scroll edges and springs back cleanly", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await setupMessengerMocks(page, data);
+    await injectMessengerCredentials(page, data, credKey);
+    await page.goto("/chat");
+
+    const chatsScroll = page.getByTestId("chats-list-scroll");
+    await expect(chatsScroll).toBeVisible({ timeout: 15_000 });
+    await expect(chatsScroll).toHaveAttribute("data-overscroll-state", "idle");
+
+    const chatsPull = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(
+        '[data-testid="chats-list-scroll"]',
+      )!;
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const mkTouch = (y: number) =>
+        new Touch({
+          identifier: 51,
+          target: el,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      el.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(260)],
+        }),
+      );
+      el.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(310)],
+        }),
+      );
+      el.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(400)],
+        }),
+      );
+      const state = el.dataset.overscrollState;
+      const edge = el.dataset.overscrollEdge;
+      const origin = el.style.transformOrigin;
+      const transform = el.style.transform;
+      el.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+      return { state, edge, origin, transform };
+    });
+
+    expect(chatsPull.state).toBe("pulling");
+    expect(chatsPull.edge).toBe("top");
+    expect(chatsPull.origin).toContain("top");
+    expect(chatsPull.transform).toContain("scaleY(1.0");
+    await expect(chatsScroll).toHaveAttribute("data-overscroll-state", "idle", {
+      timeout: 3_000,
+    });
+
+    await page.getByText("Test Conversation").first().click();
+    const messageList = page.getByTestId("message-list");
+    await expect(messageList).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(`[data-message-id="${data.messages[0].id}"]`))
+      .toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("#mobile-chat-panel")).toHaveAttribute(
+      "data-swipe-back-state",
+      "idle",
+    );
+
+    const bottomPull = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(
+        '[data-testid="message-list"]',
+      )!;
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const mkTouch = (y: number) =>
+        new Touch({
+          identifier: 52,
+          target: el,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      el.dispatchEvent(
+        new TouchEvent("touchstart", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(500)],
+        }),
+      );
+      el.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(440)],
+        }),
+      );
+      el.dispatchEvent(
+        new TouchEvent("touchmove", {
+          bubbles: true,
+          cancelable: true,
+          touches: [mkTouch(340)],
+        }),
+      );
+      const state = el.dataset.overscrollState;
+      const edge = el.dataset.overscrollEdge;
+      const origin = el.style.transformOrigin;
+      const transform = el.style.transform;
+      el.dispatchEvent(
+        new TouchEvent("touchend", {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+        }),
+      );
+      return { state, edge, origin, transform };
+    });
+
+    expect(bottomPull.state).toBe("pulling");
+    expect(bottomPull.edge).toBe("bottom");
+    expect(bottomPull.origin).toContain("bottom");
+    expect(bottomPull.transform).toMatch(/translate3d\(0(?:px)?, -\d/);
+    expect(bottomPull.transform).toContain("scaleY(1.0");
+    await expect(messageList).toHaveAttribute("data-overscroll-state", "idle", {
+      timeout: 3_000,
+    });
+    const restingTransform = await messageList.evaluate((el) =>
+      (el as HTMLElement).style.transform
+    );
+    expect(restingTransform).toBe("");
+
+    await context.close();
+  });
+
   test("clicking a notification with cached push messages and full history lands on the last message", async ({ browser }) => {
     const now = Date.now();
     const history = await Promise.all(

@@ -52,6 +52,7 @@ import { ChatMessage } from "./chat-message.ts";
 import "./chat-typing-indicator.ts";
 import "./chat-avatar.ts";
 import { textDirection } from "./markdown.ts";
+import { createOverscrollStretchController } from "./overscroll-stretch.ts";
 import { isTouchOnlyDevice } from "../core/responsive.ts";
 import { compactPublicKey } from "../core/subscriptions.ts";
 import {
@@ -728,7 +729,7 @@ const inlineTitleInputStyle = (headerIsLight: boolean) =>
   };color:inherit;font:inherit;letter-spacing:inherit;text-align:center;outline:none;line-height:1.35`;
 
 const messageContainerStyle = (isDark: boolean, custom?: CustomColors) =>
-  `flex-grow:1;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;min-height:0;scrollbar-color:${
+  `flex-grow:1;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;overflow-anchor:none;min-height:0;scrollbar-color:${
     custom?.scrollbarColor ?? (isDark ? "#2a2a2a #111" : "#cbd5e1 #e2e8f0")
   };scrollbar-width:thin`;
 
@@ -1198,6 +1199,10 @@ export class ChatBox extends LitElement {
   private _preIncomingScrollTop: number | null = null;
   private _anchoredIncomingUnread = false;
   private _autoScrollRafId: number | null = null;
+  private _overscroll = createOverscrollStretchController({
+    getElement: () => this._messagesContainerEl,
+    canOverscroll: () => !this.isLoading && !this._isRecording,
+  });
   private _userTouchingMessages = false;
   private _loadingMore = false;
   private _prevScrollHeight = 0;
@@ -1279,6 +1284,7 @@ export class ChatBox extends LitElement {
       this._inputResizeObserver = null;
     }
     this._cancelPendingAutoScroll();
+    this._overscroll.reset();
     this._removeAttachOutside();
     if (this._recordingInterval) clearInterval(this._recordingInterval);
     this._revokeAllLocalAttachmentUrls();
@@ -1939,14 +1945,25 @@ export class ChatBox extends LitElement {
     });
   }
 
-  private _onMessagesTouchStart = () => {
+  private _onMessagesTouchStart = (e: TouchEvent) => {
     this._userTouchingMessages = true;
     this._cancelPendingAutoScroll();
     this._lastProgrammaticScrollTop = null;
+    this._overscroll.onTouchStart(e);
+  };
+
+  private _onMessagesTouchMove = (e: TouchEvent) => {
+    this._overscroll.onTouchMove(e);
   };
 
   private _onMessagesTouchEnd = (e: TouchEvent) => {
     if (e.touches.length === 0) this._userTouchingMessages = false;
+    this._overscroll.onTouchEnd();
+  };
+
+  private _onMessagesTouchCancel = (e: TouchEvent) => {
+    if (e.touches.length === 0) this._userTouchingMessages = false;
+    this._overscroll.onTouchCancel();
   };
 
   private _onMessagesWheel = () => {
@@ -2812,6 +2829,7 @@ export class ChatBox extends LitElement {
       this._fetchingMore = false;
       this._userTouchingMessages = false;
       this._cancelPendingAutoScroll();
+      this._overscroll.reset();
       if (
         this._messagesContainerEl &&
         this._messagesContainerEl.scrollTop > 0
@@ -3475,9 +3493,11 @@ export class ChatBox extends LitElement {
           <div
             data-testid="message-list"
             data-scrollable
+            data-overscroll-state="idle"
             @touchstart="${this._onMessagesTouchStart}"
+            @touchmove="${this._onMessagesTouchMove}"
             @touchend="${this._onMessagesTouchEnd}"
-            @touchcancel="${this._onMessagesTouchEnd}"
+            @touchcancel="${this._onMessagesTouchCancel}"
             @wheel="${this._onMessagesWheel}"
             @pointerdown="${this._onMessagesPointerDown}"
             style="${messageContainerStyle(isDark, customColors)}"
