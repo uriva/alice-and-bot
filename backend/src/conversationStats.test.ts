@@ -842,6 +842,271 @@ Deno.test("genuine multi-person independent agent still counts even when Prompt2
   });
 });
 
+Deno.test("numbered same-stem clones sharing a multi-person room collapse to one canonical agent family", () => {
+  const clones = Array.from({ length: 16 }, (_, index) => ({
+    id: `relay-${index}`,
+    kind: "agent",
+    name: `Relay-${String(index).padStart(2, "0")}`,
+    webhook: `https://api.aliceandbot.com/relay/webhook/relay-${index}`,
+  }));
+  const counts = countConversations([
+    {
+      participants: [
+        ...clones,
+        { id: "alice", kind: "person", name: "Alice" },
+        { id: "bob", kind: "person", name: "Bob" },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 2,
+    agents: 16,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 1,
+    independentAgents: 1,
+    independentMultiPersonAgents: 1,
+    independentAgentPeople: 2,
+  });
+});
+
+Deno.test("same-stem clones stay in one canonical family transitively across shared and 1:1 rooms", () => {
+  const counts = countConversations([
+    {
+      participants: [
+        {
+          id: "relay-0",
+          kind: "agent",
+          name: "Relay-00",
+          webhook: "https://api.aliceandbot.com/relay/webhook/r0",
+        },
+        {
+          id: "relay-1",
+          kind: "agent",
+          name: "Relay-01",
+          webhook: "https://api.aliceandbot.com/relay/webhook/r1",
+        },
+        { id: "alice", kind: "person", name: "Alice" },
+      ],
+    },
+    {
+      participants: [
+        {
+          id: "relay-1",
+          kind: "agent",
+          name: "Relay-01",
+          webhook: "https://api.aliceandbot.com/relay/webhook/r1",
+        },
+        {
+          id: "relay-2",
+          kind: "agent",
+          name: "Relay 02",
+          webhook: "https://api.aliceandbot.com/relay/webhook/r2",
+        },
+      ],
+    },
+    {
+      participants: [
+        {
+          id: "relay-2",
+          kind: "agent",
+          name: "Relay 02",
+          webhook: "https://api.aliceandbot.com/relay/webhook/r2",
+        },
+        { id: "bob", kind: "person", name: "Bob" },
+      ],
+    },
+  ]);
+  assertEquals(counts, {
+    conversations: 3,
+    conversationsWithAgent: 3,
+    people: 2,
+    agents: 3,
+    multiPersonAgentConversations: 0,
+    multiPersonAgents: 1,
+    independentAgents: 1,
+    independentMultiPersonAgents: 1,
+    independentAgentPeople: 2,
+  });
+});
+
+Deno.test("differently-named, separate-room same-stem, and unnamed agents stay distinct", () => {
+  const differentNames = countConversations([
+    {
+      participants: [
+        {
+          id: "alpha",
+          kind: "agent",
+          name: "AlphaBot",
+          webhook: "https://api.aliceandbot.com/relay/webhook/alpha",
+        },
+        {
+          id: "beta",
+          kind: "agent",
+          name: "BetaBot",
+          webhook: "https://api.aliceandbot.com/relay/webhook/beta",
+        },
+        { id: "alice", kind: "person", name: "Alice" },
+        { id: "bob", kind: "person", name: "Bob" },
+      ],
+    },
+  ]);
+  assertEquals(differentNames, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 2,
+    agents: 2,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 2,
+    independentAgents: 2,
+    independentMultiPersonAgents: 2,
+    independentAgentPeople: 2,
+  });
+
+  const separateRooms = countConversations([
+    {
+      participants: [
+        {
+          id: "helper-1",
+          kind: "agent",
+          name: "Helper-1",
+          webhook: "https://api.aliceandbot.com/relay/webhook/h1",
+        },
+        { id: "alice", kind: "person", name: "Alice" },
+        { id: "bob", kind: "person", name: "Bob" },
+      ],
+    },
+    {
+      participants: [
+        {
+          id: "helper-2",
+          kind: "agent",
+          name: "Helper-2",
+          webhook: "https://api.aliceandbot.com/relay/webhook/h2",
+        },
+        { id: "carol", kind: "person", name: "Carol" },
+        { id: "dave", kind: "person", name: "Dave" },
+      ],
+    },
+  ]);
+  assertEquals(separateRooms, {
+    conversations: 2,
+    conversationsWithAgent: 2,
+    people: 4,
+    agents: 2,
+    multiPersonAgentConversations: 2,
+    multiPersonAgents: 2,
+    independentAgents: 2,
+    independentMultiPersonAgents: 2,
+    independentAgentPeople: 4,
+  });
+
+  const unnamedAgents = countConversations([
+    {
+      participants: [
+        {
+          id: "unnamed-null",
+          kind: "agent",
+          name: null,
+          webhook: "https://api.aliceandbot.com/relay/webhook/u1",
+        },
+        {
+          id: "unnamed-empty",
+          kind: "agent",
+          name: "",
+          webhook: "https://api.aliceandbot.com/relay/webhook/u2",
+        },
+        {
+          id: "unnamed-space",
+          kind: "agent",
+          name: "   ",
+          webhook: "https://api.aliceandbot.com/relay/webhook/u3",
+        },
+        { id: "alice", kind: "person", name: "Alice" },
+        { id: "bob", kind: "person", name: "Bob" },
+      ],
+    },
+  ]);
+  assertEquals(unnamedAgents, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 2,
+    agents: 3,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 3,
+    independentAgents: 3,
+    independentMultiPersonAgents: 3,
+    independentAgentPeople: 2,
+  });
+});
+
+Deno.test("Prompt2Bot agents never merge with independent agents even when stems match, while same-stem Prompt2Bot clones collapse", () => {
+  const mixedClassification = countConversations([
+    {
+      participants: [
+        {
+          id: "p2b-relay-0",
+          kind: "agent",
+          name: "Relay-00",
+          webhook: "https://api.prompt2bot.com/webhook/r0",
+        },
+        {
+          id: "ind-relay-1",
+          kind: "agent",
+          name: "Relay-01",
+          webhook: "https://api.aliceandbot.com/relay/webhook/r1",
+        },
+        { id: "alice", kind: "person", name: "Alice" },
+        { id: "bob", kind: "person", name: "Bob" },
+      ],
+    },
+  ]);
+  assertEquals(mixedClassification, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 2,
+    agents: 2,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 2,
+    independentAgents: 1,
+    independentMultiPersonAgents: 1,
+    independentAgentPeople: 2,
+  });
+
+  const prompt2BotClones = countConversations([
+    {
+      participants: [
+        {
+          id: "p2b-bot-1",
+          kind: "agent",
+          name: "Bot-01",
+          webhook: "https://api.prompt2bot.com/webhook/b1",
+        },
+        {
+          id: "p2b-bot-2",
+          kind: "agent",
+          name: "Bot-02",
+          webhook: "https://api.prompt2bot.com/webhook/b2",
+        },
+        { id: "alice", kind: "person", name: "Alice" },
+        { id: "bob", kind: "person", name: "Bob" },
+      ],
+    },
+  ]);
+  assertEquals(prompt2BotClones, {
+    conversations: 1,
+    conversationsWithAgent: 1,
+    people: 2,
+    agents: 2,
+    multiPersonAgentConversations: 1,
+    multiPersonAgents: 1,
+    independentAgents: 0,
+    independentMultiPersonAgents: 0,
+    independentAgentPeople: 0,
+  });
+});
+
 Deno.test("messages bucket by half-open week intervals and skip orphans", () => {
   const buckets = addMessagesToWeekBuckets(
     new Map(),
@@ -1643,4 +1908,64 @@ dbTest(
       assertEquals(invalidTextRes.status, 200);
       assertEquals((await invalidTextRes.json()).weeks.length, 5);
     }),
+);
+
+dbTest(
+  "rollUpRecentWeeks overwrites stale current-week clone inflation down to one canonical agent",
+  async () => {
+    const currentWeek = testWeekStart + 4 * weekMs;
+    const nowMs = currentWeek + 3600 * 1000;
+
+    await writeWeekStats({
+      weekStart: currentWeek,
+      conversations: 1,
+      conversationsWithAgent: 1,
+      people: 2,
+      agents: 16,
+      multiPersonAgentConversations: 1,
+      multiPersonAgents: 16,
+      independentAgents: 16,
+      independentMultiPersonAgents: 16,
+      independentAgentPeople: 2,
+      computedAt: currentWeek + 1000,
+    });
+
+    const clones = await Promise.all(
+      Array.from(
+        { length: 4 },
+        (_, index) =>
+          makeStatsIdentity(`Relay-${String(index).padStart(2, "0")}`, {
+            kind: "agent",
+            webhook: `https://api.aliceandbot.com/relay/webhook/r${index}`,
+          }),
+      ),
+    );
+    const alice = await makeStatsIdentity("Alice", { kind: "person" });
+    const bob = await makeStatsIdentity("Bob", { kind: "person" });
+    const symKey = await generateSymmetricKey();
+    const roomId = await makeStatsConversation(
+      "Clone group room",
+      currentWeek + 1800 * 1000,
+      [
+        ...clones.map(({ identityId }) => identityId),
+        alice.identityId,
+        bob.identityId,
+      ],
+    );
+    await makeStatsMessage(
+      roomId,
+      currentWeek + 1800 * 1000,
+      alice.signKeyPair,
+      symKey,
+    );
+
+    await rollUpRecentWeeks({ nowMs, weeks: 1 });
+    const [stored] = await readRecentStats({ nowMs, weeks: 1 });
+    assertEquals(stored.weekStart, currentWeek);
+    assertEquals(stored.agents, 4);
+    assertEquals(stored.multiPersonAgents, 1);
+    assertEquals(stored.independentAgents, 1);
+    assertEquals(stored.independentMultiPersonAgents, 1);
+    assertEquals(stored.independentAgentPeople, 2);
+  },
 );

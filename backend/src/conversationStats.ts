@@ -201,17 +201,87 @@ const addIdsToMapSet = (
   return map.set(key, existing);
 };
 
-const peopleByAgentId = (
+const agentFamilyKey = (agent: CountedParticipant): string | null => {
+  const stem = normalizeAgentNameStem(agent.name);
+  if (!stem) return null;
+  return `${isPrompt2BotAgent(agent) ? "p2b" : "ind"}:${stem}`;
+};
+
+const findRoot = (parents: Map<string, string>, id: string): string => {
+  const parent = parents.get(id);
+  if (!parent || parent === id) return id;
+  const root = findRoot(parents, parent);
+  if (root !== parent) parents.set(id, root);
+  return root;
+};
+
+const unionIds = (
+  parents: Map<string, string>,
+  sizes: Map<string, number>,
+  firstId: string,
+  secondId: string,
+): Map<string, string> => {
+  const firstRoot = findRoot(parents, firstId);
+  const secondRoot = findRoot(parents, secondId);
+  if (firstRoot === secondRoot) return parents;
+  const firstSize = sizes.get(firstRoot) ?? 1;
+  const secondSize = sizes.get(secondRoot) ?? 1;
+  const [root, child] = firstSize >= secondSize
+    ? [firstRoot, secondRoot]
+    : [secondRoot, firstRoot];
+  sizes.set(root, firstSize + secondSize);
+  return parents.set(child, root);
+};
+
+const unionConversationAgents = (
+  parents: Map<string, string>,
+  sizes: Map<string, number>,
+  agents: CountedParticipant[],
+): Map<string, string> =>
+  agents.reduce(
+    ({ parents: nextParents, firstByKey }, agent) => {
+      const key = agentFamilyKey(agent);
+      if (!key) return { parents: nextParents, firstByKey };
+      const firstId = firstByKey.get(key);
+      return firstId
+        ? {
+          parents: unionIds(nextParents, sizes, firstId, agent.id),
+          firstByKey,
+        }
+        : { parents: nextParents, firstByKey: firstByKey.set(key, agent.id) };
+    },
+    { parents, firstByKey: new Map<string, string>() },
+  ).parents;
+
+const canonicalAgentParents = (
+  conversations: { agents: CountedParticipant[] }[],
+): Map<string, string> => {
+  const sizes = new Map<string, number>();
+  return conversations.reduce(
+    (parents, { agents }) => unionConversationAgents(parents, sizes, agents),
+    new Map<string, string>(),
+  );
+};
+
+const distinctCanonicalIds = (
+  agents: CountedParticipant[],
+  parents: Map<string, string>,
+): string[] =>
+  Array.from(new Set(agents.map(({ id }) => findRoot(parents, id))));
+
+const peopleByCanonicalAgent = (
   conversations: {
     people: CountedParticipant[];
     agents: CountedParticipant[];
   }[],
+  parents: Map<string, string>,
 ): Map<string, Set<string>> =>
   conversations.reduce(
     (acc, { people, agents }) => {
       const personIds = people.map(({ id }) => id);
       return agents.reduce(
-        (inner, agent) => addIdsToMapSet(inner, agent.id, personIds),
+        (inner, agent) =>
+          addIdsToMapSet(inner, findRoot(parents, agent.id), personIds),
         acc,
       );
     },
@@ -233,10 +303,16 @@ export const countConversations = (
       agentNameStems(independentAgentList, minCrossRoomAgentStemLength),
     ),
   );
-  const agentPeople = peopleByAgentId(split);
+  const agentParents = canonicalAgentParents(split);
+  const canonicalAgents = distinctCanonicalIds(agents, agentParents);
+  const canonicalIndependentAgents = distinctCanonicalIds(
+    independentAgentList,
+    agentParents,
+  );
+  const agentPeople = peopleByCanonicalAgent(split, agentParents);
   const independentPeople = new Set(
-    independentAgentList.flatMap((agent) =>
-      Array.from(agentPeople.get(agent.id) ?? [])
+    canonicalIndependentAgents.flatMap((agentId) =>
+      Array.from(agentPeople.get(agentId) ?? [])
     ),
   );
   return {
@@ -249,14 +325,14 @@ export const countConversations = (
       ({ people: convPeople, agents: convAgents }) =>
         convAgents.length > 0 && convPeople.length >= 2,
     ).length,
-    multiPersonAgents: agents.filter(
-      (agent) => (agentPeople.get(agent.id)?.size ?? 0) >= 2,
+    multiPersonAgents: canonicalAgents.filter(
+      (agentId) => (agentPeople.get(agentId)?.size ?? 0) >= 2,
     ).length,
-    independentAgents: independentAgentList.filter(
-      (agent) => (agentPeople.get(agent.id)?.size ?? 0) >= 1,
+    independentAgents: canonicalIndependentAgents.filter(
+      (agentId) => (agentPeople.get(agentId)?.size ?? 0) >= 1,
     ).length,
-    independentMultiPersonAgents: independentAgentList.filter(
-      (agent) => (agentPeople.get(agent.id)?.size ?? 0) >= 2,
+    independentMultiPersonAgents: canonicalIndependentAgents.filter(
+      (agentId) => (agentPeople.get(agentId)?.size ?? 0) >= 2,
     ).length,
     independentAgentPeople: independentPeople.size,
   };
